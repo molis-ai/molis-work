@@ -7,6 +7,7 @@ import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-age
 import { completeContentPackagePayload, contentPackageDraft, parsePluginManifest, skillFromFolder } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales } from '@molis-ai/molis-work-plugin-runtime';
 import { packDeclaredLocales } from './package-files.js';
+import { validateTranslations } from './validate.js';
 import { packageFileReader } from './project-reader.js';
 
 // A folder of Skill folders (each `<skill_id>/SKILL.md` with its `references/`, `scripts/`, `assets/`) packed into the content package
@@ -60,6 +61,10 @@ export async function contentPayloadFromFolder(directory: string, options: PackC
  * things whoever signs it writes (`completeContentPackagePayload`). The locale files it declares are packed with it.
  */
 export async function contentDraftFromFolder(directory: string, options: PackContentOptions): Promise<ContentPackageDraft> {
+  return (await prepareContentDraft(directory, options, 'pack')).draft;
+}
+
+export async function prepareContentDraft(directory: string, options: PackContentOptions, mode: 'pack' | 'install') {
   const root = await realpath(directory), budget = { files: 0, bytes: 0 }, skills = [];
   for (const name of (await readdir(root)).sort()) {
     const path = join(root, name), stat = await lstat(path);
@@ -76,11 +81,13 @@ export async function contentDraftFromFolder(directory: string, options: PackCon
     ...(options.summaryText !== undefined ? { summary_text: options.summaryText } : {}),
     ...(localeSource ? { locales: localeSource.declaration } : {}), scope: options.scope ?? 'project',
     skills });
-  if (!localeSource) return draft;
+  if (!localeSource) return { draft, localeNotes: [] };
   const manifest = parsePluginManifest({ ...draft.manifest, publisher });
   const files = [...draft.files];
   const locales = await packDeclaredLocales(manifest, files, await packageFileReader(localeSource.directory));
-  assertPluginLocales(manifest, path => locales.get(path) ?? null);
-  return { ...draft, files };
+  const localeNotes = mode === 'pack'
+    ? await validateTranslations(manifest, locales)
+    : assertPluginLocales(manifest, path => locales.get(path) ?? null);
+  return { draft: { ...draft, files }, localeNotes };
 }
 

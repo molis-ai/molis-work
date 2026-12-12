@@ -7,7 +7,7 @@ type Wrappers = Map<string, Set<number>>;
 type ReadModule = (from: string, specifier: string) => ts.SourceFile | null;
 type KeyChoices = { keys: string[]; dynamic: boolean; prefix?: string };
 
-// Retain source-language literals in tables solely to flag invalid keys at translator calls.
+// Only the repository flags source-language literals in its translation tables.
 const HAN = /\p{Script=Han}/u;
 export const ownerOf = (file: string) => {
   const parts = file.split("/");
@@ -40,21 +40,21 @@ export const literalText = (node: ts.Expression | undefined): string | null => {
 };
 // The literals an argument can be and whether part of it is not static. `prefix` is the literal head of a built key, which
 // stable keys use to name a family (`jelly.status.${state}`).
-const keysOf = (argument: ts.Expression, tables: Map<string, Set<string>>): KeyChoices => {
+const keysOf = (argument: ts.Expression, tables: Map<string, Set<string>>, reference: Reference): KeyChoices => {
   const node = unwrap(argument);
   const direct = literalText(node);
   if (direct !== null) return { keys: [direct], dynamic: false };
   // A constant table of the same file: `L(LABEL[state])`, `L(LABEL.ready)`, or a constant string read through its name.
-  const table = ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node) ? calleeText(node.expression) : ts.isIdentifier(node) ? node.text : null;
+  const table = ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node) ? reference(node.expression) : ts.isIdentifier(node) ? reference(node) : null;
   if (table !== null && tables.has(table)) return { keys: [...tables.get(table)!], dynamic: false };
   if (ts.isConditionalExpression(node)) {
-    const a = keysOf(node.whenTrue, tables), b = keysOf(node.whenFalse, tables);
+    const a = keysOf(node.whenTrue, tables, reference), b = keysOf(node.whenFalse, tables, reference);
     return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
   }
   if (ts.isBinaryExpression(node)) {
     const operator = node.operatorToken.kind;
     if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken) {
-      const a = keysOf(node.left, tables), b = keysOf(node.right, tables);
+      const a = keysOf(node.left, tables, reference), b = keysOf(node.right, tables, reference);
       return { keys: [...a.keys, ...b.keys], dynamic: true, prefix: a.prefix ?? b.prefix };
     }
     if (operator === ts.SyntaxKind.PlusToken) return { keys: [], dynamic: true, prefix: literalText(node.left) ?? undefined };
@@ -62,13 +62,13 @@ const keysOf = (argument: ts.Expression, tables: Map<string, Set<string>>): KeyC
   if (ts.isTemplateExpression(node)) return { keys: [], dynamic: true, prefix: node.head.text };
   return { keys: [], dynamic: true };
 };
-// `const LABEL = { a: "中文", b: "中文" }` / `const NAMES = ["中文", …]` / `const TITLE = "中文"`: the Chinese (or stable-key) literals each name holds.
-const discoverTables = (tree: ts.SourceFile) => {
+// Collect stable keys from constant tables. Only repository tables also retain Han literals.
+const discoverTables = (tree: ts.SourceFile, reference: Reference, repository: boolean) => {
   const tables = new Map<string, Set<string>>();
   const collect = (node: ts.Expression | undefined, into: Set<string>) => {
     node = unwrap(node);
     if (!node) return;
-    if (ts.isStringLiteralLike(node)) { if (HAN.test(node.text) || STABLE_KEY.test(node.text)) into.add(node.text); }
+    if (ts.isStringLiteralLike(node)) { if (STABLE_KEY.test(node.text) || (repository && HAN.test(node.text))) into.add(node.text); }
     else if (ts.isObjectLiteralExpression(node)) node.properties.forEach((property) => { if (ts.isPropertyAssignment(property)) collect(property.initializer, into); });
     else if (ts.isArrayLiteralExpression(node)) node.elements.forEach((element) => collect(element, into));
     else if (ts.isCallExpression(node) && calleeText(node.expression) === "Object.freeze") collect(node.arguments[0], into);
@@ -77,7 +77,8 @@ const discoverTables = (tree: ts.SourceFile) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
       const into = new Set<string>();
       collect(node.initializer, into);
-      if (into.size) tables.set(node.name.text, new Set([...(tables.get(node.name.text) ?? []), ...into]));
+      const name = reference(node.name);
+      if (name && into.size) tables.set(name, new Set([...(tables.get(name) ?? []), ...into]));
     }
     ts.forEachChild(node, visit);
   };
@@ -95,23 +96,47 @@ const calleeText = (expression: ts.Expression): string | null => {
   return null;
 };
 
+type Reference = (expression: ts.Expression) => string | null;
+
+// Bind only this file, without loading the plugin's dependencies. A parameter or local function shadowing an
+// SDK import (or a wrapper) has a different declaration, even when both are spelled the same way.
+function pluginReference(source: ts.SourceFile): Reference {
+  const options = { allowJs: true, noLib: true, noResolve: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = file => file === source.fileName ? source : undefined;
+  host.fileExists = file => file === source.fileName;
+  host.readFile = file => file === source.fileName ? source.text : undefined;
+  host.directoryExists = () => false;
+  let checker: ts.TypeChecker | undefined;
+  function reference(node: ts.Expression): string | null {
+    if (ts.isPropertyAccessExpression(node)) {
+      const base = reference(node.expression);
+      if (base) return `${base}.${node.name.text}`;
+    }
+    if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return null;
+    checker ??= ts.createProgram([source.fileName], options, host).getTypeChecker();
+    const declaration = checker.getSymbolAtLocation(node)?.declarations?.[0];
+    return declaration ? String(declaration.pos) : null;
+  }
+  return reference;
+}
+
 const NO_ARGUMENTS = Object.freeze([]);
 const FIRST_ARGUMENT = Object.freeze([0]);
 const argumentIndexes = (callee: string | null, wrappers: Wrappers, declared: Set<string>): readonly number[] => {
   if (!callee) return NO_ARGUMENTS;
-  if (callee === "globalThis.t" || callee === "globalThis.t.text" || callee === "readText") return FIRST_ARGUMENT;
   const name = callee.endsWith(".text") ? callee.slice(0, -5) : callee;
   if (declared.has(name) || name.startsWith("this.") && declared.has(name.slice(5))) return FIRST_ARGUMENT;
   const indexes = wrappers.get(callee) ?? wrappers.get(callee.startsWith("this.") ? callee.slice(5) : callee);
   return indexes ? [...indexes].sort((a, b) => a - b) : NO_ARGUMENTS;
 };
 // A const alias of the actual SDK/typed translator keeps its first argument, including an alias inside a browser script.
-function textAliases(tree: ts.SourceFile, names: Set<string>) {
+function textAliases(tree: ts.SourceFile, names: Set<string>, reference: Reference) {
   const aliases: [string, string][] = [], declared = new Set(names);
   const visit = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && node.parent.flags & ts.NodeFlags.Const && ts.isIdentifier(node.name) && node.initializer) {
-      const value = calleeText(unwrap(node.initializer));
-      if (value !== null) aliases.push([node.name.text, value]);
+      const value = reference(unwrap(node.initializer)), name = reference(node.name);
+      if (value && name) aliases.push([name, value]);
     }
     ts.forEachChild(node, visit);
   };
@@ -128,16 +153,16 @@ function textAliases(tree: ts.SourceFile, names: Set<string>) {
 // translates a title and a hint has two keys at every call. `seed` is what the other files of the same browser program have
 // already shown (linkPrograms). A few rounds settle chains (`button` -> `tx` -> `L`) and wrappers that gain a second parameter
 // once the callee they forward to is known.
-const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, seed?: Wrappers) => {
+const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference: Reference, seed?: Wrappers) => {
+  const binding = (node: ts.Node) => ts.isIdentifier(node) ? reference(node) : nameOf(node);
   const bindings: { name: string; fn: ts.FunctionLikeDeclaration }[] = [];
   const functionLike = (node: ts.Expression | undefined) => { const inner = unwrap(node); return inner && (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) ? inner : null; };
   const visit = (node: ts.Node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && node.body) bindings.push({ name: node.name.text, fn: node });
-    else if (ts.isMethodDeclaration(node) && node.body) {
-      const name = nameOf(node.name);
+    if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name && node.body) {
+      const name = binding(node.name);
       if (name) bindings.push({ name, fn: node });
     } else if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) {
-      const name = nameOf(node.name), fn = functionLike(node.initializer);
+      const name = binding(node.name), fn = functionLike(node.initializer);
       if (name && fn) bindings.push({ name, fn });
     }
     ts.forEachChild(node, visit);
@@ -149,13 +174,15 @@ const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, seed?: Wra
     let changed = false;
     for (const { name, fn } of bindings) {
       if (!fn.body) continue;
-      const parameters = fn.parameters.map((parameter) => (ts.isIdentifier(parameter.name) ? parameter.name.text : null));
+      const parameters = fn.parameters.map((parameter) => (ts.isIdentifier(parameter.name) ? reference(parameter.name) : null));
       const found = new Set<number>(), handed: ts.Identifier[] = [];
       const inspect = (node: ts.Node) => {
         if (ts.isCallExpression(node)) {
-          for (const index of argumentIndexes(calleeText(node.expression), wrappers, declared)) {
+          for (const index of argumentIndexes(reference(node.expression), wrappers, declared)) {
             const argument = unwrap(node.arguments[index]);
-            if (argument && ts.isIdentifier(argument) && parameters.includes(argument.text)) { handed.push(argument); found.add(parameters.indexOf(argument.text)); }
+            if (!argument || !ts.isIdentifier(argument)) continue;
+            const name = reference(argument);
+            if (name && parameters.includes(name)) { handed.push(argument); found.add(parameters.indexOf(name)); }
           }
         }
         ts.forEachChild(node, inspect);
@@ -175,7 +202,7 @@ const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, seed?: Wra
 const resolveModule = (from: string, specifier: string, known: Set<string>) => {
   const joined = path.posix.normalize(path.posix.join(path.posix.dirname(from), specifier));
   const stem = joined.replace(/\.m?js$/, "");
-  return [`${stem}.ts`, `${stem}.mts`, `${stem}.tsx`, `${joined}.ts`, `${stem}/index.ts`, joined, `${stem}.js`, `${stem}.mjs`, `${stem}/index.js`].find((candidate) => known.has(candidate)) ?? null;
+  return [`${stem}.ts`, `${stem}.mts`, `${joined}.ts`, `${stem}/index.ts`].find((candidate) => known.has(candidate)) ?? null;
 };
 const mergeInto = (into: Wrappers, from: Wrappers) => {
   let grew = false;
@@ -195,14 +222,14 @@ const mergeInto = (into: Wrappers, from: Wrappers) => {
  * define differently is a translator for the parameters either one forwards, which is the safe side for a check that looks
  * for Chinese with no English.
  */
-function linkPrograms(scans: Map<string, TranslationFileScan>, read: TranslationSnapshot["read"], readModule: ReadModule, singleOwner: boolean) {
+function linkPrograms(scans: Map<string, TranslationFileScan>, read: TranslationSnapshot["read"], readModule: ReadModule) {
   const known = new Set(scans.keys());
   const near = new Map<string, Set<string>>();
   const link = (a: string, b: string) => near.set(a, (near.get(a) ?? new Set()).add(b));
   for (const [file, scan] of scans) {
     for (const specifier of scan.imports) {
       const target = resolveModule(file, specifier, known);
-      if (target && target !== file && (singleOwner || ownerOf(target) === ownerOf(file))) { link(file, target); link(target, file); }
+      if (target && target !== file && ownerOf(target) === ownerOf(file)) { link(file, target); link(target, file); }
     }
   }
   const scripted = new Set([...scans.values()].filter((scan) => scan.scripts > 0).map((scan) => scan.file));
@@ -243,15 +270,32 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, read: Translation
 }
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
-const words = (source: ts.SourceFile) => {
+const SDK_UI = "@molis-ai/molis-work-plugin-sdk/ui";
+// A CommonJS import must target the SDK itself and use the module loader, never a local function called require.
+function requiresUi(node: ts.Expression | undefined, reference: Reference) {
+  if (!node || !ts.isCallExpression(node) || node.arguments.length !== 1) return false;
+  const [specifier] = node.arguments;
+  return ts.isStringLiteral(specifier) && specifier.text === SDK_UI
+    && ts.isIdentifier(node.expression) && node.expression.text === "require" && reference(node.expression) === null;
+}
+const sdkTranslators = (source: ts.SourceFile, reference: Reference, repository: boolean) => {
   const names = new Set<string>();
   for (const statement of source.statements) {
+    if (!repository && ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
+      for (const { name, initializer } of statement.declarationList.declarations) {
+        if (!requiresUi(initializer, reference)) continue;
+        if (ts.isIdentifier(name)) names.add(`${reference(name)}.t`);
+        if (ts.isObjectBindingPattern(name)) for (const item of name.elements) {
+          if (nameOf(item.propertyName ?? item.name) === "t" && ts.isIdentifier(item.name)) names.add(reference(item.name)!);
+        }
+      }
+    }
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)
-      || statement.moduleSpecifier.text !== "@molis-ai/molis-work-plugin-sdk/ui") continue;
+      || statement.moduleSpecifier.text !== SDK_UI || (!repository && statement.importClause?.isTypeOnly)) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) names.add(`${bindings.name.text}.t`);
+    if (bindings && ts.isNamespaceImport(bindings)) names.add(`${reference(bindings.name)}.t`);
     if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements)
-      if ((item.propertyName?.text ?? item.name.text) === "t") names.add(item.name.text);
+      if ((repository || !item.isTypeOnly) && (item.propertyName?.text ?? item.name.text) === "t") names.add(reference(item.name)!);
   }
   return names;
 };
@@ -307,14 +351,30 @@ const testCall = (name: string | null) => /^(?:globalThis\.)?(?:L|LF|LFor)$/u.te
 const escapeRegExp = (text: string) => text.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
 const scriptPattern = (names?: Wrappers) => new RegExp(String.raw`(?:\bglobalThis\.t(?:\.text)?\b|(?:\bt(?:\.text)?|\buiText(?:\.text)?|\breadText|\bL(?:F|For)?${names?.size ? `|${[...names.keys()].map(escapeRegExp).join("|")}` : ""})\()`);
 
-export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule) {
-  const source = sourceOf(file, text), imports = new Set([...words(source), ...declaredTranslators(source, readModule)]);
+export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true) {
+  const source = sourceOf(file, text);
+  const reference = repository ? calleeText : pluginReference(source);
+  const imports = sdkTranslators(source, reference, repository);
+  if (repository) {
+    imports.add("globalThis.t");
+    imports.add("readText");
+    for (const name of declaredTranslators(source, readModule)) imports.add(name);
+  }
   const result: TranslationFileScan = { file, calls: [], dynamic: [], retired: [], mentions: new Set(), scripts: 0, scriptWrappers: new Map(),
     imports: source.statements.flatMap(node => (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier
       && ts.isStringLiteralLike(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith(".") ? [node.moduleSpecifier.text] : []) };
+  function mention(node: ts.Node) {
+    if (ts.isStringLiteralLike(node) && STABLE_KEY.test(node.text)) result.mentions.add(node.text);
+  }
+  if (!imports.size) {
+    const visit = (node: ts.Node) => { mention(node); ts.forEachChild(node, visit); };
+    visit(source);
+    return result;
+  }
   function inspect(tree: ts.SourceFile, first: number, embedded = false) {
-    const declared = textAliases(tree, imports);
-    const { wrappers, forwards } = discoverWrappers(tree, declared, embedded ? shared : undefined), tables = discoverTables(tree);
+    const declared = textAliases(tree, imports, reference);
+    const { wrappers, forwards } = discoverWrappers(tree, declared, reference, embedded ? shared : undefined);
+    const tables = discoverTables(tree, reference, repository);
     if (embedded) {
       result.scripts++;
       for (const [name, indexes] of wrappers) result.scriptWrappers.set(name, new Set([...(result.scriptWrappers.get(name) ?? []), ...indexes]));
@@ -323,18 +383,19 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
       const line = first + title(node, tree) - 1;
       if (ts.isCallExpression(node)) {
         const callee = calleeText(node.expression);
-        if (callee && (testCall(callee) || callee === "host.translate")) result.retired.push({ file, line, callee });
-        if (callee) for (const index of argumentIndexes(callee, wrappers, declared)) {
+        if (repository && callee && (testCall(callee) || callee === "host.translate")) result.retired.push({ file, line, callee });
+        const target = reference(node.expression);
+        if (callee) for (const index of argumentIndexes(target, wrappers, declared)) {
           if (!node.arguments[index]) continue;
-          const found = keysOf(node.arguments[index], tables);
+          const found = keysOf(node.arguments[index], tables, reference);
           // An optional wrapper can use an empty label to omit the control's words. Direct SDK calls still require a key.
-          const direct = argumentIndexes(callee, new Map(), declared).length > 0;
+          const direct = argumentIndexes(target, new Map(), declared).length > 0;
           for (const key of found.keys) if (key || direct) result.calls.push({ file, line, key, callee, embedded });
           if (found.dynamic && !forwards.has(unwrap(node.arguments[index]))) result.dynamic.push({ file, line, callee, prefix: found.prefix, embedded });
         }
       }
-      if (ts.isStringLiteralLike(node) && STABLE_KEY.test(node.text)) result.mentions.add(node.text);
-      if (!embedded && (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node))) {
+      mention(node);
+      if (repository && !embedded && (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node))) {
         const raw = ts.isTaggedTemplateExpression(node.parent) && node.parent.template === node && calleeText(node.parent.tag) === "String.raw";
         const part = (literal: ts.TemplateLiteralLikeNode) => raw ? literal.rawText ?? "" : literal.text;
         const body = ts.isNoSubstitutionTemplateLiteral(node) ? part(node)
@@ -349,7 +410,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   return result;
 }
 
-export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, singleOwner: boolean) {
+export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
   const readModule: ReadModule = (from, specifier) => {
     const file = specifier.startsWith(".") ? resolveModule(from, specifier, known) : null;
@@ -359,14 +420,14 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
   };
   for (const file of snapshot.files.filter(isSource)) {
     const text = snapshot.read(file);
-    if (text !== null) scans.set(file, scanFile(file, text, undefined, readModule));
+    if (text !== null) scans.set(file, scanFile(file, text, undefined, readModule, !plugin));
   }
-  linkPrograms(scans, file => snapshot.read(file), readModule, singleOwner);
+  if (!plugin) linkPrograms(scans, file => snapshot.read(file), readModule);
   return [...scans.values()];
 }
 
-// Project sources use slash-separated paths, including uncompiled JavaScript in plugin directories.
-const ignoredDirectories = new Set(["test", "tests", "fixtures", "dist", "node_modules"]);
+// Plugin projects may ship JavaScript directly. The repository gate has its own narrower scope.
+const ignoredDirectories = new Set(["test", "tests", "__tests__", "spec", "specs", "story", "stories", "fixtures", "dist", "node_modules"]);
 export const isSourceDirectory = (name: string) => !name.startsWith(".") && !ignoredDirectories.has(name);
-export const isSourceFile = (file: string) => /\.(?:tsx?|mts|m?js)$/u.test(file) && !/\.d\.m?ts$/u.test(file)
-  && file.split("/").slice(0, -1).every(isSourceDirectory) && !/\.test\.(?:tsx?|mts|m?js)$/u.test(file);
+export const isSourceFile = (file: string) => /\.(?:[jt]sx?|[cm][jt]s)$/u.test(file) && !/\.d\.[cm]?ts$/u.test(file)
+  && file.split("/").slice(0, -1).every(isSourceDirectory) && !/\.(?:test|spec|story|stories)\.[^/]+$/u.test(file);

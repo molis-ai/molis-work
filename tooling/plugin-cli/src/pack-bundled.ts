@@ -4,7 +4,7 @@ import { pluginErrors, type PluginLocalesDeclaration, type PluginPackageBundle }
 import type { ContentPackageDraft } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
 import { parsePluginPackage } from '@molis-ai/molis-work-plugin-runtime';
-import { contentDraftFromFolder, contentPayloadFromFolder, type PackContentOptions } from './pack-content.js';
+import { contentDraftFromFolder, prepareContentDraft, type PackContentOptions } from './pack-content.js';
 
 /** The file beside `skills/` that writes a content pack's publishing choices. */
 export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
@@ -68,7 +68,14 @@ export async function packSystemPack(directory: string, outputDirectory: string)
 
 /** The content package a directory with `pack-content.json` and `skills/` makes, in memory: what `pack` and `install` make of it. */
 export async function bundleContentProject(directory: string): Promise<PluginPackageBundle> {
-  return parsePluginPackage({ payload: await contentPayloadFromFolder(join(directory, 'skills'), await readBundledPackOptions(directory)) });
+  return (await prepareContentProject(directory, 'pack')).bundle;
+}
+
+export async function prepareContentProject(directory: string, mode: 'pack' | 'install') {
+  const options = await readBundledPackOptions(directory);
+  const { draft, localeNotes } = await prepareContentDraft(join(directory, 'skills'), options, mode);
+  const payload = completeContentPackagePayload(draft, { publisher_id: options.publisherId });
+  return { bundle: parsePluginPackage({ payload }), localeNotes };
 }
 
 /** Builds the release's ordinary installable content package. */

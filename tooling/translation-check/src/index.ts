@@ -1,3 +1,4 @@
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   inspectLocaleSet, pluginLocaleFilePath, pluginLocaleReader, SHARED_OWNER, STABLE_KEY,
   type LocaleSetProblem, type PluginLocaleManifest, type PluginLocaleReader,
@@ -10,8 +11,10 @@ export { scanFile, isSourceDirectory, isSourceFile } from "./scan.js";
 export type * from "./types.js";
 export type TranslationIssue = LocaleSetProblem & { readonly line?: number; readonly prefix?: string };
 
+const DECLARE_LOCALES = "Declare ui.locales in the Manifest first.";
 const AREAS = /^(apps|horizontal|modules|packages|plugins|server|tooling)\//u;
-export const isProductSource = (file: string) => AREAS.test(file) && isSourceFile(file);
+export const isProductSource = (file: string) => AREAS.test(file) && /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts")
+  && !/(^|\/)(tests?|dist|node_modules|fixtures)\//u.test(file) && !/\.test\.(ts|mts)$/u.test(file);
 
 export const summarise = (scan: TranslationScan): TranslationSummary => ({
   keys: scan.keys, packs: scan.packs, calls: scan.calls.length, dynamicCalls: scan.dynamicCalls.length,
@@ -36,7 +39,7 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
   });
   for (const { file, line, prefix } of scan.dynamicCalls) issues.push({
     file, line, locale, key: null, code: "ui.locale_dynamic_key", blocking: false,
-    reason: "The key is chosen at runtime.", fix: "Use full keys or a lookup table.", prefix,
+    reason: "The key is chosen at runtime.", fix: reader ? "Use full keys or a lookup table." : DECLARE_LOCALES, prefix,
   });
   return issues;
 }
@@ -53,11 +56,13 @@ type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader 
 function checkCall(call: TranslationCall, words: Map<string, string>, plugin?: PluginScope): TranslationIssue | undefined {
   const { key, callee, file, line } = call;
   const issue = (code: string, reason: string, fix: string) =>
-    ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: true });
-  if (!STABLE_KEY.test(key)) return issue("ui.locale_key", `expected a stable text key at ${callee}: ${JSON.stringify(key)}`, "Use a full key.");
+    ({ file, line, locale: plugin?.reader?.default ?? "", key, code, reason, fix, blocking: !plugin || code === "ui.locale_missing_key" });
+  if (!STABLE_KEY.test(key)) return issue("ui.locale_key", `expected a stable text key at ${callee}: ${JSON.stringify(key)}`,
+    plugin && !plugin.reader ? DECLARE_LOCALES : "Use a full key.");
 
   const shared = key.startsWith(SHARED_OWNER + ".");
   if (plugin && shared) return;
+  if (plugin && !plugin.reader) return issue("ui.locale_missing_key", `No language files declared for ${key}.`, DECLARE_LOCALES);
   const caller = plugin ? plugin.reader?.textOwner.prefix : file.startsWith("plugins/native/") ? ownerOf(file) : undefined;
   const owner = plugin ? key.split(".")[0] : words.get(key);
   if (!shared && caller && owner && owner !== caller) return issue("ui.locale_key_owner", `${key} belongs to another producer`, "Use your own prefix or common.*.");
@@ -68,8 +73,9 @@ function check(snapshot: TranslationSnapshot, isSource: (file: string) => boolea
   const problems: string[] = [];
   const reader = plugin?.reader;
   const owners = plugin ? new Map<string, PackDefinition>() : declaredOwners(snapshot, problems);
-  if (reader) owners.set(reader.owner, {
+  if (plugin && reader) owners.set(reader.owner, {
     directory: "locales", prefix: reader.textOwner.prefix, languages: reader.available, default: reader.default,
+    contentPack: declaresOnly(plugin.manifest),
   });
   const words = new Map<string, string>(), packFiles = new Set<string>();
   const issues: TranslationIssue[] = [];

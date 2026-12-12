@@ -1,4 +1,4 @@
-import { PLUGIN_PACKAGE_FILES, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { lstat, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
@@ -70,10 +70,12 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
     return { path: packagedPath, content_base64: bundled.toString("base64") };
   };
   const files: PluginPackageBundle["payload"]["files"] = [manifestFile];
-  const entry = await resolveEntry(PLUGIN_PACKAGE_FILES.entry, "src/index.ts", "node", true);
-  if (entry) files.push(entry);
-  const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
-  if (client) files.push(client);
+  if (!declaresOnly(manifest)) {
+    const entry = await resolveEntry(PLUGIN_PACKAGE_FILES.entry, "src/index.ts", "node", true);
+    if (entry) files.push(entry);
+    const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
+    if (client) files.push(client);
+  }
   const packedPaths = new Set(files.map(item => item.path));
   const addTextFile = async (path: string, required: boolean): Promise<void> => {
     if (packedPaths.has(path)) return;

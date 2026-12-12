@@ -79,11 +79,15 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **开发和安装。** `molis-work plugin dev --locale <语言>` 选择预览语言；不传用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。开发预览只在渲染时提供文字上下文。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
 
-**`dev` 和 `pack` 都检查源码与全部声明语言。** 选择 `--locale` 只影响预览语言。检查器读取插件目录里的 `.ts`、`.tsx`、`.mts`、`.js` 和 `.mjs`，识别 SDK 取词调用、别名、转发函数和对照表。`dev` 在启动插件前检查，`pack` 在写包前检查，全程无需执行插件代码来找词。
+**`dev` 和 `pack` 都检查源码与全部声明语言。** 选择 `--locale` 只影响预览语言。检查器从 `@molis-ai/molis-work-plugin-sdk/ui` 导入的 `t` 出发，识别别名、转发函数和对照表。`dev` 在启动插件前检查，`pack` 在写包前检查，全程无需执行插件代码来找词。
+
+检查器递归读取插件目录中的 `.ts`、`.tsx`、`.mts`、`.cts`、`.js`、`.jsx`、`.mjs` 和 `.cjs`。跳过类型声明文件、`*.test.*`、`*.spec.*`、`*.story.*`、`*.stories.*`，以及隐藏目录、`test`、`tests`、`__tests__`、`spec`、`specs`、`story`、`stories`、`fixtures`、`dist` 和 `node_modules`。源码扫描不跟随符号链接，单独计算 64 MiB 上限，超出剩余额度的文件会跳过并在 `locale_notes` 中列出路径。
+
+`dev` 允许清单和语言文件通过符号链接指向项目内的文件。`pack` 拒绝要打包的文件路径中的符号链接。只有声明、没有代码入口的插件（含 `pack-content.json` 内容包）只检查声明的语言文件。
 
 - 代码只能读取自己在 `ui.locales.text_prefix` 声明的前缀和平台公开的 `common.*`。平台提供公共词，插件不用在自己的词包里重复写。
-- 能确定编号的本插件词条必须在默认语言中存在。`ui.locales.available` 声明的每种语言都要有同一组键，每个键的命名参数也要一致。缺词、越界或参数不一致都会返回 `plugin.package_invalid`，退出码为 1。各语言还须通过 SDK 的文件检查，包括文件存在、`owner` 与 `plugin_uuid` 一致、`locale` 与文件名一致、键和占位符合法，以及文字不含 `<`、`>`、`&`、`"`、`'`。
-- 成功输出里的 `locale_notes` 列出未找到引用的词条（`ui.locale_unreferenced_key`）、运行时才确定编号的调用（`ui.locale_dynamic_key`），以及复数形式不全或未显示数字的提示。先检查引用，再从所有语言中删除确实不用的词条。动态调用建议改用写全编号的对照表。
+- 能确定编号的本插件词条必须在默认语言中存在。`ui.locales.available` 声明的每种语言都要有同一组键，每个键的命名参数也要一致。缺词或参数不一致都会返回 `plugin.package_invalid`，退出码为 1。各语言还须通过 SDK 的文件检查，包括文件存在、`owner` 与 `plugin_uuid` 一致、`locale` 与文件名一致、键和占位符合法。代码插件的文字不能含 HTML 式标记（如 `<b>`），普通比较符、引号和 `&` 可以使用。没有代码入口的插件允许在正文中写标签示例。
+- 成功输出里的 `locale_notes` 列出源码中的无效编号、越界取词、未找到引用的词条（`ui.locale_unreferenced_key`）、运行时才确定编号的调用（`ui.locale_dynamic_key`），以及复数形式不全或未显示数字的提示。先检查引用，再从所有语言中删除确实不用的词条。动态调用建议改用写全编号的对照表。
 - 检查器比较各语言文件中的参数名。代码实际传给 `t` 的参数是否正确，还要看 `dev` 的 `rendered_ui`。
 
 清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。

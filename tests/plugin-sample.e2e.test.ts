@@ -313,7 +313,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(existsSync(join(directory, "state-zh-short")), false);
     writeFileSync(zhPath, zhSource);
     const dynamic = join(project, "status.mts");
-    writeFileSync(dynamic, 'export const label = (state: string) => globalThis.t(`status.${state}`);');
+    writeFileSync(dynamic, 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = (state: string) => t(`status.${state}`);');
     const noted = devIn("zh", "state-with-notes");
     assert.equal(noted.status, 0, noted.stderr);
     const notes: { code: string; file: string }[] = JSON.parse(noted.stdout).locale_notes;
@@ -328,12 +328,15 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     delete unlocalized.summary_text;
     for (const permission of unlocalized.permissions ?? []) delete permission.reason_text;
     writeFileSync(manifestPath, JSON.stringify(unlocalized));
+    // Keep this case free of SDK word calls so the Host gets to validate the requested language.
+    writeFileSync(join(project, "index.mjs"), "export default {};\n");
     const noLanguages = devIn("en", "state-unlocalized");
     assert.equal(noLanguages.status, 1, noLanguages.stderr);
     assert.equal(JSON.parse(noLanguages.stderr).code, "actions.input_invalid");
     assert.match(noLanguages.stderr, /ui\.locales/);
     assert.equal(existsSync(join(directory, "state-unlocalized")), false);
     writeFileSync(manifestPath, originalManifest);
+    writeFileSync(join(project, "index.mjs"), original);
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);

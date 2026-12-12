@@ -8,7 +8,11 @@
 
 ## 一次典型调用
 
-runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePluginManifest` 查清单，与 dev 共用翻译检查，缺词、越界取词和语言间参数不一致都会失败，未引用和动态取词放进 `locale_notes`，生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。目录里有 `pack-content.json` 与 `skills/` 的打成只有技能的内容包。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
+runPluginCli 分发命令；pack 边查边打包：用公开 SDK 的 `parsePluginManifest` 查清单，与 dev 共用翻译检查，缺词或语言间参数不一致会失败，源码中的无效编号、越界取词、未引用和动态取词放进 `locale_notes`，生成显式文件列表的 JSON bundle，声明的语言文件自动带上、不用写进 `files`，同一套规则不过就不写输出。目录里有 `pack-content.json` 与 `skills/` 的打成只有技能的内容包，同样检查声明的语言文件。dev 通过注入的 PluginCliHost 使用真实 Local Host；独立的 `molis-work-plugin` 没有 Host，`dev`、`install` 报 `plugin.host_required`。
+
+检查器递归读取插件目录中的 `.ts`、`.tsx`、`.mts`、`.cts`、`.js`、`.jsx`、`.mjs` 和 `.cjs`。跳过类型声明文件、`*.test.*`、`*.spec.*`、`*.story.*`、`*.stories.*`，以及隐藏目录、`test`、`tests`、`__tests__`、`spec`、`specs`、`story`、`stories`、`fixtures`、`dist` 和 `node_modules`。源码扫描不跟随符号链接，单独计算 64 MiB 上限，超出剩余额度的文件会跳过并在 `locale_notes` 中列出路径。
+
+`dev` 允许清单和语言文件的符号链接指向项目内的文件。取词调用从 SDK `/ui` 导入的 `t` 开始追踪。只有声明的插件和内容包不扫描源码。
 
 Author tools can pass a callback to `validatePluginManifestFile(file, report)` and `packPluginProject(directory, output, report)` to receive the SDK’s refresh advisories. The callback receives the list separately from the validated manifest or the written bundle. [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)
 

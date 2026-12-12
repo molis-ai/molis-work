@@ -118,18 +118,18 @@ Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`
 [The shared checker](../translation-check/README.md) reads a snapshot of relative paths and file contents. It follows
 SDK text calls, aliases, forwarding functions and lookup tables through the TypeScript syntax tree. The SDK checks the
 language files. Both policies require the default word for each known local key, the same keys and `{arg}` names in all
-declared languages, and ownership by the plugin or the platform's public `common.*` namespace.
+declared languages.
 
 - **Repository.** `scripts/gates/translations.mjs` loads the checker from source before a build. It checks the registered
   platform packs (including the workbench's `scene/` and `catalog/`), built-in plugins, framed surfaces, official
   integrations and shipped content packs. It resolves public words against the platform packs, requires English and
   checks the declared languages. Undeclared or missing files, incorrect owner or language markers, duplicate keys,
-  raw `<>&"'` (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
+  HTML-like markup (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
   Dynamic calls and unreferenced keys remain counts only. Use `--missing`, `--calls` or `--dead` for details and
   `--json` for the summary.
-- **Plugin CLI.** `dev` checks before starting the Host and `pack` before writing a code package. Only the plugin's
+- **Plugin CLI.** `dev` checks before starting the Host and `pack` before writing a code or content package. Only the plugin's
   `ui.locales.available` languages are required. The plugin need not supply the platform's `common.*` dictionary.
-  A foreign private key, missing word or argument mismatch stops the command. Dynamic calls and unreferenced words
+  A missing word or argument mismatch stops the command. Invalid or foreign keys in source, dynamic calls and unreferenced words
   appear in `locale_notes` without stopping it.
 
 See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).

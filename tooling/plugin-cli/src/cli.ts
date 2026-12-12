@@ -7,7 +7,7 @@ import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
 import { createPluginProject } from "./create.js";
 import { preparePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
-import { BUNDLED_PACK_OPTIONS_FILE, bundleContentProject } from "./pack-bundled.js";
+import { BUNDLED_PACK_OPTIONS_FILE, prepareContentProject } from "./pack-bundled.js";
 
 /**
  * The four commands (BLIND-13), each without ceremony: `create` makes the UUID, `dev` keeps its state in a temporary directory and holds
@@ -77,7 +77,7 @@ const isDirectory = async (path: string) => (await lstat(path).catch(() => null)
 /** A source directory as a package: a plugin with `manifest.json`, or a Skill pack with `pack-content.json` and `skills/`. */
 async function bundleDirectory(directory: string, mode: "pack" | "install", report: (notes: readonly ManifestAdvisory[]) => void) {
   if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return preparePluginProject(directory, mode, report);
-  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return { bundle: await bundleContentProject(directory), localeNotes: [] };
+  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return prepareContentProject(directory, mode);
   throw cliErrors.command_failed(`目录里没有 ${PLUGIN_PACKAGE_FILES.manifest}（插件），也没有 ${BUNDLED_PACK_OPTIONS_FILE}（技能包）：${directory}`);
 }
 
@@ -150,7 +150,6 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       const state = read.options.get("state"), locale = read.options.get("locale");
       const file = join(first, PLUGIN_PACKAGE_FILES.manifest);
       const manifest = await validatePluginManifestFile(file);
-      if (locale !== undefined && !manifest.ui.locales) throw new ActionError("actions.input_invalid", "Using --locale requires ui.locales in the Manifest.");
       const localeNotes = await validatePluginLocaleFiles(file, manifest);
       const result = await host.runDevelopment({ directory: first, ...(state === undefined ? {} : { state_directory: state }), ...(locale === undefined ? {} : { locale }) });
       say(output, "stdout", { ...result, ...(localeNotes.length ? { locale_notes: localeNotes } : {}) });

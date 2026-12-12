@@ -1,4 +1,4 @@
-import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { ASSIGNMENT, HAND_BACK_TRIGGER, PARKED_ANSWER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { CONTINUATION_RESUME } from "@molis-ai/molis-work-service-agent-host";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
@@ -364,7 +364,7 @@ export class AssistantDispatch {
         // D-13 / AST-29: toggling Personal Space cross-space permissions governs subsequent reads only (C-09) and never wipes conversation history.
         const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
         const directives = [...ready.instructions ?? []];
-        if (event) directives.push({ wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY }[event.source]);
+        if (event) directives.push({ wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source]);
         const task = event ? fencedMaterials(event, "EVENT_" + randomUUID()) : text;
         const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.

@@ -71,7 +71,7 @@ async function parkedWork(t: TestContext, name: string) {
 
 /** The request of the round after the answer: the Host's words, and the answer from the session's queue. */
 function carriesTheAnswer(body: string) {
-  assert.ok(body.includes("我回答了你在服务重启前问我的那个问题"), "the round says what it goes on from");
+  assert.ok(body.includes("parked-answer") && !body.includes("我回答了你在服务重启前问我的那个问题"), "the round says what it goes on from");
   assert.match(body, /answered-after-interruption/, "the parked round's question is marked answered after the interruption");
   assert.match(body, /\\"value\\":45|"value":45/, "and the answer itself is in the request");
 }

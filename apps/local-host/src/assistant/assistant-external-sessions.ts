@@ -1,3 +1,4 @@
+import type { MaterialPin } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -49,9 +50,26 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
   }) };
 }
 
+/** Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. */
+export type ReadMaterial = AssistantMaterial & { reading?:
+  | { source: "materials"; pin: MaterialPin["mode"]; selection: boolean; excerpt: boolean }
+  | { source: "subject-owner" | "search-snippet"; excerpt: boolean }
+  | { source: "project-knowledge"; subject: string | { kind: string; id: string }; excerpt: boolean; remaining: number;
+      offset?: number; provider_id?: string; capability_id?: string };
+};
+
+/** The same provenance goes to new turns, live supplements and plugin executors. A page's translated capability title stays in the UI. */
+export function sentMaterial(material: ReadMaterial) {
+  const { kind, explicit, draft, object, source, title, text, reading, capability } = material;
+  if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
+  return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
+    kind: material.method?.kind ?? kind, draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
+    reading, title, text };
+}
+
 export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {
-  const { kind, explicit, draft, object, source, title, text } = material;
-  const header = { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
-    kind, draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title };
-  return { title, text: [JSON.stringify(header), text].join("\n\n") };
+  const value = sentMaterial(material);
+  if (value.capability_id) return { title: "Selected capability", text: JSON.stringify(value) };
+  const { title, text, ...header } = value;
+  return { title: title ?? material.title, text: [JSON.stringify(header), text].join("\n\n") };
 }

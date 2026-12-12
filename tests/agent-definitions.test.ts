@@ -52,7 +52,7 @@ test("FSS-35 an Agent display preview's cold lookup does not create an Agent sto
 
 function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
-  for (const owner of builtinRegistrations()) if (owner.roles.length || owner.owner_id === "system:agent-host") definitions.register(owner);
+  for (const owner of builtinRegistrations()) definitions.register(owner);
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
   definitions.register(pluginAgentRegistration(createCodingPlugin())!, "coding-install");
   return definitions;

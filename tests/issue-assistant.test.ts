@@ -175,8 +175,8 @@ test("ISSUE-25 ISSUE-38 ISSUE-53 asked to record, the Assistant saves the spoken
   assert.equal(requests.length, 3, "the refused call, the corrected one, and the closing sentence");
   // The method the model reads carries Issue's rules and no tool usage.
   const method = JSON.stringify(requests[0]);
-  for (const rule of ["issues.create", "依据不足", "记录时所在页面"]) assert.ok(method.includes(rule), rule);
-  assert.ok(!method.includes("录入草稿"), "the page's drafts are not the Assistant's business");
+  for (const rule of ["issues.create", "Insufficient evidence", "The page where the report was recorded is stored separately"]) assert.ok(method.includes(rule), rule);
+  assert.ok(!method.includes("录入草稿") && !method.includes("entry draft"), "the page's drafts are not the Assistant's business");
   const undoable = (done as AssistantWorkView & { undoable?: Array<{ undo_id: string; state: string; capability_id?: string }> }).undoable ?? [];
   assert.equal(undoable.length, 1); assert.equal(undoable[0]!.capability_id, "issues.discard");
   await request(`${space}/api/assistant/works/${sent.work.work_id}/undo/${undoable[0]!.undo_id}`, {});

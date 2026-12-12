@@ -394,6 +394,16 @@ async function eventually<T>(read: () => T, ready: (value: T) => boolean): Promi
 }
 
 // Decision 91: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
+function executorData(text: string, source: string) {
+  const lines = text.split("\n");
+  const boundary = lines.at(-3)!;
+  assert.ok(boundary.startsWith("BEGIN_"));
+  assert.equal(lines.at(-1), "END_" + boundary.slice(6));
+  const data = JSON.parse(lines.at(-2)!);
+  assert.equal(data.source, source);
+  return data;
+}
+
 test("decision 91 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
   let answer: { title: string } | null = null;
   const gate = { open: Promise.withResolvers<void>() };
@@ -406,7 +416,9 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   assert.equal(store.get("web-user", sent.work.work_id).title, request.trim(), "no automatic title yet: the request as written, only its outer blanks gone");
   assert.deepEqual(asked, [request], "the text model is asked with the whole request");
   const task = exec.started.at(-1)!.task;
-  for (const whole of [request, selection, material, name]) assert.ok(task.includes(whole), "the executor's task carries it whole");
+  assert.ok(task.startsWith(request + "\n\n"));
+  const data = executorData(task, "supplement");
+  assert.deepEqual([data.selection.text, data.materials[0].title, data.materials[0].text], [selection, name, material]);
   const round = store.rounds(sent.work.work_id).at(-1)!;
   assert.deepEqual([round.text, round.context?.selection?.text, round.materials[0]!.title, round.materials[0]!.text], [request, selection, name, material], "stored as typed");
 
@@ -441,7 +453,7 @@ test("decision 91 handing a work to a plugin carries every request the person ma
   await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: PROJECT_REF });
   const task = exec.started.at(-1)!.task;
   const { material } = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
-  for (const text of requests) assert.ok(material.text.includes(text), "every earlier request, whole");
+  assert.deepEqual(executorData(material.text, "work-handover").history, requests.map(text => ({ author: "person", text })), "every earlier request, whole");
 
   assert.equal(task, "开始吧");
 });
@@ -507,7 +519,7 @@ test("an installed external executor receives whole handovers and provenance; re
     await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: project.reference });
     const task = exec.started.at(-1)!.task;
     const handed = exec.calls.filter(call => call.role === "run.start").at(-1)!.input as { material: { material_id: string; text: string } };
-    for (const text of requests) assert.ok(handed.material.text.includes(text));
+    assert.deepEqual(executorData(handed.material.text, "work-handover").history, requests.map(text => ({ author: "person", text })));
 
     assert.ok(!task.includes(requests[0]!));
     assert.equal(task, "开始吧");

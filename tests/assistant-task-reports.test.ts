@@ -160,7 +160,9 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
-    assert.deepEqual(intents, [{ byHost: true, report_only: true }, { byHost: true, report_only: true }], "as the Host, a round that only reports");
+    assert.deepEqual(intents, ["整理周报", "导出名单"].map(title => ({
+      byHost: true, report_only: true, event: { source: "report", tasks: [{ origin: "示例", title, outcome: "done", detail: undefined }] },
+    })), "as the Host, a round that only reports");
     assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
 });

@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { roundMaterialText } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -88,7 +89,9 @@ test("an object picked with “@” is checked with its owner and read by it bef
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "round");
     const request = requests.at(-1)!;
     assert.ok(request.includes("逾期不补齐的暂停合作"), "the owner's full text reaches the model, not only the snippet");
-    assert.ok(request.includes("已向"), "the model is told the text was read again from its owner");
+    const ownerText = roundMaterialText(request, "material-ref-1")!;
+    assert.equal(JSON.parse(ownerText.split("\n\n", 1)[0]!).reading.source, "subject-owner");
+    assert.ok(ownerText.includes("逾期不补齐的暂停合作"));
     const view = await service.read(sent.work.work_id);
     assert.deepEqual(view.rounds[0]!.materials.map(item => [item.kind, item.object?.kind, item.object?.id]), [["object", found.subject.kind, form.id]]);
     assert.ok(view.objects.some(object => object.relation === "material" && object.subject.id === form.id), "the picked object is this work's material");
@@ -105,7 +108,9 @@ test("an object picked with “@” is checked with its owner and read by it bef
       reference: { subject: { kind: found.subject.kind, id: form.id } }, object: { kind: found.subject.kind, id: form.id, title: "供应商准入问卷" } };
     await service.send({ text: "这份还要补什么", request_id: "mention-send-3", work_id: sent.work.work_id, materials: [piece] }, {});
     await until(async () => requests.length > before && (await service.read(sent.work.work_id)).work.state === "completed", "round with a picked piece");
-    assert.ok(requests.at(-1)!.includes("用户从项目资料里选的一份") && requests.at(-1)!.includes("逾期不补齐的暂停合作"), "the piece's text, read now");
+    const pieceText = roundMaterialText(requests.at(-1)!, "material-ref-2")!;
+    assert.equal(JSON.parse(pieceText.split("\n\n", 1)[0]!).reading.source, "project-knowledge");
+    assert.ok(pieceText.includes("逾期不补齐的暂停合作"));
     const afterPiece = requests.length;
     await assert.rejects(service.send({ text: "还有这个", request_id: "mention-send-4", work_id: sent.work.work_id,
       materials: [{ ...piece, reference: { subject: { kind: found.subject.kind, id: "missing-form" } } }] }, {}),
@@ -142,7 +147,9 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const beforeQuote = requests.length;
     await service.send({ text: "按这段改", request_id: "mention-quote-1", work_id: sent.work.work_id, materials: [quote] }, {});
     await until(async () => requests.length > beforeQuote && (await service.read(sent.work.work_id)).work.state === "completed", "round with a quote");
-    assert.ok(requests.at(-1)!.includes("已向平台资料服务读取（固定的版本，是其中一段选区）") && requests.at(-1)!.includes("要引用的那一段"), "the fixed quote, read back");
+    const [header, original] = roundMaterialText(requests.at(-1)!, "material-mat-1")!.split("\n\n");
+    assert.deepEqual(JSON.parse(header!).reading, { source: "materials", pin: "snapshot", selection: true, excerpt: false });
+    assert.equal(original, "要引用的那一段");
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), (quoted as Record<string, unknown>).reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
     const afterQuote = requests.length;

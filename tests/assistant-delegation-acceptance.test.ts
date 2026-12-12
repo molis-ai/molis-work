@@ -88,7 +88,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const parentId = sent.work.work_id;
   await until(async () => { const view = await service.read(parentId); return view.work.state === "completed" && view.delegated?.length === 2; }, "the delegating round ended with both sub-tasks under way");
   released.resolve();
-  const done = await until(async () => { const view = await service.read(parentId); return view.delegated?.length === 2 && view.delegated.every(child => child.state === "completed") && view.rounds.length >= 2 && view.work.state === "completed" && requests.some(request => !request.child && request.raw.includes("「定价页」：已完成")) ? view : undefined; }, "both sub-tasks handed back");
+  const done = await until(async () => { const view = await service.read(parentId); return view.delegated?.length === 2 && view.delegated.every(child => child.state === "completed") && view.rounds.length >= 2 && view.work.state === "completed" && requests.some(request => !request.child && roundMaterial(request.raw, "handed-back")?.results.some((item: { title: string; state: string }) => item.title === "定价页" && item.state === "completed")) ? view : undefined; }, "both sub-tasks handed back");
   const pricing = store.get("web-user", done.delegated!.find(child => child.title === "定价页")!.work_id), footer = store.get("web-user", done.delegated!.find(child => child.title === "页脚")!.work_id);
 
   // Handed over: the requirements are the sub-task's own object's, numbered by the Host, and its brief names them.
@@ -230,6 +230,6 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
   assert.deepEqual(parentReport!.requirements, []);
   assert.equal(parentReport!.version, null);
   const brief = requests.find(request => request.child)!;
-  assert.match(brief.raw, /r1：列出两件事/);
+  assert.deepEqual(roundEvent(brief.raw)?.requirements, [{ id: "r1", statement: "列出两件事", requires_person: false }]);
   assert.ok(brief.tools.includes("report-delivery"));
 });

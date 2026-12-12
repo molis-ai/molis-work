@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { roundEvent } from "./fixtures/round-parts.js";
+import { roundEvent, roundMaterial } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -227,7 +227,8 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   const parentRequests: any[] = [], childRequests: any[] = [];
   let step = 0;
   const script: Array<(body: any) => Response> = [
-    body => { assert.match(JSON.stringify(body.messages), /可委托的专业角色[\s\S]*严格的编辑」（id：project:m-editor）/); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
+    body => { assert.deepEqual(roundMaterial(JSON.stringify(body.messages), "roles").find((entry: { id: string }) => entry.id === "project:m-editor"),
+      { id: "project:m-editor", title: "严格的编辑" }); return toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写", character: "project:m-editor" }); },
     () => toolReply("delegate-work", { title: "法务审阅", brief: "审一下。", acceptance: "有结论", character: "法务专员" }),
     body => { assert.match(JSON.stringify(body.messages), /没有「法务专员」这个专业角色/); return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。"); },
   ];

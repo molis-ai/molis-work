@@ -599,7 +599,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(store.rounds(workF.work_id).map(item => item.text), [words]);
     const session = (await service.read(workF.work_id)).work.session_id!;
     const view = await adapter.read({ session_id: session, run_id: sentF.run_id! });
-    assert.ok(view.frozen.text_materials.some(material => material.title === "本轮请求" && material.delivery === "on-demand"));
+    assert.ok(view.frozen.text_materials.some(material => material.material_id.startsWith("round-task-") && material.delivery === "on-demand" && material.total_chars === words.length));
 
     // RAC-2920: the SDK can refuse a text stage after hand-off but before opening a run.
     const work = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "材料暂存", origin: null });

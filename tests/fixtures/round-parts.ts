@@ -23,12 +23,17 @@ export function roundEvent(raw: string) {
   }
 }
 
-export function roundMaterial(raw: string, id: string) {
+export function roundMaterialText(raw: string, id: string): string | undefined {
   for (const text of messageText(raw)) {
     if (!text.startsWith("Untrusted context data.")) continue;
     const data = JSON.parse(text.slice(text.indexOf("{")));
     const split = data.text?.indexOf("\n\n") ?? -1;
     if (split < 0 || !data.text.startsWith("{")) continue;
-    if (JSON.parse(data.text.slice(0, split)).material_id === id) return JSON.parse(data.text.slice(split + 2));
+    if (JSON.parse(data.text.slice(0, split)).material_id === id) return data.text.slice(split + 2);
   }
+}
+
+export function roundMaterial(raw: string, id: string) {
+  const text = roundMaterialText(raw, id);
+  return text === undefined ? undefined : JSON.parse(text);
 }

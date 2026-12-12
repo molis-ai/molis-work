@@ -20,7 +20,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { PersonActions } from "./assistant-executor.js";
 import { landingMaterials } from "./assistant-landing.js";
-import { formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject } from "./assistant-external-sessions.js";
+import { formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
@@ -358,7 +358,7 @@ export class AssistantRoundMaterials {
     if (!actions) throw assistantErrors.unsupported(words.text("referencesUnavailable"), undefined, { key: "workbench.assistant-reference.unavailable" });
     const views = await actions.discover().catch(() => [] as ActionView[]);
     const opener = views.find(view => view.capability_id === "search.open" && view.availability.available);
-    const out: AssistantMaterial[] = [];
+    const out: ReadMaterial[] = [];
     for (const material of materials) {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       const title = material.title;
@@ -382,10 +382,10 @@ export class AssistantRoundMaterials {
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
       const readOutcome = await this.readSubjectFromViews(actions, views, subject.kind, subject.id, owner);
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
-      const source = isExternalSessionObject(subject) ? "external-session" : material.source?.title ?? material.source?.plugin_id ?? "search";
-      const header = { source, revision: context?.revision, excerpt: context?.truncated, snippet: !context };
-      const text = [JSON.stringify(header), context?.content ?? material.text ?? ""].join("\n\n");
-      out.push({ ...material, title: opened.title || material.title, object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title }, text });
+      out.push({ ...material, title: opened.title || material.title,
+        object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title },
+        reading: { source: context ? "subject-owner" : "search-snippet", excerpt: !context || Boolean(context.truncated) },
+        text: context?.content ?? material.text ?? "" });
     }
     return out;
   }

@@ -9,7 +9,7 @@ import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, A
 import type { WebLocale } from "../web-locale.js";
 import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { carriesExternalSessionInput } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
@@ -28,7 +28,7 @@ export type DelegationEvent =
   | { source: "handback"; results: string[]; pending: number };
 
 export interface SendIntent { resume_wait?: true;
-  event?: DelegationEvent | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
   id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
@@ -177,10 +177,7 @@ export class AssistantInputs {
    */
   compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {
     if (!context?.selection && !materials.length) return text;
-    const data = { source: "supplement", selection: context?.selection, materials: materials.map(material => ({
-      kind: material.method?.kind ?? material.kind, title: material.title, text: material.text,
-      object: material.object, origin: material.source, draft: material.draft,
-    })) };
+    const data = { source: "supplement", selection: context?.selection, materials: materials.map(sentMaterial) };
     return [text, fencedMaterials(data, "SUPPLEMENT_" + randomUUID())].join("\n\n");
   }
 }

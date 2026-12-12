@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
@@ -103,15 +103,27 @@ const hostUiTextBridge = {
   problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
 };
 
+const calling = new AsyncLocalStorage<HostCall>();
+
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 class HostCall {
   readonly token = randomBytes(16).toString("base64url");
+  readonly invocation = currentPluginInvocation();
+  readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
   constructor(readonly channel: string) {}
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */
-  run<T>(body: () => T): T { return this.#context(body); }
+  run<T>(body: () => T): T { return this.#context(() => calling.run(this, body)); }
+
+  /** Whether this call runs inside `owner`'s: a callback in it (a savepoint), or an action it called that called back into the plugin. */
+  belongsTo(owner: HostCall): boolean {
+    for (let call: HostCall | undefined = this; call; call = call.#parent) {
+      if (call === owner) return true;
+    }
+    return false;
+  }
 }
 
 interface PluginChannelHost {
@@ -141,6 +153,9 @@ class PluginChannel {
         const current = this.calls.get(call.token);
         if (!current) throw refused("The call this plugin made is not one of its live calls");
         if (!entry) throw refused("The Host function this plugin called is no longer held");
+        if (entry.binding !== this.activation && !this.kept.has(entry.binding) && !current.belongsTo(entry.binding)) {
+          throw refused("The Host function belongs to another call");
+        }
         return { fn: entry.fn, self: entry.self, binding: current, run: body => current.run(body) };
       },
       // The plugin is blocked on whatever it sent: serving it is the only way its answer to the Host comes.
@@ -152,6 +167,7 @@ class PluginChannel {
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
       resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
+    this.peer.table.signalOf = call => call.invocation?.signal;
     // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
     this.peer.table.outlive = (_binding, until) => {
       const kept = this.#hostCall();

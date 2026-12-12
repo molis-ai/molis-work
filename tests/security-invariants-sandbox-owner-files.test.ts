@@ -308,9 +308,9 @@ test("S-64 RAC-355 a call that is cancelled, or that the person's invocation no 
   assert.deepEqual(r.tree(), []);
   // A callback that never settles, from a write its action did not wait for: the writer's functions stay held, but the action is over. What the
   // callback left waiting runs in that call's Host context, and the original caller's own check refuses it (actions.expired); a later action
-  // is not that writer's call (actions.forbidden). Nothing is written.
+  // is not inside that writer's call, so the ExtensionHost hands it nothing of that call's (extension_host.call_refused). Nothing is written.
   assert.equal(await r.ok({ method: "escape" }), "escaped");
-  assert.deepEqual(await r.ok({ method: "use_escaped" }), { later: "actions.expired", direct: "actions.forbidden" });
+  assert.deepEqual(await r.ok({ method: "use_escaped" }), { later: "actions.expired", direct: "extension_host.call_refused" });
   assert.deepEqual(r.tree(), []);
 });
 

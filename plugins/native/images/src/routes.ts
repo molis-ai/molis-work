@@ -11,7 +11,7 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
     return request.body as Record<string, unknown>;
   };
   const route = (action: ActionDefinition, input: (request: PluginRouteRequest) => unknown, routeId = action.capability_id) =>
-    bindPluginActionRoute(context, action, input as never, routeId);
+    bindPluginActionRoute(context, action, input, routeId);
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   const imageInput = (request: PluginRouteRequest) => ({ id: request.params.id!, image_id: request.params.image_id! });
   const image = bindPluginActionRoute(context, imagesActions.image, imageInput);

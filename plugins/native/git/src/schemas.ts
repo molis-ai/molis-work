@@ -2,23 +2,8 @@
 import { object, id, text, integer, boolean, nullable, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 
-const limited = (max: number) => ({ type: "string", maxLength: max });
-/** The caller's own name for one reviewed operation, which makes asking twice the same review. */
-export const operationId = { type: "string", pattern: "^[a-zA-Z0-9-]{8,80}$" };
 export const reviewIdentity = object({ review_id: id });
 const outcome = { enum: ["pending", "running", "succeeded", "failed", "denied", "cancelled", "unknown"] };
-/** One Git operation a person asks for (`GitOperation`). */
-export const gitOperation = { oneOf: [
-  object({ action: { const: "commit" }, message: text }),
-  object({ action: { const: "branch-create" }, name: limited(200), checkout: boolean }),
-  object({ action: { const: "branch-switch" }, name: limited(200) }),
-  object({ action: { const: "push" }, remote: limited(200), set_upstream: boolean }),
-  object({ action: { const: "pr-create" }, base: limited(200), title: text, body: text, draft: boolean }),
-  object({ action: { const: "merge" }, branch: limited(200) }),
-  object({ action: { const: "pull" } }),
-  object({ action: { const: "resolve" }, path: limited(1000), content: text }),
-  object({ action: { const: "merge-abort" } }),
-] };
 /** What became of one Git operation (`GitOperationRecord`). */
 export const gitOperationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome, detail_text: OWNED_TEXT_REF_SCHEMA, failure_reason: text,
   requested_at: text, decided_by: nullable(text), decided_at: nullable(text) }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);

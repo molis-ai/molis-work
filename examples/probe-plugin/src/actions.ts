@@ -1,60 +1,37 @@
-import { ActionError, defineFileEntriesAction, defineSearchEntriesAction,
-  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindFileEntriesHandler, bindSearchEntriesHandler, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { defineFileEntriesAction, defineSearchEntriesAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition, defineArtifactPreviewAction, defineSettingsActions, objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
 export const PROBE_READ = "probe:read", PROBE_WRITE = "probe:write";
 export const PROBE_SUBJECT_KIND = "probe_note";
 export const PROBE_KEEP_JOB = "probe-keep";
-const SURFACE = "probe", NOTES_KEY = "notes";
+export const PROBE_PROJECT_PLUGIN_ID = "probe";
+export type ProbeNote = { id: string; title: string; created_at: string; updated_at: string };
 
-export interface ProbeNote { id: string; title: string; created_at: string; updated_at: string }
-
-const text = { type: "string" }, id = { type: "string", minLength: 1, maxLength: 64 };
+const text = { type: "string" } as const, id = { ...text, minLength: 1, maxLength: 64 };
 const note = objectSchema({ id, title: text, created_at: text, updated_at: text });
-const base = { scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
+const list = objectSchema({}), create = objectSchema({ title: { ...text, minLength: 1, maxLength: 200 } }), remove = objectSchema({ id, expected_updated_at: text });
+const share = objectSchema({ id });
+const base = { audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
+const kinds = [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: PROBE_PROJECT_PLUGIN_ID }];
 
 export const probeActions = {
-  list: { capability_id: "probe.notes.list", operation: "query", action: { ...base, kind: "query", effect: "read",
-    title: "读探针笔记", description: "列出这个项目里探针记下的笔记", permissions: [PROBE_READ],
-    input_schema: objectSchema({}), output_schema: objectSchema({ notes: { type: "array", items: note } }) } } as ActionDefinition<Record<string, never>, { notes: ProbeNote[] }>,
-  create: { capability_id: "probe.notes.create", operation: "command", action: { ...base, kind: "operation", effect: "local_write",
-    title: "记一条探针笔记", description: "记下一条笔记；可以撤销", permissions: [PROBE_WRITE],
-    input_schema: objectSchema({ title: { type: "string", minLength: 1, maxLength: 200 } }), output_schema: objectSchema({ note }),
-    undo: { capability_id: "probe.notes.remove", input: { id: "note.id", expected_updated_at: "note.updated_at" } } } } as ActionDefinition<{ title: string }, { note: ProbeNote }>,
-  remove: { capability_id: "probe.notes.remove", operation: "command", action: { ...base, kind: "operation", effect: "local_write",
-    title: "删掉探针笔记", description: "删掉一条笔记；它在记下之后改过就不删", permissions: [PROBE_WRITE],
-    input_schema: objectSchema({ id, expected_updated_at: text }), output_schema: objectSchema({ ok: { const: true } }) } } as ActionDefinition<{ id: string; expected_updated_at: string }, { ok: true }>,
-  search: defineSearchEntriesAction("probe.search.entries", [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
-  files: defineFileEntriesAction("probe.files.entries", [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: SURFACE }], "探针笔记", [PROBE_READ]),
+  list: createActionDefinition<InferActionInput<typeof list>, { notes: ProbeNote[]; delivered: string | null; received: string | null; due: string[] }>("probe.notes.list", "query", {
+    ...base, title: "读探针笔记", description: "列出这个项目的笔记", permissions: [PROBE_READ], input_schema: list,
+    output_schema: objectSchema({ notes: { type: "array", items: note }, delivered: { type: ["string", "null"] }, received: { type: ["string", "null"] }, due: { type: "array", items: text } }) }),
+  create: createActionDefinition<InferActionInput<typeof create>, { note: ProbeNote }>("probe.notes.create", "local_write", {
+    ...base, title: "记一条笔记", description: "记下一条可撤销的笔记", permissions: [PROBE_WRITE], input_schema: create, output_schema: objectSchema({ note }),
+    undo: { capability_id: "probe.notes.remove", input: { id: "note.id", expected_updated_at: "note.updated_at" } }, invalidates: ["search"] }),
+  remove: createActionDefinition<InferActionInput<typeof remove>, { ok: true }>("probe.notes.remove", "local_write", {
+    ...base, title: "删掉笔记", description: "撤销未改动的笔记", permissions: [PROBE_WRITE], input_schema: remove,
+    output_schema: objectSchema({ ok: { const: true } }), invalidates: ["search"] }),
+  share: createActionDefinition<InferActionInput<typeof share>, { version_uuid: string; notified: boolean }>("probe.notes.share", "local_write", {
+    ...base, scheduling: "concurrent", title: "分享笔记", description: "固定一版笔记并发送通知", permissions: [PROBE_WRITE, "artifact:write", "attention:write", "notifications:write"],
+    input_schema: share, output_schema: objectSchema({ version_uuid: id, notified: { type: "boolean" } }) }),
+  preview: defineArtifactPreviewAction("probe.notes.preview", "探针笔记", ["artifact:read"]),
+  search: defineSearchEntriesAction("probe.search.entries", kinds, "探针笔记", [PROBE_READ]),
+  files: defineFileEntriesAction("probe.files.entries", kinds, "探针笔记", [PROBE_READ]),
 };
-export const PROBE_ACTIONS: readonly ActionDefinition[] = Object.values(probeActions) as ActionDefinition[];
-
-/** The notes of one project, kept as one JSON value in the installation's private storage (each project has its own instance). */
-export function probeActionHandlers(storage: PluginPrivateStorage): ActionHandlerBinding[] {
-  const read = (): ProbeNote[] => JSON.parse(storage.get(NOTES_KEY) ?? "[]") as ProbeNote[];
-  const write = async (caller: ActionExecutionContext, notes: ProbeNote[]) => { await caller.beforeEffect(); storage.set(NOTES_KEY, JSON.stringify(notes)); };
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
-  return [
-    { ...probeActions.list, handle: caller => { project(caller); return { notes: read() }; } },
-    { ...probeActions.create, handle: async (caller, input) => {
-      project(caller);
-      const now = new Date().toISOString(), created: ProbeNote = { id: crypto.randomUUID(), title: (input as { title: string }).title, created_at: now, updated_at: now };
-      await write(caller, [...read(), created]);
-      return { note: created };
-    } },
-    { ...probeActions.remove, handle: async (caller, input) => {
-      project(caller);
-      const { id: noteId, expected_updated_at } = input as { id: string; expected_updated_at: string }, notes = read();
-      const found = notes.find(item => item.id === noteId);
-      if (!found) throw new ActionError("actions.not_found", "这条笔记已不在");
-      if (found.updated_at !== expected_updated_at) throw new ActionError("actions.conflict", "这条笔记记下之后改过");
-      await write(caller, notes.filter(item => item.id !== noteId));
-      return { ok: true as const };
-    } },
-    bindSearchEntriesHandler(probeActions.search, caller => { project(caller); return read().map(item => ({ subject: { kind: PROBE_SUBJECT_KIND, id: item.id },
-      revision: item.updated_at, title: item.title, summary: "", updated_at: item.updated_at, content: "summary" as const, open: { surface: SURFACE, id: item.id } })); }),
-    bindFileEntriesHandler(probeActions.files, caller => { project(caller); return read().map(item => ({ subject: { kind: PROBE_SUBJECT_KIND, id: item.id },
-      revision: item.updated_at, title: `${item.title}.txt`, folder: [], media_type: "text/plain", size: null, updated_at: item.updated_at, open: { surface: SURFACE, id: item.id } })); }),
-  ];
-}
+export const settings = defineSettingsActions({ scope: "project",
+  read: { capability_id: "probe.settings.read", title: "读取笔记设置", description: "查看默认笔记本", permissions: [PROBE_READ] },
+  write: { capability_id: "probe.settings.write", title: "保存笔记设置", description: "选择默认笔记本", permissions: [PROBE_WRITE], effect: "local_write" } });
+export const PROBE_ACTIONS: readonly ActionDefinition[] = [...Object.values(probeActions), settings.read, settings.write];

@@ -12,6 +12,9 @@
 > **2026-11-22 / 2026-11-25 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) + 第 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 批）**：§8.2 N22 迁移矩阵排在 [`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 之后收口：① Shelf 收归纯平台 `modules/shelf` 单套动作，解除原 `T06/S6` 双快照锁；② 删除已彻底移除的 Alchemist（原 `N22-Z`）、已退役的 Files 与已于 `#2243` 删除的 Text Stats；③ 第 `112-2` 批将 Jelly 瘦身重构为 4 张关系表（删除私有 AI 与 53 动作 `JellyCommand` 大泥球分发器），§5.1 原「④ Jelly `unknown` 特例」自然消除；④ `T09/S5` 扩展覆盖 `109`（D6=B）迁入 `plugins/native/git` 的工作区 Git 与 `projects.workspace.writers.*` 动作；⑤ `T01`～`T13` / `S1`～`S9` 映射到终态 20 个平等 UPP 分区插件与纯平台 `system.*`。
 
 > [!IMPORTANT]
+> **2026-12-12 第 56-3 批按[第 13 节](#plan-56-3)执行（[决定 96](../post-anticorruption-roadmap/reference/decisions.md#decision-96)）**：§8 的分片、排程和快照队列只作历史参考；§5.2 的 S 片已取消；§5.1 的「一个包怎样算迁完」以第 13 节为准，多一条「存储层的类型也要改」。
+
+> [!IMPORTANT]
 > **2026-12-05 第 56-3 批反返工校准（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-01，对齐 `#2392` 与[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)）**：① **`tooling/gates/actions/*.tsv`（`actions.tsv`/`host-actions.tsv`）已随 `#2392` 删除**，§8.4 快照排队规则与 `pnpm actions:update` 均已作废，不再据此切分或串行排队；② **取消旧 S 片的运行时 Schema 收紧**：按决定 70（只守 `C-01..C-12` 硬底线、反对在运行期叠设非安全收紧与 `additionalProperties: false`），`56-3` 不再新增运行期输入拒绝约束，专注纯编译期 `InferActionInput` + `bindActionHandler` 类型安全收口；③ **两波收口、仍严守第 `57` 批前归零**：Wave 1（在 `111`/`112` 后）仅迁接口已稳定插件与共享核心，明确跳过即将在 `114`–`125` 重写的 `Schedule`/`Workflows`/`Goals`/`Feed`/`judgment-rules`/`agent-host`；阶段 2 新写或重写的动作全部原生用 `InferActionInput`；Wave 2 收尾剩余重写完的包并开 `N22-Z`＋编译期 `N22-G` 0-cast 门禁，确保进入第 `57` 批前处理器输入 `as` 清零。
 
 ## 0. 给人讲清楚
@@ -907,3 +910,110 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 | AIC-18 | N22-Z：全仓处理器的输入参数上只剩 `bindActionHandler` 一处 `as` 和 §4.4 名单里的例外；公开合同的定义要么包了 `inputSchemaFor`，要么在 §4.4 名单里带理由；`defineAction` 的手写写法只剩 `input: unknown`；手写 `I` 被 N22-G 拦下；Skill 用新写法（`examples/plugin-sample`、`tooling/plugin-cli` 的模板是 JS，定义从 manifest 取，不用改）；读动作输入的 `text`、`optionalText` 只剩有理由的 |
 | AIC-19 | N22-G：新写一处处理器输入参数上的 `as`，门禁失败（变异用例），`bindOwnerPluginAction` 的输入参数上写 `as` 也失败；定义处写 `createActionDefinition<X, …>`、标 `ActionDefinition<X, …>`、或把定义 cast 成 `ActionDefinition<X, …>` 时门禁失败（变异用例），合同包、SDK 和 §4.4 名单通过；类型参数化的帮手（`Object.entries<ActionDefinition<…>>`、`<I, O>(definition: ActionDefinition<I, O>)`）也通过，N22-G 只查定义处；基线为 0；`bindActionHandler` 和 §4.4 名单里的例外通过，名单每条有理由；测试文件不查 |
 | AIC-20 | 过渡计数：新文件写一处处理器输入上的 `as`、已有文件多写一处，门禁失败（变异用例）；`bindOwnerPluginAction` 的输入参数上写也算；减少时通过；测试文件不数；基点上的数字由同一份脚本量，改不大。定义处手写的输入类型同样：新文件、已有文件多写一处、经导出的包装写一处，门禁失败（变异用例）；`InferActionInput<…>`、不带类型参数、`define<O>()(…)`、只是同名的函数不算 |
+
+<a id="plan-56-3"></a>
+
+## 13. 第 56-3 批执行方案（2026-12-12 定）
+
+用户 2026-12-12 看过方案后定下（[决定 96](../post-anticorruption-roadmap/reference/decisions.md#decision-96)）。数字取自 `09d37ef660`，不含测试。
+
+### 13.1 现状
+
+手写的输入类型 348 处（49 个文件），处理器输入上的强转 179 处（69 个文件，其中 1 处是 `bindActionHandler` 自己）。过渡计数 2026-12-06 随 `113-2` 删除后，有 6 个文件的手写类型变多。
+
+| 位置 | 手写类型 | 强转 | 去向 |
+| --- | --- | --- | --- |
+| Goals | 58 | 46 | 第 ③ 步 |
+| 12 个普通插件 | 148 | 14 | 第 ② 步 |
+| Issues | 11 | 11 | 第 ① 步 |
+| `modules/{shelf,artifacts,characters}` | 46 | 6 | 第 ④ 步 |
+| Feed、Schedule、Workflows、`modules/judgment-rules` | 81 | 21 | `124-3`、`125-4` |
+| Local Host 其他部分 | 4 | 54 | 第 ⑥ 步 |
+| Local Host 的助理、连接器 | 0 | 22 | `117-2`、`129-1` |
+| 示例插件 | 0 | 4 | 第 ① 步 |
+
+另有公开合同里 157 处输入声明没有用 `inputSchemaFor` 核对（已核对 103 处，约 52 处属于 Agent 运行时，跟 `62-1A` 走），以及定义处把定义强转成 `ActionDefinition<X, …>` 的 45 处（40 处在 Local Host）。
+
+### 13.2 一个包怎样算迁完
+
+1. 动作定义的输入类型从 schema 读，处理器输入上没有强转。
+2. **存储层等别处用到的同名输入类型也从 schema 读。** 只改动作定义时，可选字段改名编译器照样不报错（2026-12-12 在 Issues 上试过）。
+3. 处理器里的检查，schema 已经保证的删掉；schema 没写的留着，由检查收窄类型，不写强转，也不收紧 schema。
+4. 公开合同照 §4.4 保留手写接口，用 `inputSchemaFor` 核对。运行时才知道格式的动作保持 `unknown`，写明理由。
+5. schema、权限、业务行为和报错文字不变。
+
+每个包拿出四样证据：
+
+- 迁移前后，所有动作的输入、输出声明逐字节相同。
+- 一个必填字段和一个可选字段改名，编译器都报错（处理器没用到的可选字段除外）。
+- 删掉的检查逐条列出，写明由 schema 的哪一条保证。
+- 原有测试通过；动到公开合同和 Local Host 的 PR 另跑一次完整测试。
+
+### 13.3 七步
+
+| 步 | 做什么 | PR | 先后 |
+| --- | --- | --- | --- |
+| ① 样板和检查 | Issues 整包迁完；两个示例插件改好；手册与规范里跟写法有关的部分改好（13.5）；检查先放进 `pnpm lint` 作提醒；`molis-code-review` 小改（13.7） | 1 | 最先 |
+| ② 普通插件 | 第一组 Cognia、Form、PPT、灵光；第二组 Todo、Images、Inbox、Git；第三组 Pages、Dataset、Coding、Diff | 3 | ① 之后；赶在各插件的 `111-2` 之前；第三组等第 `111` 批在途的发布与引用 PR 合入 |
+| ③ Goals | 整个插件 | 1 | ① 之后 |
+| ④ 平台模块 | Shelf、成果、角色 | 1 | ① 之后 |
+| ⑤ 公开合同 | 不含 Agent 运行时 | 1 | ① 之后 |
+| ⑥ Local Host | 不含助理和连接器；电脑记录页改走动作服务（13.6） | 2 | ⑤ 之后 |
+| ⑦ 收口 | 第一个 PR：清漏网的和冗余代码、第 57 批前还没重写的部分直接迁掉、复查手册、本稿的长期规则并进手册后归档；第二个 PR：检查移进 `pnpm lint:ci` | 2 | 其余全部合入后，第 57 批开工前 |
+
+重写中的部分由 `62-1A`、`117-2`、`124-3`、`125-4`、`129-1` 在重写时直接用新写法，不单开 PR。这条要求已写进第 62、117、124、125、129 批；其中 `129-1` 要给 45 个服务插件新写动作声明，量最大。
+
+### 13.4 防回潮检查
+
+- 拦三种写法：处理器输入上的强转、动作定义处手写的输入类型、把定义强转成手写类型。规则是 `tooling/gates/lint/no-handwritten-action-input.grit`（看语法树，反例在 `tests/ci-lint-rules.test.mjs`）；和退役的计数脚本逐文件比过，没有漏掉的文件。
+- 按[决定 89](../post-anticorruption-roadmap/reference/decisions.md#decision-89)，存量清零后才阻断，不留名单和例外。公开合同包和测试不在检查范围内。
+- 它看不到存储层单独手写的同名类型，这一条靠改名试验和评审。
+- 外部插件作者的仓库不跑本仓库的 CI，打包后也看不出类型，所以不硬拒：靠 SDK 类型、`plugin create` 的模板和手册引导，运行时的输入检查兜底。
+
+### 13.5 手册与规范
+
+| 文件 | 现在的问题 | 怎么改 |
+| --- | --- | --- |
+| `docs/platform/PLUGIN-DEVELOPMENT.md` | 没讲输入类型怎么从 schema 读；还要求维护已删的「动作快照」 | 补一个完整样例，删掉旧要求 |
+| `skills/molis-plugin-dev/` | 只有一句规则，没有例子，没提存储层；推荐当模板的几个插件自己还是旧写法 | 补例子和存储层写法，迁完后核对推荐的模板 |
+| `docs/platform/PROLOGUE-AI.md` | 样例直接写 `handle: async (caller, input) =>` | 换成 `bindActionHandler` |
+| `examples/{personal-sync-plugin,probe-plugin}` | 4 处强转 | 改成新写法 |
+| `docs/system/DEVELOPMENT-REQUIREMENTS.md` | 写的是「优先用」新写法 | 改成必须，列明例外 |
+| `packages/contracts/README.md` | 说 `services/*`、`modules/*` 的定义都还没核对，实际已核对一部分 | 按实际更新 |
+| `tooling/gates/README.md` | 说这条规则出自 `AGENTS.md`，那里没有 | 改正出处，加上新检查 |
+| 本稿 | 多处还在讲已删的快照命令 | 收口时归档 |
+
+手册另写明：用 TypeScript 写外部插件时，schema 写在 `.ts` 里，再生成 `manifest.json`；从 JSON 文件导入的 schema 读不出具体类型。`129-6` 把内置插件打成标准包时同样由构建生成清单，schema 的正文仍在 TypeScript 里。
+
+### 13.6 冗余代码与调用链
+
+- 各包自己写的 `bind`（13 份，都带一处强转）换成 `bindActionHandler`，有额外步骤的只留那一步。
+- 6 个插件各写一份的 `project(caller)` 收成 SDK 里一个。
+- 接处理器的 4 种写法（直接写 `handle` 约 214 处、`bindActionHandler` 266 处、`defineAction` 41 处、`bindOwnerPluginAction` 29 处），迁到的包统一用 `bindActionHandler`，只限本人的动作用 `bindOwnerPluginAction`。
+- 没人用的旧类型和重复检查当场删。读值函数只删读动作输入的，读同步和外部数据的不动。
+- 收口时结清 `BL-actions-definition-casts`，以及 `BL-post113-test-hygiene-typecheck-and-ts-strictness` 里输入类型那一段。
+
+一个动作只走一条路：入口 → 动作服务（核对身份和权限，按 schema 检查输入）→ 处理器 → 存储（写入前再核对授权）。查到两处跳过动作服务、直接调处理器，修好之前它们用到的处理器不能删检查：
+
+- `apps/local-host/src/computer/computer-record-source.ts`：没有项目时的电脑记录页，自己拼了调用者身份。第 ⑥ 步改走动作服务。
+- `apps/local-host/src/plugin-studio-sandbox.ts`：沙箱试运行不按 schema 检查输入。交给[第 114 批](../post-anticorruption-roadmap/reference/batches/114.md)。
+
+### 13.7 复查
+
+用 `molis-code-review` 的专项模式审三次，审查本身只读，范围是动作从入口到存储经过的代码（公开合同、SDK、内核、Local Host、扩展进程和当次迁的包）：开工前出问题清单；每个 PR 审当次改动；收口时按同样范围再审一遍，问题修完或单独立项后才让检查挡 CI。
+
+这个 Skill 自己小改三处，只补通用原则，不写具体文件：动作链补「处理器只能经动作服务进入，直接调用就跳过了输入检查和权限核对」；动作输入那一条补上存储层的类型；阻断规则不再写数量。
+
+### 13.8 已知的不一致
+
+Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，README 写「冲突不覆盖」，但存储层没有读它，实际是后保存的为准（与[决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88) D6 一致）。字段删不删另行决定，本批不改行为。
+
+### 13.9 开工前审查（2026-12-12，`ff22bb3641`）
+
+按 `molis-code-review` 专项模式读了公开合同、SDK、内核、Local Host 和扩展进程里动作从入口到存储的代码：
+
+- **主干只有一条，没有第二套输入检查。** 内核在派发前核对调用来源和副作用类别，按注册时编译好的 schema 检查输入（`packages/kernel/src/action-registered-execution.ts`），再交给处理器；装进扩展进程的插件也先在宿主这边过同一道检查。
+- **跳过主干的两处**就是 13.6 写的电脑记录页和创作台沙箱，没有查到第三处。
+- **同一个包里自己组合处理器**的有 Goals 三处（`attach-actions.ts` 调绑定、解绑、固定，`presentation.ts` 调新建）。输入由 Goals 自己拼，没有再过 schema，所以这几个处理器里的检查不能只凭「schema 已保证」删。
+- **在处理器外再包一层的**（运行时设置、记忆偏好、观测保留期、Shelf、Schedule、Feed、Goals 的窗口与权限）都原样转交已检查的输入，没有问题。
+- `defineAction` 留两种写法：从 schema 读输入，和接收已有定义；后者供公开合同的定义使用，不算手写输入。

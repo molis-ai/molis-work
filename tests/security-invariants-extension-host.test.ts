@@ -21,7 +21,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
-  pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
+  openAssetBlob, pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
   type ExtensionHostLaunch, type LinuxNetworkSandbox,
 } from "@molis-ai/molis-work-app-local-host";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
@@ -31,8 +31,12 @@ import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dis
 import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
-import { ref } from "./fixtures/home-sandbox.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { versionsAction, versionsBundle } from "./fixtures/code-package-fixed-versions.js";
+import { person, ref, SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -114,6 +118,75 @@ test("SEC: a Host function handed out in a call is refused once the call is over
   assert.equal(definition.keep(() => { calls++; }), "kept");
   assert.equal(definition.useKept(), "extension_host.call_refused");
   assert.equal(calls, 0);
+});
+
+test("S-fixed-versions FXV-07 installed packages cannot pick an owner, partition or UUID or read another library", async t => {
+  const h = await openTestHome(t);
+  const first = await createPackageProject(h, "First"), other = await createPackageProject(h, "Other");
+  const bundle = versionsBundle();
+  await first.install(bundle);
+  await other.install(bundle);
+  await first.install(versionsBundle(SECOND_PLUGIN_ID));
+  const owner = await versionsAction(h, first.project_id);
+  const claim = { owner: SECOND_PLUGIN_ID, partition_id: other.project_id, version_uuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+  const { ref, version } = await owner("forge", { claim }) as PluginFixVersionResult;
+  const id = version.version_uuid, store = openAssetBlobStore(h.home);
+  assert.notEqual(id, claim.version_uuid);
+  assert.equal(store.record(claim.version_uuid), null);
+  assert.deepEqual([ref.owner, ref.asset_uuid, store.record(id)?.owner, store.record(id)?.partition_id],
+    [PACKAGE_PLUGIN_ID, id, PACKAGE_PLUGIN_ID, first.project_id]);
+  const otherPlugin = await versionsAction(h, first.project_id, SECOND_PLUGIN_ID);
+  const otherPartition = await versionsAction(h, other.project_id);
+  for (const read of [otherPlugin, otherPartition]) {
+    assert.deepEqual(await read("foreign", { id }), { got: null, listed: [], latest: [], open: "actions.not_found", json: "actions.not_found" });
+  }
+});
+
+test("S-fixed-versions FXV-08 a partition library without a produced type gets no fixed versions service", async t => {
+  const h = await openTestHome(t), project = await createPackageProject(h, "No producer");
+  await project.install(versionsBundle(PACKAGE_PLUGIN_ID, false));
+  const run = await versionsAction(h, project.project_id);
+  assert.equal(await run("available"), false);
+});
+
+test("S-fixed-versions FXV-09 a blob handle and its reader refuse overlapping calls, another worker and calls after return", async () => {
+  const code = `let saved;
+    export default {
+      async hold(open, park) {
+        const handle = open();
+        const reader = handle.stream()[Symbol.asyncIterator]();
+        await reader.next();
+        saved = { handle, next: reader.next };
+        await park(saved);
+        return (await reader.next()).value[0];
+      },
+      async borrow({ handle, next } = saved) {
+        const tryRead = async read => {
+          try { await read(); return "read"; } catch (error) { return error.code; }
+        };
+        return [await tryRead(handle.bytes), await tryRead(handle.stream), await tryRead(next)];
+      },
+    };`;
+  const a = await load(code), b = await load(code);
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  await openAssetBlobStore(home).put({ asset_uuid: id, owner: PACKAGE_PLUGIN_ID, partition_id: "notes", object_id: "one",
+    media_type: "application/octet-stream", content: Buffer.alloc(300_013, 7) });
+  const open = () => openAssetBlob({ homeDirectory: home, permissions: () => ({
+    check: () => ({ verdict: "allow", via: "scope_default" }),
+  }) }, person("notes"), id);
+  const parked = Promise.withResolvers<unknown>(), resume = Promise.withResolvers<void>();
+  const original = a.definition.hold(open, (saved: unknown) => {
+    parked.resolve(saved);
+    return resume.promise;
+  }) as Promise<number>;
+  const refused = Array(3).fill("extension_host.call_refused");
+  try {
+    const saved = await Promise.race([parked.promise, original.then(() => assert.fail("reader never parked"))]);
+    assert.deepEqual(await a.definition.borrow(), refused);
+    assert.deepEqual(await b.definition.borrow(saved), refused);
+  } finally { resume.resolve(); }
+  assert.equal(await original, 7);
+  assert.deepEqual(await a.definition.borrow(), refused);
 });
 
 test("SEC: a plugin posting a call of its own making reaches no Host function", async () => {

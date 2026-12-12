@@ -184,13 +184,13 @@ Every result includes the session and run references. `completed` includes the a
 //   title: { key: "notes.prompt.summarize.title" }, purpose: { key: "notes.prompt.summarize.purpose" }, used_by: [{ key: "notes.prompt.summarize.place" }] }]
 // prompts/summarize.md: "Condense the note you are given into one sentence."
 // The action: permissions: ["model:invoke"], scheduling: "concurrent"
-handle: async (caller, input) => {
+bindActionHandler(summarizeNote, async (input, caller) => {
   const note = readNote(input.id);                                    // read a snapshot
   const result = await services.model!.complete({ prompt_id: "summarize", data: note.body });
   await caller.beforeEffect();                                        // ask again before writing
   result.validateResult();                                            // synchronous check of the call and model binding
   return saveSummary(input.id, result.text, note);                    // merge against snapshot baseline or keep both (no single-user CAS refusal)
-},
+}),
 ```
 
 ### Running the full examples in the repo

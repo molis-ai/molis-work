@@ -3,13 +3,12 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IssueImage } from "./images.js";
-import { ISSUE_TYPES, type IssueType } from "./store.js";
+import { ISSUE_TYPES, type IssueNamingInput, type IssueType } from "./action-schema.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
 
 /** `type: null`: the model named no type Issue knows, and the person chooses it. */
 export type IssueNaming = { status: "named"; title: string; type: IssueType | null } | { status: "needs_input"; question: string };
-export interface IssueNamingInput { description: string; images?: readonly IssueImage[]; page?: { title: string | null } | null }
 
 // Within the page's own wait, so the action answers before the page gives up on it.
 const TIMEOUT_MS = 90_000, OUTPUT_TOKENS = 4_000;

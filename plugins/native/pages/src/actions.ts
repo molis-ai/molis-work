@@ -368,10 +368,10 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return ports.write(caller, store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
-    bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value) => {
+    bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value, request_id) => {
       if (artifact.artifact_type_id === PAGES_ARTIFACT_TYPE_ID) {
         const content = pagesContentOf(value);
-        const document = await ports.write(caller, store => store.create({ title: content.title || artifact.title, body: content.body }));
+        const document = await ports.write(caller, store => createPagesDocument(store, { title: content.title || artifact.title, body: content.body }, request_id).document);
         return { surface: "pages", id: document.id, title: document.title };
       }
       // An imported file Pages can read is parsed the way Pages imports files.

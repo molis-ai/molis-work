@@ -1,10 +1,11 @@
 import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
-import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSourceInput, type TodoStatus } from "./contract.js";
+import { TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSourceInput, type TodoStatus } from "./contract.js";
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
-import { EDITABLE, LINK_KINDS, RELATIONS, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
+import { EDITABLE, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
 import { conflict, invalid, text } from "./store-support.js";
-import { todoRequestKey, type TodoAccess, type TodoCreateInput, type TodoFields, type TodoLinkInput, type TodoRead } from "./store-types.js";
+import { todoRequestKey, type TodoAccess, type TodoRead } from "./store-types.js";
+import type { TodoCreateInput, TodoFields, TodoLinkChange, TodoLinkInput } from "./action-schema.js";
 
 /** The single-todo writes: each is one change on one todo, recorded in its history. */
 export abstract class TodoStoreWrites extends TodoStoreBase {
@@ -20,7 +21,6 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     const at = this.now().toISOString();
     const fields = normalizeFields(input, null, access);
     const status = input.status ?? (fields.waiting ? "waiting" : "open");
-    if (!TODO_STATUSES.includes(status)) throw invalid("状态无效");
     const sources = normalizeSources(input.sources, access, at);
     const item: TodoItem = {
       id: crypto.randomUUID(),
@@ -91,7 +91,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     });
   }
 
-  link(id: string, change: { add?: TodoLinkInput; remove_link_id?: string }, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
+  link(id: string, change: TodoLinkChange, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
     const current = this.get(id, access);
     let links = [...current.links];
     let after: Record<string, unknown>;
@@ -104,13 +104,13 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       links.push(link);
       before = { link_removed: null };
       after = { link_added: link };
-    } else if (change.remove_link_id) {
+    } else {
       const link = links.find(existing => existing.link_id === change.remove_link_id);
       if (!link) throw todoErrors.not_found("这项关联已经不在了");
       links = links.filter(existing => existing.link_id !== change.remove_link_id);
       before = { link_added: link };
       after = { link_removed: link.link_id };
-    } else throw invalid("要添加或去掉一项关联");
+    }
     const at = this.now().toISOString();
     const next: TodoItem = { ...current, links, updated_at: at, revision: current.revision + 1 };
     const changeId = crypto.randomUUID();
@@ -168,7 +168,6 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
   }
 
   protected applyStatus(id: string, status: TodoStatus, access: TodoAccess, batchId: string | null): { item: TodoItem; change_id: string | null } {
-    if (!TODO_STATUSES.includes(status)) throw invalid("状态无效");
     const current = this.get(id, access);
     if (current.status === status) return { item: current, change_id: null };
     const at = this.now().toISOString();
@@ -197,9 +196,8 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
   }
 
   protected normalizeLink(input: TodoLinkInput, ownerId: string, access: TodoAccess): TodoLink {
-    if (!LINK_KINDS.includes(input.kind)) throw invalid("关联种类无效");
     const subject = input.subject;
-    if (!subject || !text(subject.kind, 80) || !text(subject.id, 200)) throw invalid("关联对象无效");
+    if (!text(subject.kind, 80) || !text(subject.id, 200)) throw invalid("关联对象无效");
     const title = String(input.title ?? "").trim();
     if (!title) throw invalid("关联要有名称");
     if (input.kind === "todo") {
@@ -208,9 +206,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       this.get(subject.id, access);
     }
     const relation = input.kind === "todo" ? input.relation ?? "related" : null;
-    if (relation !== null && !RELATIONS.includes(relation)) throw invalid("关系无效");
     const outcome = input.kind === "outcome" ? input.outcome ?? "draft" : null;
-    if (outcome !== null && outcome !== "draft" && outcome !== "done") throw invalid("产出状态无效");
     return { link_id: crypto.randomUUID(), kind: input.kind, subject: { kind: subject.kind, id: subject.id }, title, relation, outcome,
       open: normalizeOpen(input.open), added_at: this.now().toISOString() };
   }

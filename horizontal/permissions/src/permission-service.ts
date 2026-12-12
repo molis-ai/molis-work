@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, subjectKeyOf,
-  type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
+  capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  type AssetPublishingGrants, type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
   type PermissionCheckRequest, type PermissionDecision,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -522,8 +522,42 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     current();
     return evaluatePermission(request, options.host, lookup);
   };
+  /** Asked inside the write, so a withdrawal recorded meanwhile is never followed by a fresh allow. */
+  const requireRecorded = (partitionId: string, assetUuid: string, state: "published" | "withdrawn") => {
+    if (partitionId === PERSONAL_SPACE_PROJECT_ID || options.host.publishing?.(partitionId, assetUuid) !== state) {
+      throw forbidden("C-11", state === "published" ? "个人空间没有把这一版发布到这个项目的记录" : "个人空间没有从这个项目撤回这一版的记录");
+    }
+  };
+  const assetPublishing: AssetPublishingGrants = {
+    mayPublish: (caller, partitionId) => partitionId !== PERSONAL_SPACE_PROJECT_ID && check({
+      scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subject: permissionSubjectOf(caller.principal), caller,
+      capability: capabilities.spacePush(partitionId), effect: "local_write" }).verdict === "allow",
+    readable: (partitionId, assetUuid) => {
+      current();
+      const held = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.assetRead(assetUuid));
+      return Boolean(held.allow && !held.deny) && options.host.publishing?.(partitionId, assetUuid) === "published";
+    },
+    allow: (partitionId, assetUuid, caller) => {
+      if (caller && !assetPublishing.mayPublish(caller, partitionId)) throw forbidden("C-11", "没有发布到这个项目的权限");
+      write(db => {
+        requireRecorded(partitionId, assetUuid, "published");
+        // Only the person's own publishing lifts a refusal they set for this version there.
+        store(db, { scope: { kind: "partition", partitionId }, subjectKey: spaceSubjectKey(partitionId), capability: capabilities.assetRead(assetUuid),
+          origin: "action_as_grant", source: "ui_toggle" }, "allow", caller !== undefined && isDirectHuman(caller));
+      });
+    },
+    withdraw: async (partitionId, assetUuid, caller) => {
+      if (caller) requirePerson(caller);
+      await confirmWithdrawal(pending => write(db => {
+        requireRecorded(partitionId, assetUuid, "withdrawn");
+        const allow = index.get(keyOf(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.assetRead(assetUuid)))?.allow;
+        if (allow) remove(db, allow);
+      }, pending));
+    },
+  };
   const service: LocalPermissionService = {
     check,
+    assetPublishing,
     holdsService: ({ plugin_uuid, space, permission, effect, use }) => {
       const principal = { kind: "plugin", plugin_uuid } as const, capability = capabilities.service(permission);
       const asked = use === "read" && effect === "external_send" && !THIS_COMPUTER_SERVICES.includes(permission) ? "read" : effect;

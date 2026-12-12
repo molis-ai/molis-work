@@ -10,7 +10,7 @@ import { PAGES_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_DATABASE } from "./database.js";
 import { pagesSyncDeclaration } from './sync-declaration.js';
-import { pagesPresentation } from "./presentation.js";
+import { PAGES_SUBJECT_KIND, pagesPresentation } from "./presentation.js";
 
 export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID };
 
@@ -72,6 +72,8 @@ export const pagesManifest: PluginManifest = {
     // Pages also continues from imported files it can read (artifact-positioning A3, A4b): its continue action's intake names them.
     consumes: [...IMPORTED_DOCUMENT_READ_TYPES],
   },
+  // What a published document says is its title and body alone: its folder and Goal are left out when it is fixed (`promote.ts`).
+  push: { kinds: [{ kind: PAGES_SUBJECT_KIND, pin_action: "pages.artifacts.pin", preview_action: "pages.artifacts.preview", continue_action: "pages.artifacts.continue" }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "pages" },
     help: {
       default_topic: "page",

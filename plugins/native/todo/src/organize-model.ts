@@ -1,3 +1,4 @@
+import type { TodoMaterialInput } from "./action-schema.js";
 import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -14,15 +15,7 @@ import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type Tod
 const todoNote = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? (args ? `${key} ${JSON.stringify(args)}` : key);
 
 /** A material as the caller hands it: text already read from its owner, with where it came from. */
-export interface TodoOrganizeMaterial {
-  readonly title: string;
-  readonly text: string;
-  readonly subject?: { readonly kind: string; readonly id: string } | null;
-  readonly open?: { readonly surface: string; readonly id: string } | null;
-  readonly received_at?: string | null;
-  /** Set by a reader that could not read all of it. */
-  readonly read?: "read" | "truncated" | "failed";
-  readonly note?: string;
+export interface TodoOrganizeMaterial extends TodoMaterialInput {
   /** Set by the organizer on a material whose part it could not organize. */
   readonly failure?: TodoMaterialFailure | null;
 }

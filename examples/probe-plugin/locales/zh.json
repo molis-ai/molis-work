@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
+  "locale": "zh",
+  "messages": {
+    "probe.name": "探针笔记",
+    "probe.notebook": "默认笔记本",
+    "probe.notes.list": "读笔记",
+    "probe.notes.create": "记一条笔记",
+    "probe.notes.remove": "撤销笔记",
+    "probe.notes.share": "分享笔记",
+    "probe.notes.preview": "预览笔记",
+    "probe.search.entries": "搜索笔记",
+    "probe.files.entries": "列出笔记文件",
+    "probe.settings.read": "读取笔记设置",
+    "probe.settings.write": "保存笔记设置",
+    "probe.prompt.read-notes": "读笔记的要求"
+  }
+}

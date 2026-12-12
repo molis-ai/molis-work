@@ -81,7 +81,7 @@ export function createPptPlugin(): PluginDefinition {
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pptRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")), routeId);
   const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
     ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;

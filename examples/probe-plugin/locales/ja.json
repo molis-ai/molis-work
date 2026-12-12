@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
+  "locale": "ja",
+  "messages": {
+    "probe.name": "テスト用ノート",
+    "probe.notebook": "既定のノートブック",
+    "probe.notes.list": "ノートを読む",
+    "probe.notes.create": "ノートを追加",
+    "probe.notes.remove": "追加を取り消す",
+    "probe.notes.share": "ノートを共有",
+    "probe.notes.preview": "ノートをプレビュー",
+    "probe.search.entries": "ノートを検索",
+    "probe.files.entries": "ノートのファイルを一覧表示",
+    "probe.settings.read": "ノート設定を読む",
+    "probe.settings.write": "ノート設定を保存",
+    "probe.prompt.read-notes": "メモの読み取り"
+  }
+}

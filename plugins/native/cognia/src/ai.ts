@@ -3,6 +3,7 @@ import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts
 import type { PluginHostServices, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { cogniaErrors, requireCognia, type Draft, type Material, type Reference } from "./types.js";
+import type { DraftInput } from "./action-schema.js";
 import type { CogniaStores } from "./store.js";
 
 const text = { type: "string" };
@@ -22,22 +23,21 @@ export interface CogniaAiPorts {
   signal?: AbortSignal;
   beforeEffect?: () => Promise<void>;
 }
-export async function generateCogniaDraft(stores: CogniaStores, input: Record<string, unknown>, ports: CogniaAiPorts): Promise<Draft> {
+export async function generateCogniaDraft(stores: CogniaStores, input: DraftInput, ports: CogniaAiPorts): Promise<Draft> {
   requireCognia(ports.complete, ports.unavailableReason ?? "尚未配置文字模型。请在宿主配置文字模型后重试；导入、搜索和阅读仍可使用。", cogniaErrors.model_unavailable);
   requireCognia(input.mode === "synthesize" || input.mode === "query", "整理方式无效");
   const mode = input.mode;
-  const question = typeof input.question === "string" ? input.question.trim() : "";
+  const question = input.question?.trim() ?? "";
   requireCognia(mode !== "query" || question, "请输入问题");
   ports.signal?.throwIfAborted();
-  const materials = mode === "query" ? await pickForQuestion(stores, question, typeof input.domain_id === "string" ? input.domain_id : "", ports.retrieval, ports.complete, ports.signal) : stores.read(store => {
+  const materials = mode === "query" ? await pickForQuestion(stores, question, input.domain_id ?? "", ports.retrieval, ports.complete, ports.signal) : stores.read(store => {
     if (input.material_refs !== undefined) {
-      requireCognia(input.material_ids === undefined && Array.isArray(input.material_refs) && input.material_refs.length >= 1 && input.material_refs.length <= 5, "请选择 1–5 个资料版本，不要同时提交资料 ID 和版本引用");
-      const refs = input.material_refs as Array<{ id: string; revision: number }>;
-      requireCognia(refs.every(ref => ref && typeof ref.id === "string" && Number.isSafeInteger(ref.revision) && ref.revision > 0) && new Set(refs.map(ref => JSON.stringify([ref.id, ref.revision]))).size === refs.length, "资料版本引用无效或重复");
+      const refs = input.material_refs;
+      requireCognia(refs.every(ref => Number.isSafeInteger(ref.revision)), "资料版本引用无效或重复");
       return refs.map(ref => store.read(ref.id, ref.revision));
     }
-    requireCognia(Array.isArray(input.material_ids) && input.material_ids.length >= 1 && input.material_ids.length <= 5 && new Set(input.material_ids).size === input.material_ids.length && input.material_ids.every(id => typeof id === "string"), "请选择 1–5 份不同材料");
-    return (input.material_ids as string[]).map(id => store.read(id));
+    requireCognia(input.material_ids, "请选择 1–5 份不同材料");
+    return input.material_ids.map(id => store.read(id));
   });
   requireCognia(materials.every(m => m.role !== "attachment"), "附件未做文字提取，请选择 Markdown 或文本材料");
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));

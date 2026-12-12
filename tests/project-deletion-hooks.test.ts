@@ -12,6 +12,7 @@ import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation"
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 
@@ -234,16 +235,16 @@ test("an English request gets the dialog's sentence and every plugin's data labe
     assert.ok(en.owners[index]!.label, `${owner.owner_id} names its data`);
     assert.notEqual(en.owners[index]!.label, owner.label, `${owner.owner_id} is shown in English`);
   }
-  // Each of the owners' own tables reaches the dialog (not a copy kept by the Host).
+  // Each of the owners' own tables reaches the dialog (not a copy kept by the Host). A plugin owner is named by its plugin_uuid.
   const labels = new Map(en.owners.map(owner => [owner.owner_id, owner.label]));
-  assert.equal(labels.get("pages"), "Pages documents and folders");
-  assert.equal(labels.get("form"), "Forms and every answer they received");
-  assert.equal(labels.get("dataset"), "Dataset tables");
-  assert.equal(labels.get("ppt"), "PPT presentations");
-  assert.equal(labels.get("workflows"), "Workflows and their runs");
-  assert.equal(labels.get("todo"), "Todos here and their change history");
+  assert.equal(labels.get(builtinPluginUuid("pages")), "Pages documents and folders");
+  assert.equal(labels.get(builtinPluginUuid("form")), "Forms and every answer they received");
+  assert.equal(labels.get(builtinPluginUuid("dataset")), "Dataset tables");
+  assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
+  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their runs");
+  assert.equal(labels.get(builtinPluginUuid("todo")), "Todos here and their change history");
   assert.equal(labels.get("functions"), "Function bindings and judgments made in this project");
-  assert.equal(labels.get("images"), "Image jobs and the pictures they made");
+  assert.equal(labels.get(builtinPluginUuid("images")), "Image jobs and the pictures they made");
 
   const dialog = (response: string) => response.slice(response.indexOf("data-project-delete-scope"));
   const chinese = dialog(await (await fetch(`${origin}/projects/${project.project_id}/settings/general?embed=1`)).text());

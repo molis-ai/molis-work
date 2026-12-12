@@ -12,7 +12,6 @@ import {
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
-import { MCP_CLIENT_CREDENTIAL_DIRECTORY } from "./mcp-client-credentials.js";
 import { homeRestored } from "./partition-plugin-host.js";
 import { hostLog } from "./host-log.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -22,7 +21,8 @@ export { homeRestoreLeftovers };
 /**
  * Lightweight Home hot-backup & offline restore (D-57 / SLIM-14):
  * - SQLite databases are copied via SQLite's online backup; other files are APFS-cloned (or copied) and SHA-256 hashed.
- * - Preserves C-02 (keys/credentials excluded, sealed content verified against this Home's keys, post-snapshot MCP credentials set aside),
+ * - Preserves C-02 (keys/credentials excluded, sealed content verified against this Home's keys; MCP client credentials are sealed entries of
+ *   `security/secrets.json`, so a restore takes them back to the snapshot's moment with the rest of the vault),
  *   C-03 (no symlinks/hardlinks/path traversal), C-11 (same Home & space_id), and C-12 (exclusive Home storage owner lock).
  * - Replaced Home contents are set aside in `restore-originals-<id>/` until explicitly removed (`home originals --remove`).
  */
@@ -34,8 +34,8 @@ export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid
 const MANIFEST = "manifest.json", DATA = "data", KIND = "molis-work-home-snapshot", PARTIAL = ".molis-home-snapshot-";
 
 const PRESERVED_PATHS = new Set([
-  // C-02: keys, tokens, client credentials, sign-ins.
-  "agent-runtime/storage.key", "security/secrets.key", MCP_CLIENT_CREDENTIAL_DIRECTORY, "config/native-session-token", "config/web-control-token",
+  // C-02: keys, tokens, sign-ins (MCP client credentials are sealed in `security/secrets.json` and travel with it).
+  "agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token",
   "config/casebook.json", "browser/profile",
   // Rebuilt, reinstalled, or runtime-only.
   "logs", "agent-runtime/logs", "run", "bin", "releases", "backups", "browser/downloads", "browser/uploads",
@@ -110,11 +110,6 @@ const homeRoots = (home: string) => ["", ...namesIn(home, "spaces").filter(name 
 }).map(name => `spaces/${name}/`)];
 const snapshotRoots = (entries: readonly HomeSnapshotEntry[]) =>
   ["", ...entries.filter(entry => entry.kind === "directory" && /^spaces\/[^/]+$/u.test(entry.path)).map(entry => entry.path + "/")];
-const credentialPaths = (home: string) => homeRoots(home).flatMap(prefix =>
-  namesIn(home, prefix + MCP_CLIENT_CREDENTIAL_DIRECTORY).map(name => `${prefix}${MCP_CLIENT_CREDENTIAL_DIRECTORY}/${name}`));
-const CREDENTIAL_PATH = new RegExp(`^(?:spaces/[^/\\\\\\0]+/)?${escape(MCP_CLIENT_CREDENTIAL_DIRECTORY)}/[^/\\\\\\0]+$`, "u");
-const credentialList = (paths: unknown): paths is string[] => Array.isArray(paths) && paths.every(item => typeof item === "string"
-  && item.length <= 1024 && CREDENTIAL_PATH.test(item) && item.split("/").every(part => part !== "." && part !== ".."));
 
 function holdSpaceOwners(home: string): { assert(): void; release(): void } {
   const held: { root: string; owner: StorageOwner }[] = [];
@@ -133,7 +128,7 @@ export interface HomeSnapshotEntry {
 }
 export interface HomeSnapshotManifest {
   readonly kind: typeof KIND; readonly home_directory: string; readonly space_id: string | null; readonly created_at: string;
-  readonly entries: readonly HomeSnapshotEntry[]; readonly client_credentials: readonly string[];
+  readonly entries: readonly HomeSnapshotEntry[];
 }
 export interface HomeSnapshotResult {
   readonly status: "created"; readonly home_directory: string; readonly snapshot_directory: string; readonly files: number; readonly databases: number;
@@ -238,10 +233,10 @@ async function snapshotUnderOwner(home: string, assertOwner: () => void, options
   try {
     const created_at = new Date().toISOString();
     mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
-    const client_credentials = credentialPaths(home), entries = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
+    const entries = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
     if (spaceId(home) !== space) throw homeSnapshotErrors.changed("快照期间 Home 的存储空间变了");
     assertPartitions(join(partial, DATA), entries, homeSnapshotErrors.invalid);
-    const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries, client_credentials };
+    const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries };
     atomicWriteFileSync(join(partial, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", { durable: true });
     for (const entry of [...entries].reverse()) if (entry.kind === "directory") syncPath(join(partial, DATA, entry.path));
     syncPath(join(partial, DATA));
@@ -289,7 +284,7 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
   try { manifest = JSON.parse(readFileSync(join(source, MANIFEST), "utf8")) as HomeSnapshotManifest; }
   catch { throw homeRestoreErrors.invalid("快照缺少可读的清单"); }
   if (manifest?.kind !== KIND || typeof manifest.created_at !== "string" || !Number.isFinite(Date.parse(manifest.created_at))
-    || !Array.isArray(manifest.entries) || !credentialList(manifest.client_credentials))
+    || !Array.isArray(manifest.entries))
     throw homeRestoreErrors.invalid("快照清单不是 Molis Work 的 Home 快照");
   if (manifest.home_directory !== home) throw homeRestoreErrors.invalid("这份快照不是在这个 Home 做的，不能恢复到这里");
   if (manifest.space_id !== spaceId(home)) throw homeRestoreErrors.invalid("这份快照属于另一个账号的存储空间，不能恢复到这里");
@@ -411,8 +406,6 @@ function swapIntoHome(home: string, stage: string, originals: string, manifest: 
     moveAside(home, originals, path);
     if (incoming) renameSync(join(stage, path), join(home, path));
   }
-  const knownCreds = new Set(manifest.client_credentials.map(fold));
-  for (const path of credentialPaths(home)) if (!knownCreds.has(fold(path))) moveAside(home, originals, path);
   for (const entry of manifest.entries) {
     if (entry.kind === "directory" && holdsPreserved(entry.path) && lstatSync(join(home, entry.path), { throwIfNoEntry: false })?.isDirectory()) {
       chmodSync(join(home, entry.path), entry.mode & 0o700);

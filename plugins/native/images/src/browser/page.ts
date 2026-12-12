@@ -29,7 +29,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
   const projectId = () => String(host.projectId() || "");
   const s = freshState(projectId());
   const statuses = {
-    running: uiText.text("images.status.running"), succeeded: uiText.text("images.status.succeeded"), failed: uiText.text("images.status.failed"),
+    saved: uiText.text("images.status.saved"), running: uiText.text("images.status.running"), succeeded: uiText.text("images.status.succeeded"), failed: uiText.text("images.status.failed"),
     cancelled: uiText.text("images.status.cancelled"), interrupted: uiText.text("images.status.interrupted"),
   };
   const page: ImagesPage = {
@@ -68,7 +68,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     /** The generation record on screen, for the placement bar and the Assistant. */
     publishContext(job) {
       const value: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("images.page.title") };
-      if (job) value.object = { kind: "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: job.prompt };
+      if (job) value.object = { kind: job.status === "saved" && job.images.length ? "generated_image" : "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: job.prompt };
       root.setAttribute("data-assistant-context", JSON.stringify(value));
     },
     syncGenerate() {

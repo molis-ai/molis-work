@@ -16,7 +16,7 @@ export interface ImageConnection {
   created_at: string;
   updated_at: string;
 }
-export type ImageJobStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type ImageJobStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted" | "saved";
 /**
  * Why a generation ended without images, as a reason code and never words: the page and the task row put it into the reader's language
  * (`images.failure.<reason>`), so a stored record carries no localized text.
@@ -40,7 +40,8 @@ export interface ImageJob {
   request_id: string;
   connection_id: string;
   connection_name: string;
-  api_format: ImageApiFormat;
+  /** A saved copy has no provider. Its prompt is editable, or a caption for a picture saved by itself. */
+  api_format: ImageApiFormat | "";
   model: string;
   prompt: string;
   size: string;
@@ -51,4 +52,9 @@ export interface ImageJob {
   error: ImageJobFailure | "";
   created_at: string;
   finished_at: string | null;
+}
+
+/** The file tab and publishing use the same identity. A standalone picture opens directly by its own record. */
+export function pictureId(job: ImageJob, image: GeneratedImage): string {
+  return job.status === "saved" ? job.id : job.id + "/" + image.id;
 }

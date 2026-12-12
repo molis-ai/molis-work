@@ -1,12 +1,12 @@
 import type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { portableImageBytes } from "./portable-record.js";
+import { imageExtensions, portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome, PluginSyncContext, PluginSyncClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { GeneratedImage, ImageConnection, ImageJob } from "./contract.js";
+import { pictureId, type GeneratedImage, type ImageConnection, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
-import { normalizeImageBaseUrl } from "./providers.js";
+import { checkedImage, normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
@@ -273,9 +273,50 @@ export class ImagesService {
   readImage(projectId: string, jobId: string, imageId: string): { bytes: Buffer; mime: GeneratedImage["mime_type"]; filename: string } {
     const image = this.getJob(projectId, jobId).images.find(item => item.id === imageId);
     if (!image) throw imagesErrors.not_found("找不到这张图片。");
+    return this.readFile(image);
+  }
+
+  /** Resolve an owner subject, never a caller-supplied filename. */
+  picture(projectId: string, id: string) {
+    const job = this.getJob(projectId, id.split("/", 1)[0]!);
+    const image = job.images.find(item => pictureId(job, item) === id);
+    if (!image) throw imagesErrors.not_found("找不到这张图片。");
+    const file = this.readFile(image);
+    if (file.bytes.length !== image.byte_length) throw imagesErrors.invalid_image("图片文件不完整。");
+    return { ...checkedImage(file.bytes, file.mime), job, image };
+  }
+
+  private readFile(image: GeneratedImage) {
     const bytes = this.options.files.read(`${IMAGES_ASSETS}/${image.filename}`);
     if (!bytes) throw imagesErrors.not_found("图片文件已丢失，请重新生成。");
     return { bytes: Buffer.from(bytes), mime: image.mime_type, filename: image.filename };
+  }
+
+  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl) {
+    return this.write(control, store => store.saveCopy(id, recipe));
+  }
+
+  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl) {
+    // One file for the winning insert. The writer and the database both recheck the original caller.
+    return this.options.files.write(async writer => {
+      let created: string | undefined;
+      try {
+        return await this.write(control, store => store.saveCopy(id, { prompt: "image", size: "", aspect_ratio: "" }, () => {
+          const imageId = randomUUID(), filename = imageId + "." + imageExtensions[picture.mime];
+          const path = IMAGES_ASSETS + "/" + filename;
+          writer.writeFile(path, picture.bytes, "create");
+          created = path;
+          return { id: imageId, filename, mime_type: picture.mime, byte_length: picture.bytes.length };
+        }));
+      } catch (error) {
+        if (created) try { writer.removeTree(created); } catch { /* After revocation only the next authorized start may reclaim it. */ }
+        throw error;
+      }
+    });
+  }
+
+  editCopy(id: string, prompt: string, control: ImagesControl) {
+    return this.write(control, store => store.editCopy(id, textField(prompt, "描述")));
   }
 
   /**

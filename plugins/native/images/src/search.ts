@@ -1,6 +1,8 @@
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { IMAGES_PROJECT_PLUGIN_ID, type ImageJob } from "./contract.js";
+import { createHash } from "node:crypto";
+import { IMAGES_PROJECT_PLUGIN_ID, pictureId, type GeneratedImage, type ImageJob } from "./contract.js";
+import { imageExtensions } from "./portable-record.js";
 import { imagesErrors } from "./error.js";
 import type { ImagesService } from "./service.js";
 
@@ -17,8 +19,12 @@ export const imagesSearchActions = {
   files: defineFileEntriesAction("images.files.entries", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PROJECT_PLUGIN_ID }], "生成的图片", ["images:read"]),
   fileContent: defineFileContentAction("images.files.content", [{ kind: "generated_image", title: "生成的图片", surface: IMAGES_PROJECT_PLUGIN_ID }], "生成的图片", ["images:read"]),
 };
-const revisionOf = (job: ImageJob) => `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
+const revisionOf = (job: ImageJob) => job.status === "saved" ? createHash("sha256").update(job.prompt).digest("hex") : `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
 const titleOf = (job: ImageJob) => searchText(job.prompt, 80) || "生成记录";
+const pictureInfo = (job: ImageJob, image: GeneratedImage) => ({
+  revision: image.id + ":" + image.byte_length + (job.status === "saved" ? ":" + revisionOf(job) : ""),
+  title: titleOf(job) + (job.images.length > 1 ? " (" + (job.images.indexOf(image) + 1) + ")" : "") + "." + imageExtensions[image.mime_type],
+});
 const summaryOf = (job: ImageJob) => searchText([job.model, job.connection_name, job.size || job.aspect_ratio].filter(Boolean).join(" · "), 400);
 
 export function createImagesSearchHandlers(service: () => ImagesService): ActionHandlerBinding[] {
@@ -27,17 +33,13 @@ export function createImagesSearchHandlers(service: () => ImagesService): Action
     bindSearchEntriesHandler(imagesSearchActions.entries, caller => service().listJobs(project(caller)).map(job => ({
       subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), summary: summaryOf(job), updated_at: job.finished_at ?? job.created_at,
       content: "context" as const, open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } }))),
-    bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(project(caller)).flatMap(job => job.images.map((image, index) => ({
-      subject: { kind: "generated_image", id: `${job.id}/${image.id}` }, revision: `${image.id}:${image.byte_length}`,
-      title: `${titleOf(job)}${job.images.length > 1 ? ` (${index + 1})` : ""}.${image.mime_type.split("/")[1] === "jpeg" ? "jpg" : image.mime_type.split("/")[1]}`,
+    bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(project(caller)).flatMap(job => job.images.map(image => ({
+      subject: { kind: "generated_image", id: pictureId(job, image) }, ...pictureInfo(job, image),
       folder: [job.model || "生成的图片"], media_type: image.mime_type, size: image.byte_length, updated_at: job.finished_at ?? job.created_at,
       open: { surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id } })))),
     bindActionHandler(imagesSearchActions.fileContent, ({ subject }, caller) => {
-      const [jobId, imageId] = String(subject.id).split("/");
-      let image: ReturnType<ImagesService["readImage"]>;
-      try { image = service().readImage(project(caller), jobId ?? "", imageId ?? ""); }
-      catch { throw imagesErrors.not_found("这张图片已经不在了"); }
-      return fileContentOf({ subject, revision: `${imageId}:${image.bytes.byteLength}`, title: image.filename, media_type: image.mime, bytes: new Uint8Array(image.bytes) });
+      const { job, image, bytes, mime } = service().picture(project(caller), subject.id);
+      return fileContentOf({ subject, ...pictureInfo(job, image), media_type: mime, bytes });
     }),
     bindActionHandler(imagesSearchActions.subject, (input, caller) => {
       let job: ImageJob;

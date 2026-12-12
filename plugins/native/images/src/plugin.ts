@@ -3,6 +3,7 @@ import { createImagesSyncContent } from "./sync-files.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createImagesActionHandlers } from "./actions.js";
+import { bindImagePublications } from "./publication.js";
 import { imagesManifest } from "./manifest.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imagesRoutes } from "./routes.js";
@@ -20,8 +21,8 @@ export function createImagesPlugin(): PluginDefinition {
     },
     async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui } = context.services ?? {};
-    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
+    const { database, ownerFiles, imageGeneration, background, personSettings, due, ui, fixedVersions } = context.services ?? {};
+    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
     const connections = new ImagesConnections(personSettings);
     if (!context.project_id) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
     const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
@@ -53,7 +54,10 @@ export function createImagesPlugin(): PluginDefinition {
       ui?.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "person_setting", id: IMAGES_CONNECTIONS_SETTING }] });
     });
     try { connections.list(); } catch { /* None to remember: a generation then asks the person to add one. */ }
-    return { views: [imagesUiContribution], actions: createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
+    return { views: [imagesUiContribution], actions: [
+        ...createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
+        ...bindImagePublications(current, context.project_id, fixedVersions),
+      ],
       routes: imagesRoutes(context),
       onDue: (entry, due) => current.due(entry.entry_key, { signal: due.signal, beforeEffect: async () => due.beforeEffect(), assert_authority_current: () => due.beforeEffect() }) };
   }, async stop(context) {

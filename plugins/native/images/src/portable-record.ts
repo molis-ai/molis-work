@@ -65,11 +65,12 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
     || row.id !== id || row.project_id !== projectId
     || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
-    || !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status))
-    || !isImageModelApiFormat(row.api_format)
+    || (row.status === "saved"
+      ? row.api_format !== "" || row.model !== "" || row.connection_name !== "" || row.finished_at !== null || row.error !== ""
+      : !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status)) || !isImageModelApiFormat(row.api_format))
     || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
     || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
-    || !Array.isArray(wire.images) || wire.images.length > 100) {
+    || !Array.isArray(wire.images) || wire.images.length > (row.status === "saved" ? 1 : 100)) {
     throw imagesErrors.invalid("图片同步业务字段无效");
   }
   const ids = new Set<string>();

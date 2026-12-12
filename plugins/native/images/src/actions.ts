@@ -10,14 +10,15 @@ import type { ImagesService } from "./service.js";
 import { createImagesSearchHandlers, imagesSearchActions } from "./search.js";
 import { IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imagesBackgroundTasks, imagesBackgroundTasksOf } from "./background.js";
+import { publicationActions } from "./publication.js";
 import { IMAGE_JOB_TOPICS } from "./refresh.js";
 const mime={enum:["image/png","image/jpeg","image/webp"]};
 const connectionFields={id,name:text,api_format:format,base_url:text,model:text,has_key:{type:"boolean"},created_at:text,updated_at:text};
 const connection=object({...connectionFields,auth_connection_id:id,available:{type:"boolean"},unavailable_reason:text},Object.keys(connectionFields));
 const image=object({id,mime_type:mime,byte_length:{type:"integer",minimum:0},filename:text});
 // A restored terminal record has no local service binding; active execution still requires one.
-const job={...object({id,project_id:id,request_id:id,connection_id:{anyOf:[id,{const:""}]},connection_name:text,api_format:format,model:text,prompt:text,size:text,aspect_ratio:text,
-  status:{enum:["running","succeeded","failed","cancelled","interrupted"]},images:array(image),error:{enum:["",...IMAGE_JOB_FAILURES]},created_at:text,finished_at:{type:["string","null"]}}),
+const job={...object({id,project_id:id,request_id:id,connection_id:{anyOf:[id,{const:""}]},connection_name:text,api_format:{anyOf:[format,{const:""}]},model:text,prompt:text,size:text,aspect_ratio:text,
+  status:{enum:["running","succeeded","failed","cancelled","interrupted","saved"]},images:array(image),error:{enum:["",...IMAGE_JOB_FAILURES]},created_at:text,finished_at:{type:["string","null"]}}),
   if:{properties:{status:{const:"running"}}},then:{properties:{connection_id:id}}};
 const changed=object({job});
 const pageRequest = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
@@ -42,6 +43,8 @@ export const imagesActions={
   cancel:define<{job:ImageJob}>()("jobs.cancel", "停止本机等待","停止当前项目任务等待；厂商可能仍在生成或计费，不会自动重新生成","local_write","project",object({id}),changed,["images:generate"],{subject_kinds:["image_job"],invalidates:[]}),
   delete:define<{deleted:true}>()("jobs.delete", "删除生成记录","删除终态任务及本机图片文件；运行中需先取消","destructive","project",object({id}),object({deleted:{const:true}}),["images:delete","images:read",IMAGES_FILES_WRITE],{subject_kinds:["image_job"],invalidates:IMAGE_JOB_TOPICS}),
   image:role(define<{base64:string;mime_type:string;filename:string}>()("images.read", "读取生成图片","返回任务中实际图片字节的 Base64、MIME 和文件名；不是厂商 URL","query","project",object({id,image_id:id}),object({base64:text,mime_type:mime,filename:text}),["images:read"]),"image.read"),
+  editCopy: define<{ job: ImageJob }>()("jobs.edit_copy", "编辑副本", "更新另存的生图提示词或图片说明，不生成图片", "local_write", "project",
+    object({ id, prompt: id }), changed, ["images:read", "images:write"], { subject_kinds: ["image_job", "generated_image"], invalidates: [] }),
   saveCopy:saveCopyDef,
   backgroundTasks:imagesBackgroundTasks,
   searchEntries:imagesSearchActions.entries,
@@ -49,7 +52,7 @@ export const imagesActions={
   files:imagesSearchActions.files,
   fileContent:imagesSearchActions.fileContent,
 };
-export const IMAGES_ACTION_PERMISSIONS=[...new Set(Object.values(imagesActions).flatMap(d=>d.action.permissions))];
+export const IMAGES_ACTION_PERMISSIONS=[...new Set([...Object.values(imagesActions), ...publicationActions].flatMap(d=>d.action.permissions))];
 export interface ImagesActionPorts { service(): ImagesService; directory?: PluginActionDirectory }
 export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandlerBinding[]{
   const project=(caller:ActionCallContext)=>{if(!caller.project_id)throw new ActionError("actions.project_required","请选择项目");return caller.project_id;};
@@ -77,6 +80,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(project(caller),input.id,caller)})),
     bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(project(caller),input.id,caller);return {deleted:true as const};}),
     bindActionHandler(imagesActions.image,(input,caller)=>{const image=ports.service().readImage(project(caller),input.id,input.image_id);return {base64:image.bytes.toString("base64"),mime_type:image.mime,filename:image.filename};}),
+    bindActionHandler(imagesActions.editCopy, async ({ id, prompt }, caller) => ({ job: await ports.service().editCopy(id, prompt, caller) })),
     bindActionHandler(imagesActions.saveCopy, async (input, caller) => {
       const image = ports.service().readImage(project(caller), input.id, input.image_id);
       if (!ports.directory) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");

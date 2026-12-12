@@ -16,7 +16,7 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 各分区的 `saved_images` 集合由本包声明和实现，只传已保存终态的提示词、生成资料、结果与实际图片。运行中记录暂不上传，接收不调用厂商，不继承连接、请求幂等键、input hash 或 runner。图片经过共同 R2 内容通道，长度、编码及 MIME 与实际格式一致后才加入 owner 事务；文件名由目标 owner 生成，不接受网络路径或覆盖唯一本机文件。同步连接不取得生成运行锁、不恢复执行进程，停用的项目仍由 Host 拒绝接收。
 生成动作 `images.jobs.start` 通过 Runtime 并发受理，需要 `model:invoke` 和 `images:files:write`，状态查询使用 `images.jobs.get`。同步或复制的终态记录可以没有本机 `connection_id`。查看、预览和下载历史均无需另配生图服务。新生成需要有效连接和当前授权。删除任务需要 `images:delete` 和 `images:files:write`。页面、工作流和 MCP 通过同一份动作描述取得版本与权限。
 
-插件声明统一动作：`images.connections.list/save/delete`、`images.jobs.list/start/get/cancel/delete` 和 `images.images.read`。还在等厂商的生成由 `images.background.tasks`（`src/background.ts`，只读、要 `images:read`）报到平台的后台任务总表，行上的「停止」就是 `images.jobs.cancel`；结束的生成是页面上的记录，不是任务。HTTP 仅转发到同一动作服务；标准 MCP 导出相同合同。本人设置按调用身份授权。任务和图片属于调用者的分区。启动返回持久任务，`request_id` 对相同输入去重；图片读取返回实际 Base64 字节、MIME 和文件名。
+插件声明统一动作：`images.connections.list/save/delete`、`images.jobs.list/start/get/edit_copy/cancel/delete` 和 `images.images.read`。还在等厂商的生成由 `images.background.tasks`（`src/background.ts`，只读、要 `images:read`）报到平台的后台任务总表，行上的「停止」就是 `images.jobs.cancel`；结束的生成是页面上的记录，不是任务。HTTP 仅转发到同一动作服务；标准 MCP 导出相同合同。本人设置按调用身份授权。任务和图片属于调用者的分区。启动返回持久任务，`request_id` 对相同输入去重；图片读取返回实际 Base64 字节、MIME 和文件名。
 
 `images.jobs.list` 与 `GET /jobs` 接受 `PageRequest`，返回 `Page<ImageJob>`。第一页默认 30 条，按创建时间、记录 ID 降序排列。下一页原样传回 `next_cursor`，它为 `null` 时已读到末页。页面可以继续查看更早的记录，从搜索打开某条记录时直接按 ID 读取。
 
@@ -24,11 +24,17 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 
 实例获准启动后，按 `storage:private` 将本分区遗留的生成标为 `interrupted`。宿主在登记的时间投递队列工作。生成仍在执行时续约，已中断时发送一次带原提示词、可打开对应生成的提醒。显示或重投提醒都不会重新调用厂商。清理本分区无人引用的图片还需当前的读写授权。缺少授权时留待下次清理。
 
-此版不包含图生图、蒙版、多图批处理、异步厂商私有协议或 Artifact 发布。完整产品验收仍须覆盖真实 Host、MCP 和浏览器路径。
+此版不包含图生图、蒙版、多图批处理或异步厂商私有协议。完整产品验收仍须覆盖真实 Host、MCP 和浏览器路径。
 
 官方协议依据：[OpenAI](https://developers.openai.com/api/reference/resources/images/methods/generate)、[Gemini](https://ai.google.dev/api/generate-content)、[阿里兼容 API](https://www.alibabacloud.com/help/zh/model-studio/qwen-image-generation-and-editing-api-reference)。模型示例可编辑，账号可用性以实际厂商响应为准。
 
 原验证见 `specs/archive/images-plugin/verification.md`，本次统一服务迁移见 `specs/action-architecture/migration.md`。受控 HTTP 厂商、标准 MCP 和浏览器测试验证真实传输、状态和图片字节；它们不等于付费厂商账号验收或用户本人验收。
+
+## 发布给项目
+
+生成任务（`image_job`）固定提示词、尺寸和宽高比。单张图片（`generated_image`）经 `services.fixedVersions` 固定图片原字节和类型。任务和图片分别发布，图片不附带生成提示词。两者都不携带账号、服务配置、执行信息或源文件路径。
+
+打开引用只读取固定版本。另存时，项目通过 `images:write` 创建可编辑的本地记录（`saved`），可修改提示词或图片说明。图片经 `BlobHandle` 读取，另需 `images:files:write` 写入一个新文件。同一请求重试不重复写入，也不覆盖之后的编辑。撤回后项目仍可使用已另存的副本。另存和编辑都不会触发生图，重新生成时由本人选择服务并提交。
 
 ## 项目复制
 

@@ -1,5 +1,5 @@
-import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalAction } from "./action-contract.js";
+import type { ActionHandlerBinding, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { goalsCollectionAction } from "./collection-action.js";
 import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.js";
 import { emptyGoalsDocumentCollection, type GoalsDocumentCollectionView, type GoalsMembership } from "./document-collection.js";
@@ -9,13 +9,15 @@ import { identifier, object, enumeration } from "./contract/goal-actions.js";
 import { GOAL_NOT_FOUND, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
 import { goalAcceptanceStatus, goalPresentationStates, type CaptureGoalPresentationStatus, type GoalPresentationStatus } from "./presentation.js";
 
-export interface GoalsStageInput {
-  goal_id?: string;
-  collection?: GoalDocumentCollection;
-  view?: string;
-  projection?: "collection";
-  route_kind?: "refresh" | "momentum" | "document";
-}
+const stageInput = object({
+  goal_id: { type: "string" },
+  collection: { type: "string", enum: ["current", "archive", "trash"] },
+  view: { type: "string" },
+  projection: enumeration(["collection"]),
+  route_kind: enumeration(["refresh", "momentum", "document"]),
+}, []);
+export type GoalsStageInput = InferActionInput<typeof stageInput>;
+
 export interface GoalsStageArtifactContext {
   readonly subject_id: string;
   readonly html?: string;
@@ -33,15 +35,9 @@ export interface GoalsStageData {
   artifact_context?: GoalsStageArtifactContext;
 }
 
-const stageRead = goalAction<GoalsStageInput, GoalsStageData>("goals.stage.read", "读取目标舞台",
+const stageRead = goalAction<GoalsStageData>()("goals.stage.read", "读取目标舞台",
   "读取当前项目的目标集合及所选目标正文、关系和规则；不启动工作或改变目标", "query",
-  object({
-    goal_id: { type: "string" },
-    collection: { type: "string", enum: ["current", "archive", "trash"] },
-    view: { type: "string" },
-    projection: enumeration(["collection"]),
-    route_kind: enumeration(["refresh", "momentum", "document"]),
-  }, []),
+  stageInput,
   object({
     collection: goalsCollectionAction.action.output_schema!,
     selection: { type: "string", enum: ["current", "archive", "trash"] },
@@ -84,8 +80,7 @@ export function createGoalsStageActionHandler(ports: {
   collection(membership: GoalsMembership, capturePresentation: CaptureGoalPresentationStatus): GoalsDocumentCollectionView;
   document(goalId: string, acceptance?: GoalAcceptanceViews): GoalEventDocumentView;
 }): ActionHandlerBinding {
-  return { ...goalsStageAction, handle: (_caller, rawInput, acceptance?: GoalAcceptanceViews) => {
-    const input = rawInput as GoalsStageInput;
+  return bindPreparedGoalAction(goalsStageAction, (input, _caller, acceptance?: GoalAcceptanceViews) => {
     const membership = ports.membership();
     const projectId = membership.snapshot.board.project_id;
     let selection: GoalDocumentCollection;
@@ -139,5 +134,5 @@ export function createGoalsStageActionHandler(ports: {
       body_attributes: { "data-board-view": selection },
       ...(routeError ? { route_error: routeError } : {}),
     };
-  } };
+  });
 }

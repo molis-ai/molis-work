@@ -356,15 +356,14 @@ export function startConnectorSetupSubmission(home: string, requestId: string | 
 // ---------------------------------------------------------------------------
 
 /**
- * The addresses an OAuth authorization may come back to (W5-11 §3.1). The generic callback is the platform's own; an alias is a path a
- * service's redirect URI was already registered under in the provider's console, kept so that registration stays valid (R1). Every path
- * leads to the same handler, which finds the pending record by its state and never by the path: an alias is accepted only when the
- * path, project segment included, is exactly the `redirect_uri` the record saved.
+ * The addresses an OAuth authorization may come back to (W5-11 §3.1): the platform's generic callback, or the address a service declares
+ * (`callback`) because its redirect URI is registered under it in the provider's console. Every path leads to the same handler, which
+ * finds the pending record by its state and never by the path: a declared address is accepted only when the path, project segment
+ * included, is exactly the `redirect_uri` the record saved.
  *
- * An alias may also name the loopback host its address was registered under, for a provider that takes no numeric IP in a redirect URI
- * (Notion): an authorization started at any loopback origin the Host accepts (`127.0.0.1:<port>` or `[::1]:<port>`) returns to `localhost:<port>`, the
- * same protocol and port, and to nothing else. The only name an alias may give is `localhost`.
- * Only the alias that names a host has it; the callback's own checks (rules 2 and 3) are what make an arrival elsewhere fail.
+ * A declaration may also ask for the loopback name `localhost`, for a provider that takes no numeric IP in a redirect URI (Notion): an
+ * authorization started at any loopback origin the Host accepts (`127.0.0.1:<port>` or `[::1]:<port>`) returns to `localhost:<port>`, the
+ * same protocol and port, and to nothing else. The callback's own checks (rules 2 and 3) are what make an arrival elsewhere fail.
  */
 export { OAUTH_CALLBACK } from "./install-auth.js";
 

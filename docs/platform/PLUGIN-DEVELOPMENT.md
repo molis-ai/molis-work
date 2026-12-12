@@ -518,7 +518,7 @@ export default definePlugin({
 - `mark: { svg_path: "assets/brand.svg" }` 指向包内 SVG，沿用插件图标的路径、打包与清洗规则。设置页用独立的 `<img>` 展示。省略时显示服务类型图标或服务 ID 的前两个字符。
 - 在 `auth.methods` 的 OAuth 授权码方法中，已向服务商登记固定回调的应用可写 `callback: { path: "/api/settings/connectors/example-feed/oauth/callback" }`。把 `example-feed` 换成本服务的 `service_id`。安装包只能登记自己的这条路径，不能占用通用回调或加项目前缀。服务商要求主机名时可加 `host: "localhost"`，保留本机端口。未声明时使用通用回调。宿主按 state 取出这次授权，逐字核对实际返回地址（S-101）。
 - 桌面应用的本机 MCP 可写 `{ kind: "mcp", loopback: "http://127.0.0.1:3827/mcp" }`。地址固定，不能带凭据、查询或片段。同时声明远程 MCP 时，默认使用本机地址，显式选择 HTTPS 才用远端。
-- 本机程序写 `{ kind: "mcp", endpoint: "https://open.feishu.cn/", stdio: { package, entry, args, environment } }`，参见[完整声明](../../plugins/official-integrations/catalog/src/mcp-methods.ts)。`environment` 的值是字符串模板，可引用 `{client_id}`、`{client_secret}`、`{origin}`、`{access_token}`，也可用 `{ with_token, without_token }` 按是否有用户令牌选择模板。没有令牌时省略引用它的变量。安装包仅可复用宿主随附并锁定的完整启动配置，包括目标源站、入口、参数和环境变量。安装单单列要运行的程序和目标，用户确认后才可使用。宿主不下载程序。
+- 本机程序写 `{ kind: "mcp", endpoint: "https://open.feishu.cn/", stdio: { package, entry, args, environment } }`。安装包只能复用宿主随附并锁定的整份启动配置（目标源站、入口、参数和环境变量都要一致），宿主不下载程序。参见[完整声明](../../plugins/official-integrations/catalog/src/mcp-methods.ts)。`environment` 的值是字符串模板，可引用 `{client_id}`、`{client_secret}`、`{origin}`、`{access_token}`，也可用 `{ with_token, without_token }` 按是否有用户令牌选择模板。没有令牌时省略引用它的变量。安装单单列要运行的程序和目标，用户确认后才可使用。
 
 Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 

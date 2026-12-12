@@ -34,3 +34,16 @@ test("a captured web page's file content is the whole stored copy", async () => 
   const read = await handler("shelf.files.content").handle(caller, { subject: { kind: "shelf_item", id: "page" } }) as { data?: string };
   assert.equal(read.data, whole);
 });
+
+test("a spreadsheet read goes through the Office reader, with empty preview and visible coverage limits", async () => {
+  const { xlsx } = await import("./fixtures/office-files.js");
+  const { extractMaterial } = await import("../apps/local-host/dist/material-extraction.js");
+  const file = { ...item("sheet", "markdown"), kind: "file" as const, name: "list.xlsx", mime: "application/octet-stream", preview_text: null };
+  const bytes = Buffer.from(xlsx([["value"], ["TEST42"]]));
+  const actions = createShelfSearchHandlers(() => ({ ...snapshot, materials: [file] }), () => ({ item: file, bytes }), extractMaterial);
+  const read = actions.find(one => one.capability_id === "shelf.subject.read")!;
+  const result = await read.handle(caller, { subject_id: "sheet" }) as { content: string };
+  assert.ok(result.content.includes("TEST42"));
+  const short = await extractMaterial({ file_name: file.name, bytes }, { limits: { maxCharacters: 3 } });
+  assert.equal(short.coverage.truncated, true);
+});

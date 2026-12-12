@@ -63,6 +63,8 @@ export function undeclaredFields(given: unknown, kept: unknown, path = ""): stri
  */
 function declaredShapes(schema: Record<string, unknown>, value: Record<string, unknown>, $schema: unknown): Map<string, unknown> | null {
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
+  // A condition can depend on a field declared only in the test. Dropping it could flip the branch before validation.
+  if (["if", "dependentSchemas", "dependencies", "unevaluatedProperties"].some(key => Object.hasOwn(schema, key))) return null;
   const shapes = new Map<string, unknown>();
   if (isRecord(schema.properties)) for (const [key, shape] of Object.entries(schema.properties)) shapes.set(key, shape);
   const { anyOf, oneOf } = branchesOf(schema);
@@ -348,7 +350,7 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
   const values = "const" in source ? [source.const] : Array.isArray(source.enum) ? source.enum : undefined;
   if ("const" in target && (!values || values.some(v => !same(v, target.const)))) return false;
   if (Array.isArray(target.enum) && (!values || values.some(v => !(target.enum as unknown[]).some(t => same(v, t))))) return false;
-  if (target.type === "object" && source.type === "object") {
+  if (sourceTypes.includes("object")) {
     const targetProps = record(target.properties), sourceProps = record(source.properties);
     const required = Array.isArray(target.required) ? target.required : [];
     const supplied = Array.isArray(source.required) ? source.required : [];
@@ -358,7 +360,7 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
     }
     if (isRecord(target.additionalProperties)) return false;
   }
-  if (target.type === "array" && source.type === "array" && target.items !== undefined) {
+  if (sourceTypes.includes("array") && target.items !== undefined) {
     if (!isRecord(target.items) || !isRecord(source.items) || !actionSchemaAccepts(target.items, source.items)) return false;
   }
   return true;

@@ -34,8 +34,9 @@ export const ASSISTANT_STEP_ROW_FACTORY_SCRIPT = String.raw`(input) => {
       const option = cut > 0 && at(at(node, "ix-field", rest.slice(0, cut)), "ix-option", rest.slice(cut + 1));
       // As the person would: the option first (the card's client keeps the draft), then the card's own submit; otherwise
       // the record's own control, and only while it holds no edits the person has not sent.
+      if (node.ixBase !== JSON.stringify(node.ix?.read())) { input.jumpTo(node); return; }
       if (option && !option.disabled) { option.click(); press(node, node.querySelector("[type=submit]")); }
-      else press(node, node.ixBase === JSON.stringify(node.ix?.read()) && (card && rest === "run" ? at(node, "ix-action", "run") : at(node, "ix-press", rest)));
+      else press(node, card && rest === "run" ? at(node, "ix-action", "run") : at(node, "ix-press", rest));
       return;
     }
     input.other(id);

@@ -646,3 +646,33 @@ test("related limits outstanding reads and preserves code-unit time order and le
   for (const index of [5, 2, 1, 0]) gates[index]!();
   assert.deepEqual((await result).map(item => item.object.id), ["f", "a", "b", "c", "d", "e"]);
 });
+
+test("move refuses to erase a new answer, saved version or conversation added after transfer", async t => {
+  const home = await mkdtemp(join(tmpdir(), "placement-late-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const check = <T>(from: CarriedStore<T>, to: CarriedStore<T>, id: string, append: () => string) => {
+    const out = from.exportRecord(id);
+    to.putRecord(out.record, "move-late", id);
+    assert.equal(to.exportRecord(id).revision, out.revision, "unchanged target can be compensated");
+    const child = append();
+    assert.throws(() => from.removeCarried(id, out.revision), error => error instanceof ActionError && error.code.endsWith(".conflict"));
+    assert.ok(JSON.stringify(from.exportRecord(id).record).includes(child));
+    return child;
+  };
+  const forms = openFormStore(home, "one"), otherForms = openFormStore(home, "two");
+  const datasets = openDatasetStore(home, "one"), otherDatasets = openDatasetStore(home, "two");
+  const sparks = openLingguangStore(home, "one"), otherSparks = openLingguangStore(home, "two");
+  const form = forms.publish(forms.receive("new", "Survey", [{ type: "text", title: "Question", required: false }]).id);
+  const table = datasets.create({ title: "Table" }), spark = sparks.create({ title: "Idea", body: "text" });
+  const conversation = sparks.openConversation([spark.id]).conversation.id;
+  const answer = check(forms, otherForms, form.id, () => forms.submit(form.id, { [form.questions[0]!.id]: "late" }, { source: "fill", requestId: "late" }).id);
+  const version = check(datasets, otherDatasets, table.id, () => datasets.saveVersion(table.id, "late").id);
+  const message = check(sparks, otherSparks, spark.id, () => sparks.addReply(conversation, "late", "reply").messages.at(-1)!.id);
+  for (const store of [forms, otherForms, datasets, otherDatasets, sparks, otherSparks]) store.close();
+  const reopened = [openFormStore(home, "one"), openDatasetStore(home, "one"), openLingguangStore(home, "one")];
+  try {
+    for (const [i, [id, child]] of [[form.id, answer], [table.id, version], [spark.id, message]].entries()) {
+      assert.ok(JSON.stringify(reopened[i]!.exportRecord(id!).record).includes(child!));
+    }
+  } finally { for (const store of reopened) store.close(); }
+});

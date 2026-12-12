@@ -173,7 +173,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
   "coding.queued-round": { definition: define("runs.queued", "现在开始或放弃等待", "停在等待上的会话：现在就开始下一轮（这个等待由你接手），或放弃这个等待",
       ["coding.action.runs-queued.title", "coding.action.runs-queued.description"], "local_write",
-      closed({ ...session, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"),
+      closed({ ...session, wait_id: id, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.read-report": { definition: define("reports.read", "读取执行报告", "读取一轮的固定报告；没有固定版本时按这一轮的记录生成预览",
       ["coding.action.reports-read.title", "coding.action.reports-read.description"], "query",

@@ -614,15 +614,19 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     emitState();
   };
 
+  const lastRead = new Map();
   const markRead = async () => {
     if (!state.room || !state.messages.length) return;
     const last = state.messages.at(-1);
-    if (!last) return;
+    const room = state.room.id, key = draftKey();
+    if (!last || lastRead.get(key) === last.id) return;
+    lastRead.set(key, last.id);
     try {
-      const readState = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/read", { client_id: crypto.randomUUID(), message_id: last.id });
+      const readState = await imApi("/rooms/" + encodeURIComponent(room) + "/read", { client_id: crypto.randomUUID(), message_id: last.id });
+      if (draftKey() !== key || lastRead.get(key) !== last.id) return;
       if (readState?.unread) state.unread = readState.unread;
       emitState();
-    } catch { /* non-fatal */ }
+    } catch { if (lastRead.get(key) === last.id) lastRead.delete(key); }
   };
 
   const refreshMessages = async () => {
@@ -774,20 +778,27 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const sendMessage = async (rawText) => {
     const body = String(rawText || "").trim();
+    const thread = state.target.threadId, room = state.room?.id, project = projectId();
+    const quote = state.quote, subjects = state.subjects.slice();
     if (!body && !state.subjects.length) return { state: "failed", message: say("write-placeholder") };
     if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || say("request-failed") };
+    if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id)) return { state: "failed", message: say("request-failed") };
+    const key = draftKey();
     const payload = {
       client_id: crypto.randomUUID(),
       body,
-      ...(state.quote ? { quote_id: state.quote.id } : {}),
-      ...(state.subjects.length ? { subjects: state.subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
+      ...(quote ? { quote_id: quote.id } : {}),
+      ...(subjects.length ? { subjects: subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
     try {
       await imApi(roomPath() + "/messages", payload);
+      try {
+        if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
+      } catch { /* An unavailable draft store must not turn a sent message into a retry. */ }
+      if (key !== draftKey()) return { state: "sent" };
       state.error = "";
-      state.quote = null;
-      state.subjects = [];
-      writeDraft("");
+      if (state.quote === quote) state.quote = null;
+      state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
       await refreshMessages();
       return { state: "sent" };
     } catch (error) {
@@ -970,10 +981,10 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       });
       dockForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const text = dockInput.value;
+        const text = dockInput.value, key = draftKey();
         if (!text.trim() && !state.subjects.length) return;
         const out = await sendMessage(text);
-        if (out.state === "sent") {
+        if (out.state === "sent" && draftKey() === key && dockInput.value === text) {
           dockInput.value = "";
           dockInput.toggleAttribute("data-draft-kept", true);
         } else if (out.message) {
@@ -1084,6 +1095,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     draftAdapter: () => ({
       read: async () => readDraft(),
       write: async (text) => writeDraft(text),
+      sent: async () => { /* sendMessage cleared only the submitted draft. */ },
     }),
     syncPrimaryYield,
   };

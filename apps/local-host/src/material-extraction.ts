@@ -1,7 +1,7 @@
 import { runMaterialWorker } from "./material-worker.js";
 import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor, type MaterialLimits, type MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { extractNativeMaterial, type NativeMaterialOptions } from "./material-native.js";
-import { extractMaterialText, materialErrors } from "./material-text.js";
+import { boundedMaterialText, extractMaterialText, materialErrors } from "./material-text.js";
 
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
 const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
@@ -28,6 +28,11 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), format = materialFormatOf(source.file_name), type = format?.extractor;
     if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("文件为空或超过提取容量上限");
+    if (format?.office) {
+      const result = await readOffice(source, format.office, options, limits);
+      options.signal?.throwIfAborted();
+      return result;
+    }
     if (!type) throw materialErrors.unsupported("不支持该材料格式");
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {
@@ -46,6 +51,13 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     options.signal?.throwIfAborted();
     return result;
   };
+}
+async function readOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
+  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type }, options, "文档");
+  const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
+  return { text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
+    coverage: { status: !text ? "insufficient" : truncated ? "partial" : "sufficient", truncated, processed_pages: 1, total_pages: 1,
+      issues: truncated ? ["正文达到提取容量上限"] : [] } };
 }
 export const extractMaterial: MaterialExtractor = createMaterialExtractor();
 
@@ -71,10 +83,6 @@ export async function readWholeMaterial(source: MaterialSource, signal?: AbortSi
   if (type === "html") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
     { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: true, limits: WHOLE }, options, "HTML");
   if (type === "pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");
-  if (format?.document === "word") {
-    const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: format.office }, options, "文档");
-    return { text: read.text, extractor: "office-markdown", pages: [{ number: 1, text: read.text, method: "office-markdown", confidence: null }],
-      coverage: { status: read.text ? "sufficient" : "insufficient", truncated: false, processed_pages: 1, total_pages: 1, issues: [] } };
-  }
+  if (format?.document === "word" && format.office) return readOffice(source, format.office, options, WHOLE);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }

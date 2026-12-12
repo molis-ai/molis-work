@@ -142,7 +142,7 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   /** The model a plugin's declared stage is drawn with, from this page's view. */
   stageModel(projectPluginId: string, view: TView, owner: string): unknown;
   appearance?: WorkbenchAppearancePorts;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
 }
 
 /** A project file that evidence points to opens here, in an overlay over the workbench, never in a new browser tab. */

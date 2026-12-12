@@ -4374,6 +4374,7 @@
     "workbench.project-deletion.mainline": "このプロジェクトのメインライン上の項目と並び順",
     "workbench.project-deletion.observation": "このプロジェクトの作業記録と検証用コピー",
     "workbench.project-deletion.memory": "このプロジェクトとロールのメモリ",
+    "workbench.project-deletion.retained-plugin": "保持されたプラグインデータ（{id}）",
     "workbench.project-deletion.partition": "このプロジェクトにおける{name}のデータ",
     "workbench.project-deletion.separator": "、",
     "workbench.project-directories-section.folders": "フォルダー",

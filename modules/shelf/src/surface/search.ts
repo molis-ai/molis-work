@@ -2,6 +2,8 @@ import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } 
 import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
+import { extractionText } from "../extract.js";
 import type { ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
@@ -30,7 +32,7 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
  * One Shelf material by the shared subject protocol: where it is, its name and the contents of its text copy. It
  * reaches as far as `shelf.items.read` (no plugins); a copy deleted from the shelf answers `shelf.not_found`.
  */
-const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
+const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read", "materials:read"], "home");
 export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionSubjectContext> = withActionText(
   { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } },
   "subject-read",
@@ -45,7 +47,7 @@ function isDirectShelfHuman(caller: ActionCallContext): boolean {
 
 type ReadShelfFile = (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer };
 
-function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile): ActionSubjectContext {
+async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile, extract?: MaterialExtractor, signal?: AbortSignal): Promise<ActionSubjectContext> {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
@@ -53,15 +55,26 @@ function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextReq
     throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
   }
   let text = item.preview_text ?? "", missing: string | undefined;
-  if (!item.sensitive && item.relative_path && !item.reference_only && shelfMedia(item).startsWith("text/")) {
+  const format = materialFormatOf(item.name);
+  const plain = shelfMedia(item).startsWith("text/");
+  const document = format?.office || format?.extractor === "pdf" || format?.extractor === "data";
+  if (!item.sensitive && item.relative_path && !item.reference_only && (plain || document)) {
     try {
       const copy = readFile(id);
-      text = copy.item.sensitive ? "" : copy.bytes.toString("utf8");
+      if (copy.item.sensitive) throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+      if (plain) text = copy.bytes.toString("utf8");
+      else {
+        if (!extract) throw shelfErrors.extraction_unavailable("材料提取服务不可用");
+        const result = await extract({ file_name: item.name, bytes: copy.bytes }, { signal, pdfMode: "text", textFormat: "markdown" });
+        if (!result.text.trim()) throw shelfErrors.no_text("没有可提取的正文，请先识别文字");
+        text = extractionText(result);
+      }
     } catch (error) {
       if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
       missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
     }
   }
+  if (!item.sensitive && !plain && !document && !text && !item.failure_reason) throw shelfErrors.no_text("该材料没有可读取的正文");
   const content = item.sensitive ? "" : [missing, text, item.failure_reason].filter(Boolean).join("\n");
   return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
     open: { surface: "shelf", id } }, request, caller);
@@ -104,8 +117,8 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
       open: { surface: "shelf", id: item.item_id } }));
 }
 
-export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile): ActionHandlerBinding[] {
-  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
+export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
+  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, extract, caller.signal)),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),

@@ -142,13 +142,32 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       if (Array.isArray(c.value.all)) pausedUploads.set(sk, { kind: sk, list: c.value.all, index: c.value.index || 0, chosen: c.value.files || [], bytes: c.value.bytes || 0, reasons: c.value.reasons || { ignored: 0, secret: 0, unreadable: 0 }, rules: c.value.rules || [], baseEntries: c.value.baseEntries || 0, dupEntries: c.value.dupEntries || 0 });
     } } else if (!resumePrefix || !k.startsWith(resumePrefix)) { c.delete(); } c.continue(); }; });
   }
+  const uploadPaths = files => {
+    const taken = new Set();
+    return files.map(file => {
+      const name = file.webkitRelativePath || file.name;
+      let path = name;
+      for (let n = 2; taken.has(path); n++) path = '(' + n + ')/' + name;
+      taken.add(path);
+      return path;
+    });
+  };
+  // Compare only colliding names and sizes. Read in chunks so even large files can be picked twice.
+  const sameUpload = async (a, b) => {
+    if (a.size !== b.size) return false;
+    const chunk = 1024 * 1024;
+    for (let i = 0; i < a.size; i += chunk) {
+      const [x, y] = await Promise.all([a, b].map(async file => new Uint8Array(await file.slice(i, i + chunk).arrayBuffer())));
+      if (x.length !== y.length || !x.every((value, index) => value === y[index])) return false;
+    }
+    return true;
+  };
   async function runUploadCount(el, resumeFrom) {
     const kind = resumeFrom ? resumeFrom.kind : el.dataset.upload;
     const s = source(kind);
     const list = resumeFrom ? resumeFrom.list : [...el.files], total = list.length;
     const prevMeta = !resumeFrom && s.kind !== 'directory' && uploads.has(s.kind) ? s.metadata : null;
     const prevFiles = prevMeta ? (uploads.get(s.kind) || []) : [];
-    const prevKeys = new Set(prevFiles.map(f => (f.webkitRelativePath || f.name) + '\0' + (f.size || 0)));
     const chosen = resumeFrom ? resumeFrom.chosen : [...prevFiles];
     const reasons = resumeFrom ? resumeFrom.reasons : { ignored: prevMeta?.skipped_reasons?.ignored || 0, secret: prevMeta?.skipped_reasons?.secret || 0, unreadable: prevMeta?.skipped_reasons?.unreadable || 0 };
     const ruleSet = new Set(resumeFrom ? resumeFrom.rules : (prevMeta?.ignored_rules || []));
@@ -160,8 +179,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     const applyUploadMeta = partial => {
       const skippedCount = (reasons.ignored || 0) + (reasons.secret || 0) + (reasons.unreadable || 0);
       invalidateSource(s); uploads.set(s.kind, [...chosen]);
+      const paths = uploadPaths(chosen);
       s.metadata = {
-        files: chosen.map(f => ({ path: f.webkitRelativePath || f.name, size: f.size, modified_ms: f.lastModified, identity: 'upload' })),
+        files: chosen.map((f, i) => ({ path: paths[i], size: f.size, modified_ms: f.lastModified, identity: 'upload' })),
         skipped: skippedCount,
         truncated: Boolean(partial),
         ...(partial ? { cancelled: true } : {}),
@@ -171,22 +191,31 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       };
       s.excluded = []; s.selected = chosen.length > 0 || total === 0;
     };
-    const take = file => {
+    const seenByPath = new Map();
+    const noteFile = file => {
+      const name = file.webkitRelativePath || file.name;
+      if (!seenByPath.has(name)) seenByPath.set(name, []);
+      seenByPath.get(name).push(file);
+    };
+    chosen.forEach(noteFile);
+    const take = async file => {
       const path = file.webkitRelativePath || file.name;
-      if (!resumeFrom && prevKeys.has(path + '\0' + (file.size || 0))) { dupEntries++; return; }
+      for (const prior of seenByPath.get(path) || []) {
+        if (await sameUpload(prior, file)) { dupEntries++; return; }
+      }
       const skipped = contextFileSkip(path);
       if (skipped && !(allowSecret && skipped === 'secret')) {
         reasons[skipped] = (reasons[skipped] || 0) + 1;
         if (skipped === 'ignored') { const rule = contextSkipRuleName(path); if (rule && ruleSet.size < 24) ruleSet.add(rule); }
         return;
       }
-      chosen.push(file); bytes += file.size || 0;
+      noteFile(file); chosen.push(file); bytes += file.size || 0;
     };
     if (total > 2500) {
       busy = true;
       while (index < total) {
         const end = Math.min(index + 2500, total);
-        for (; index < end; index++) take(list[index]);
+        for (; index < end; index++) await take(list[index]);
         counting = { done: index, total, kept: chosen.length, bytes };
         if (index < total && index % 5000 === 0) {
           applyUploadMeta(true);
@@ -199,7 +228,7 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
           break;
         }
       }
-    } else for (; index < total; index++) take(list[index]);
+    } else for (; index < total; index++) await take(list[index]);
     const stoppedEarly = index < total;
     if (!chosen.length && total > 0 && !stoppedEarly) throw new Error(readText("workbench.context-onboarding.no-supported-files-found"));
     applyUploadMeta(stoppedEarly); error = '';

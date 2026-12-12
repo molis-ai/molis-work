@@ -366,7 +366,7 @@ const ROUTES: RouteMaker[] = [
     const { projectId, busy, route } = a;
     return route("coding.queued-round", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
-      if (!wait) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
+      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
       if (action === "cancel") {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
         await a.waits.cancel(record, wait, beforeWrite);

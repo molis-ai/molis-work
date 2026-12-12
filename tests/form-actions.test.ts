@@ -582,3 +582,32 @@ test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enfo
   const published = (await invoke("publish", { id: created.id })).form as FormRecord;
   assert.equal(published.status, "published");
 });
+
+test("a malformed paid reply is editable, stays incomplete, and is not charged again on handoff replay", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-retry-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+    calls++;
+    return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const input = { title: "Source handoff", body: "Background only.\r\n\r\nKeep  the  spacing.", request_id: "workflow:empty:1" };
+  const receive = (signal?: AbortSignal) => harness.actions.invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS, signal }, action, input);
+  await assert.rejects(receive(), { code: "form.invalid" });
+  await assert.rejects(receive(), { code: "form.invalid" });
+  assert.equal(store.received(input.request_id), null);
+  assert.equal(store.list().length, 1);
+  const draft = store.list()[0]!;
+  assert.equal(draft.description, "First line\n\n  Second line");
+  assert.equal(draft.source_text, input.body);
+  store.update(draft.id, { questions: [{ title: "Reviewed question", type: "text" }] });
+  assert.equal((await receive()).subject.id, draft.id);
+  assert.equal(calls, 1);
+});

@@ -34,7 +34,7 @@ export interface ProjectSettingsPagePorts {
   accountRegistration?: boolean;
   environmentName?(): "dev" | "test" | undefined;
   appearance?: WorkbenchAppearancePorts;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
   catalogTextPacks(manifest: PluginManifest): readonly UiLocalePack[];
   readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;

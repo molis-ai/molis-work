@@ -6,7 +6,7 @@ import { LINGGUANG_CONVERSATION } from "./prompts.js";
 import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
-import { createLingguangSearchHandlers, lingguangSearchActions, revisionOf } from "./search.js";
+import { createLingguangSearchHandlers, lingguangSearchActions } from "./search.js";
 import { lingguangErrors } from "./error.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -116,7 +116,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("这里只能放灵光");
       return ports.write(caller, store => {
         const spark = store.putRecord(input.record, input.request_id, input.target_id);
-        return { subject: { kind: "lingguang_spark", id: spark.id }, project_id: spark.project_id, revision: revisionOf(spark) };
+        return { subject: { kind: "lingguang_spark", id: spark.id }, project_id: spark.project_id, revision: store.exportRecord(spark.id).revision };
       });
     }),
     bind(lingguangActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),

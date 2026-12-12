@@ -4878,6 +4878,7 @@
     "workbench.project-deletion.mainline": "Mainline work items and their order in this project",
     "workbench.project-deletion.observation": "Work records and verification copies of this project",
     "workbench.project-deletion.memory": "Memories of this project and of its characters",
+    "workbench.project-deletion.retained-plugin": "Retained plugin data ({id})",
     "workbench.project-deletion.partition": "Data of {name} in this project",
     "workbench.project-deletion.separator": "; ",
     "workbench.project-directories-section.folders": "Folders",

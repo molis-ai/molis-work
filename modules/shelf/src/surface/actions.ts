@@ -153,7 +153,7 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
   return [...materials, ...results].find(entry => entry.item_id === itemId);
 }
 
-export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
+export function createShelfActionHandlers(ports: ShelfActionPorts, extract?: import("../contract.js").ShelfMaterialPorts["extract"]): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
     capability_id: definition.capability_id, handle: (caller, input) => handle(input as I, caller),
     ...(definition.capability_id === shelfActions.generate.capability_id && ports.aiAvailability ? { availability: () => ports.aiAvailability!() } : {}),
@@ -267,7 +267,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bind(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bind(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bind(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
-    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId)),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), extract),
   ];
 }
 

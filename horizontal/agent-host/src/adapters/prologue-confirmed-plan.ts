@@ -214,11 +214,11 @@ function reportNote(runtime: Runtime, report: Report, session: string): string {
 function stepLine(runtime: Runtime, node: TaskNode, place: PlanPlace, session: string, alive?: (session: string) => boolean, unknownStepIds?: ReadonlySet<string>): string {
   const last = node.reports.at(-1), owner = claimOf(runtime, node, session, alive);
   const by = last && reportBy(runtime, last, session)?.kind;
-  const latest = last ? `; latest${by ? ` (${by})` : ""}: ${reportNote(runtime, last, session).slice(0, 120)}` : "";
+  const latest = last ? `; latest${by ? ` (${by})` : ""}: ${reportNote(runtime, last, session)}` : "";
   const canonical = canonicalLocalId(place, node.id);
   const unknown = Boolean(canonical && unknownStepIds?.has(canonical));
   const stateText = unknown ? "needs-reconciliation (unknown command outcome)" : node.state;
-  return `- ${node.id} "${title(node, place).slice(0, 60)}" [${stateText}], owner: ${modelOwnerLabel(owner)}${latest}`;
+  return `- ${node.id} "${title(node, place)}" [${stateText}], owner: ${modelOwnerLabel(owner)}${latest}`;
 }
 
 /** English round-start plan snapshot injected in dynamic round context (supersedes earlier conversation text). */

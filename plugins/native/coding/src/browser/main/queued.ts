@@ -36,7 +36,7 @@ function queuedAction(page: Page, id: string, queued: QueuedRound, label: string
   lifetime.listen(button, "click", async () => {
     button.disabled = true;
     try {
-      await api(page, sessionPath(id) + "/queued", "POST", { action });
+      await api(page, sessionPath(id) + "/queued", "POST", { action, wait_id: queued.wait_id });
       status(page, doneNote(page, queued, action));
       s.queuedKey = "";
       await refreshState(page);

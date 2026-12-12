@@ -123,7 +123,7 @@ export function createShelfPart(): PluginDefinition {
     await store().initialize();
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
-    const handlers = [...createShelfActionHandlers(ports), ...bindShelfPreferences(context, store, ports.remember)];
+    const handlers = [...createShelfActionHandlers(ports, context.services?.materials?.extract), ...bindShelfPreferences(context, store, ports.remember)];
     return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {

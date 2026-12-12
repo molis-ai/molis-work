@@ -164,7 +164,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     assert.equal(starts.length, 6);
     // Given up: the request is withdrawn; the wait is over already, and its step, held for the person, is given back; the
     // session is free.
-    const cancelled = await call("/sessions/b/queued", { action: "cancel" });
+    const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w5" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
     assert.deepEqual([cancels, cancelledWaits], [["m5"], ["w5"]]);
     assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "done");
@@ -179,7 +179,7 @@ test("a round that ends waiting on an answer or a background command waits as th
     parks.push({ wait_id: "w6", condition: { kind: "command", ref: "bg-2", label: "后台命令 npm run build结束" }, reason: "等构建" });
     assert.equal((await call("/sessions/b/runs", send("第四件事"))).status, 200);
     await until("B waits a fourth time", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
-    const goOn = await call("/sessions/b/queued", { action: "start" });
+    const goOn = await call("/sessions/b/queued", { action: "start", wait_id: "w6" });
     assert.equal(goOn.status, 200, JSON.stringify(goOn.body));
     assert.match(starts[7].task, /你决定不再等后台命令 npm run build结束，直接接着做/);
     assert.deepEqual(continued, ["w6"]);

@@ -8,6 +8,10 @@ export interface SyncMutation {
 export interface SyncEvent extends SyncMutation { revision: number }
 /** Trusted comparison primitive supplied by composition; no dependency on a particular storage implementation. */
 export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision: number) => string;
+/** Physical per-object limit of blob_store. */
+export const SYNC_BLOB_CHUNK_BYTES = 4 * 1024 * 1024;
+export const SYNC_BLOB_MAX_PARTS = 24;
+export const SYNC_BLOB_MAX_BYTES = SYNC_BLOB_MAX_PARTS * SYNC_BLOB_CHUNK_BYTES;
 /** Private, account-scoped content. Digest is SHA-256 of the exact bytes, never a local path. */
 export interface SyncBlobReference { digest:string; size:number }
 export interface SyncBlobSource extends SyncBlobReference { bytes:Uint8Array }

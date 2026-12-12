@@ -97,8 +97,12 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
       context: () => ({ actor_id: "runtime:reader", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:reader" }, permissions: ["shelf:read"] }) });
     const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
     const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
-    // Materials are searchable and readable by the shared subject protocol as far as they are readable; the clipboard source is not listed at all.
-    assert.deepEqual(names.sort(), ["shelf.items.list", "shelf.items.read", "shelf.search.entries", "shelf.subject.read"]);
+    // Full subject reads can now invoke the document extractor. Plain text and search still need only shelf:read.
+    assert.deepEqual(names.sort(), ["shelf.items.list", "shelf.items.read", "shelf.search.entries"]);
+    const extractor = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
+      context: () => ({ actor_id: "runtime:extract", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:extract" }, permissions: ["shelf:read", "materials:read"] }) });
+    const allowed = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, extractor) as typeof tools;
+    assert.deepEqual(allowed.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf.")).sort(), [...names, "shelf.subject.read"]);
     const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },

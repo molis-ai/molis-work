@@ -425,7 +425,8 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
         project_id: null,
         audience: "mcp",
         principal: { kind: "mcp_client", client_id: "runtime:mcp-reader" },
-        permissions: ["shelf:read"],
+        // Grant both read capabilities so the sensitive-item check itself must refuse the full document.
+        permissions: ["shelf:read", "materials:read"],
       }),
     });
     const mcpSensitiveRead = await handleMcpMessage(

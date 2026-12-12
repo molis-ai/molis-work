@@ -4504,6 +4504,7 @@
     "workbench.project-deletion.mainline": "这个项目主线上的事项与排列",
     "workbench.project-deletion.observation": "这个项目的工作记录与核验备份",
     "workbench.project-deletion.memory": "这个项目及其角色的记忆",
+    "workbench.project-deletion.retained-plugin": "已保留的插件数据（{id}）",
     "workbench.project-deletion.partition": "{name} 在这个项目里的数据",
     "workbench.project-deletion.separator": "；",
     "workbench.project-directories-section.folders": "文件夹",

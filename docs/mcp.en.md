@@ -1,8 +1,8 @@
 # MCP Integration
 
-> Synced with [`docs/mcp.md`](mcp.md) (baseline `2ca43ef58f`).
+> Synced with [`docs/mcp.md`](mcp.md).
 
-Independent client credentials: after updating past the D0071 fix, existing Runtimes must reconnect in Settings and restart MCP. Credentials are generated on confirmed connection, stored in the installed Home's private config directory, and never written into Runtime config; removing the connection revokes them. Action-gateway requests holding only the Home control token cannot choose a client identity. Home snapshots do not carry these credentials; reconnect after restore. Tool names and action contracts are unchanged.
+Each confirmed client connection has its own credential. Removing a connection revokes its credential. The Home control token alone cannot select a client identity. Snapshots include encrypted client records. The master key is kept separately. When the same Home can decrypt those records, a restore returns the client list to the snapshot date. Clients present then can connect again. Clients added later must reconnect. A client revoked after the snapshot may regain access. Review the connections in Settings after restoring and remove any clients you no longer trust.
 
 Runtimes connect to Molis Work projects through MCP. The Runtime consumes the public status, project identity and connection returned by `molis_work_v1_context_resolve`; it does not inspect the catalog/database or infer a project from a repository name. A bound Session or one exact, verified workspace membership can recover read-only; a suggestion alone does not authorize binding.
 

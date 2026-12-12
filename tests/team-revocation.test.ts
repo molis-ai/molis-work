@@ -95,13 +95,13 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     if(offline)throw new Error("offline");
     return Response.json({error:"TEAM_MEMBERSHIP_REVOKED"},{status:403});
   });
-  await assert.rejects(client.submit(link,"messages","blocked",{body:"blocked"},"blocked"));
+  await assert.rejects(client.submit(link,"messages","blocked",{body:"blocked"},"blocked"), {details: {upstreamStatus: 403}});
   assert.deepEqual(client.cache(cache=>cache.pending(room.id)),[]);
   policy=false;
   const own="  本人待发\n文字🌿  ";
-  await assert.rejects(client.submit(link,"messages","mine",{body:own,quoteId:"foreign quote",subjects:["attachment"]},own));
+  await assert.rejects(client.submit(link,"messages","mine",{body:own,quoteId:"foreign quote",subjects:["attachment"]},own), {message: "offline"});
   offline=false;
-  await assert.rejects(client.pull(link));
+  await assert.rejects(client.pull(link), {details: {upstreamStatus: 403}});
   assert.equal(send.mock.callCount(),3);
   assert.deepEqual(client.cache(cache=>cache.pending(room.id)),[]);
   assert.deepEqual(client.cache(cache=>cache.drafts(room.id)),[]);

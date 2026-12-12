@@ -12,7 +12,7 @@ export interface RealtimeRoom {
   close(): void;
 }
 
-const terminal = new Set(["TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
+const terminal = new Set(["TEAM_ACCESS_CHANGED", "TEAM_PROJECT_DENIED", "TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
   "TEAM_POLICY_DENIED", "TENANT_DISABLED", "SESSION_EXPIRED", "SPACE_OWNERSHIP_MISMATCH"]);
 
 /** Consume the ordered log, then flush outstanding local edits. Only the plugin interprets the payload. */

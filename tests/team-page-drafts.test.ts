@@ -83,7 +83,7 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   const first=crypto.randomUUID(), second=crypto.randomUUID();
   const edits=(id:string,from:number,text:string)=>({id,spans:[{field:'body',from,text}]});
   const recovery=()=>readSqliteStore(homeSqlitePath(home,'home'), db=>recoverPageDrafts(db).map(draft=>draft.text));
-  assert.throws(()=>teamPageDraft(home,{...owner,realtime:false},read));
+  assert.throws(()=>teamPageDraft(home,{...owner,realtime:false},read), {code:"actions.input_invalid"});
   save({append:operation(first),edits:[edits(first,3,'甲撤销')]});
   save({append:operation(second),edits:[edits(first,3,'甲'),edits(second,4,'乙')]});
   assert.deepEqual(recovery(),['甲乙']);
@@ -93,7 +93,7 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   assert.deepEqual(recovery(),['乙']);
   assert.deepEqual(JSON.parse(String(teamPageDraft(home,owner,read).value)).map((row:{op:{id:string}})=>row.op.id),[second]);
   const bot=crypto.randomUUID();
-  assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}));
+  assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
   save({ack:second});
   assert.deepEqual(recovery(),[]);
 });

@@ -7,9 +7,8 @@ import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RealtimeDraftChange } from "@molis-ai/molis-work-contracts/platform/realtime";
-import { ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
-import "@molis-ai/molis-work-app-local-host";
-import { teamPageDraft, recoverPageDrafts } from "../apps/local-host/dist/team-page-drafts.js";
+import { ensureStorageSpace, homeSqlitePath, readSqliteStore, registerHomeTables, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { TEAM_PAGE_DRAFT_TABLES, teamPageDraft, recoverPageDrafts } from "../apps/local-host/dist/team-page-drafts.js";
 import { DatabaseSync } from "node:sqlite";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
@@ -286,6 +285,7 @@ test("Pages coalesces cursor updates, sends the latest selection, and skips dupl
 test("Pages reloads unconfirmed operations by id but takes only surviving human input to Shelf", async t => {
   const home = mkdtempSync(join(tmpdir(),"room-reopen-"));
   t.after(()=>{ releaseHeldHomeSqlite(home); rmSync(home,{recursive:true,force:true}); });
+  registerHomeTables(TEAM_PAGE_DRAFT_TABLES);
   ensureStorageSpace(home,teamStorageSpace("https://auth.test","work","t"));
   const owner = {actor_id:LOCAL_PERSON_ACTOR_ID,plugin_id:"external",install_id:"install",project_id:"p",realtime:true};
   const draft = (change?: RealtimeDraftChange) => JSON.parse(String(teamPageDraft(home,owner,{

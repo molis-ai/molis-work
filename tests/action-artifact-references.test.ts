@@ -62,6 +62,12 @@ test("a type with every action it can name, produced and consumed, parses", () =
   assert.equal(manifestProblems(declarationManifest({ actions: [resumeFrom([{ artifact_type_id: "other.file", schema_version: 1 }])], artifacts: { produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1 }] } })), "", "a plugin can continue from a type it only reads");
 });
 
+test("a plugin can offer separate continue actions for the kinds it owns", () => {
+  const types = [TYPE_ID, "notes.calendar"].map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
+  const calendar = defineArtifactContinueAction("notes.calendar.continue", "Calendar", [], { item_kind: "event", artifact_types: [types[1]!] });
+  assert.equal(manifestProblems(declarationManifest({ actions: [resume, calendar], artifacts: { produces: [], consumes: types } })), "");
+});
+
 const publishNote = { kind: "note", pin_action: ref(pin), preview_action: ref(preview), continue_action: ref(resume) };
 const publishing = (...kinds: unknown[]) => ({ ...producing(noteType()), push: { kinds } });
 

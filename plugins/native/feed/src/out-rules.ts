@@ -1,4 +1,5 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { FeedOutRuleWrite } from "./action-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorPair, pageOf, pageSize } from "./pagination.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -21,13 +22,7 @@ export interface FeedArtifactProducer {
   capture<T>(projectId: string, write: (writer: PluginArtifactWriter) => T): T;
 }
 
-export interface FeedOutRuleWrite {
-  name: string;
-  match: FeedOutRuleMatch;
-  enabled?: boolean;
-  judgment?: ActionReference | null;
-  admission?: "suggest" | "inbox";
-}
+export type FeedOutRulePatch = Partial<Omit<FeedOutRuleWrite, "judgment"> & Pick<FeedOutRuleRecord, "judgment">>;
 
 type Row = Record<string, unknown>;
 
@@ -92,7 +87,7 @@ export class FeedOutRuleStore {
       match: normalizeMatch(input.match),
       judgment: input.judgment ?? null,
       revision: randomUUID(),
-      admission: normalizeAdmission(input.admission),
+      admission: input.admission ?? "suggest",
       created_at: at,
       updated_at: at,
     };
@@ -115,14 +110,14 @@ export class FeedOutRuleStore {
     return this.saveCreate(this.prepareCreate(projectId, input));
   }
 
-  prepareUpdate(projectId: string, ruleId: string, patch: Partial<FeedOutRuleWrite>): FeedOutRuleRecord {
+  prepareUpdate(projectId: string, ruleId: string, patch: FeedOutRulePatch): FeedOutRuleRecord {
     const current = this.get(projectId, ruleId);
     const next: FeedOutRuleRecord = {
       ...current,
       name: patch.name != null ? normalizeName(patch.name) : current.name,
       enabled: patch.enabled != null ? patch.enabled : current.enabled,
       match: patch.match != null ? normalizeMatch({ ...current.match, ...patch.match }) : current.match,
-      admission: patch.admission !== undefined ? normalizeAdmission(patch.admission) : current.admission,
+      admission: patch.admission ?? current.admission,
       judgment: patch.judgment !== undefined ? patch.judgment : current.judgment,
       revision: randomUUID(),
       updated_at: new Date().toISOString(),
@@ -259,11 +254,13 @@ export function captureFeedRules(writer: PluginArtifactWriter, item: FeedItemRec
   return { failedRuleIds, errorCodes };
 }
 
-export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): FeedOutRuleWrite {
+type RuleRequest = Omit<FeedOutRuleWrite, "judgment"> & { judgment?: unknown };
+
+export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): RuleRequest {
   return {
     ...(typeof body.name === "string" ? { name: body.name } : { name: "" }),
     enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
-    ...("judgment" in body ? { judgment: body.judgment as ActionReference | null } : {}),
+    ...("judgment" in body ? { judgment: body.judgment } : {}),
     admission: normalizeAdmission(body.admission),
     match: {
       ...(typeof body.contains === "string" ? { contains: body.contains } : {}),
@@ -273,12 +270,7 @@ export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): 
   };
 }
 
-export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): Partial<FeedOutRuleWrite> {
-  const patch: Partial<FeedOutRuleWrite> = {};
-  if ("judgment" in body) patch.judgment = body.judgment as ActionReference | null;
-  if ("admission" in body) patch.admission = normalizeAdmission(body.admission);
-  if (typeof body.name === "string") patch.name = body.name;
-  if (typeof body.enabled === "boolean") patch.enabled = body.enabled;
+export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): Partial<RuleRequest> {
   const match: FeedOutRuleMatch = {};
   let hasMatch = false;
   if (typeof body.contains === "string") {
@@ -293,8 +285,13 @@ export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): 
     match.source_kind = body.source_kind;
     hasMatch = true;
   }
-  if (hasMatch) patch.match = match;
-  return patch;
+  return {
+    ...("judgment" in body ? { judgment: body.judgment } : {}),
+    ...("admission" in body ? { admission: normalizeAdmission(body.admission) } : {}),
+    ...(typeof body.name === "string" ? { name: body.name } : {}),
+    ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
+    ...(hasMatch ? { match } : {}),
+  };
 }
 
 function normalizeAdmission(value: unknown): "suggest" | "inbox" {

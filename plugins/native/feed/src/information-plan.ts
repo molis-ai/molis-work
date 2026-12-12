@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -15,7 +15,7 @@ import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 const ACTIVE = new Set(["open", "in_progress"]);
 const text = { type: "string" };
 
-interface PlanInput { prompt: string; selected_item_id?: string }
+const planInput = { type: "object", properties: { prompt: { type: "string", minLength: 1 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] } as const;
 export type FeedInformationPlanAction =
   | { kind: "configure_filter"; source_id: string; sample_item_id: string; name: string; instructions: string }
   | { kind: "draft_pages"; entry_keys: string[]; title: string; instructions: string };
@@ -38,12 +38,12 @@ const FEED_INFORMATION_PLAN_REPLY_SCHEMA = objectSchema(replyFields);
  * receiving plugin's own actions. It was the Host's `information.plan` (`system.information`), which named Feed's and Inbox's
  * actions and took Feed's shapes; Feed owns those shapes, so the plan is Feed's. Inbox is read through its public action.
  */
-export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformationPlan> = {
+export const feedInformationPlanAction: ActionDefinition<InferActionInput<typeof planInput>, FeedInformationPlan> = {
   capability_id: "feed.information.plan", operation: "query", action: {
     title: "起草信息处理方案", description: "根据当前项目的 Feed 与 Inbox 提出筛选或写作方案；不会执行方案中的操作",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
-    input_schema: { type: "object", properties: { prompt: { type: "string", minLength: 1 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] },
+    input_schema: planInput,
     output_schema: objectSchema({ ...replyFields, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
   },
 };
@@ -71,7 +71,7 @@ export interface FeedInformationPlanState {
 /**
  * The person's request and this project's state as the data after Feed's registered instruction: enabled sources, items and open Inbox entries, each title, summary and source name whole (secrets redacted, C-02).
  */
-export function feedInformationPlanContext(state: FeedInformationPlanState, projectId: string, input: PlanInput) {
+export function feedInformationPlanContext(state: FeedInformationPlanState, projectId: string, input: InferActionInput<typeof planInput>) {
   const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status));
   const titles = new Map(state.items.map(item => [item.item_id, item.title]));
   const items = state.items.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: redactSecrets(item.title), summary: redactSecrets(item.summary ?? "") }));

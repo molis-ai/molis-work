@@ -6,7 +6,7 @@ import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
 import { FEED_INSTRUCTIONS } from "./prompts.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
-import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";
@@ -16,6 +16,7 @@ import { feedItemRecord } from "./application-projection.js";
 import { createFeedContentHandlers } from "./content-actions.js";
 import { actionClientOf, createRuntimeItemStaging, createRuntimeJudgmentTriggers, createRuntimeSceneRuntime } from "./runtime-judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
+import type { LinkedContextInput } from "./action-schema.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedHydrate } from "./item-hydration.js";
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
@@ -61,7 +62,7 @@ function parseFeedGmailScope(value: string): string | null {
 
 const idOf = (value: { capability_id: string }) => `${value.capability_id}`;
 /** The source actions after which an account source holds no account any more. */
-const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
+const RELEASES_ACCOUNT = [feedSourceActions.disconnect, feedSourceActions.delete];
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,
@@ -186,7 +187,7 @@ export function createFeedPlugin(): PluginDefinition {
     const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, wake: WAKE,
       wakeAt: input => wakeTimeForInput(input), afterWake: async () => { syncDue(); } });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
-    const linkedContext = async (input: { goal_id: string; item_id?: string }, caller: ActionExecutionContext) => {
+    const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
       if (!actions) throw new ActionError("actions.connection_required", "尚未接通 Goal 服务");
       await actions.invokeQuery(GOAL_CONTRACT, { goal_id: input.goal_id });
@@ -245,10 +246,14 @@ export function createFeedPlugin(): PluginDefinition {
       }),
       // Disconnecting or deleting an account source also takes the person's binding off it (after the commit, as the platform's own binding
       // is not Feed's): a deleted source keeps no account bound to it.
-      ...sourceHandlers.map(binding => !RELEASES_ACCOUNT.has(binding.capability_id) || !connections ? binding : { ...binding, handle: (caller: ActionExecutionContext, input: unknown) => {
-        const source = feed.sources.get(projectId, (input as { source_id: string }).source_id);
-        return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
-      } }),
+      ...sourceHandlers.map(binding => {
+        const definition = RELEASES_ACCOUNT.find(action => action.capability_id === binding.capability_id);
+        if (!definition || !connections) return binding;
+        return bindActionHandler(definition, (input, caller) => {
+          const source = feed.sources.get(projectId, input.source_id);
+          return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
+        });
+      }),
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
         .some(entry => entry.subject_type === "feed_item" && entry.subject_id === itemId && (entry.status === "open" || entry.status === "in_progress")),
         // Goals is asked through the caller's directory; without it (`actions:delegate` not given) there is no Goal service to ask, and the promotion stays unavailable.

@@ -29,7 +29,7 @@ export function createFeedOutRuleRouteHandlers(options: FeedRouteHandlerPorts): 
       const choices = await directoryItems(first, cursor => options.actions.invoke(feedRuleActions.judgments, { cursor }));
       return { status: 200, body: { choices, usages: first.usages } };
     },
-    "feed.out-rules.preview-judgment": async ({ request }) => ({ status: 200, body: await options.actions.invoke(feedRuleActions.previewJudgment, request.body as unknown as { judgment: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference; item_id: string }) }),
+    "feed.out-rules.preview-judgment": async ({ request }) => ({ status: 200, body: await options.actions.invoke(feedRuleActions.previewJudgment, request.body) }),
     "feed.out-rules.preview": async ({ request }) => ({ status: 200, body: await options.actions.invoke(feedRuleActions.preview, {
       source_id: typeof request.body.source_id === "string" ? request.body.source_id : "",
       contains: typeof request.body.contains === "string" ? request.body.contains.trim() : "",

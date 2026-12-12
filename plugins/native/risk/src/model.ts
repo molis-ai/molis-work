@@ -41,18 +41,6 @@ export interface RiskEvent {
 /** A row of the overview: the risk and what it is linked to, read together in one statement. */
 export interface RiskRow extends RiskRecord { links: ActionSubject[] }
 
-export interface RiskListFilter {
-  status?: "open" | "closed" | "all";
-  impact?: RiskLevel;
-  owner_name?: string;
-  /** A word to find in the title, statement or treatment. */
-  keyword?: string;
-  /** Risks linked to this one object (a Goal, a Coding session…). */
-  linked?: ActionSubject;
-  /** true: risks linked to nothing; false: risks linked to something. */
-  unlinked?: boolean;
-}
-
 /** How serious a risk is, by where it sits on the impact × likelihood grid. */
 export function riskSeverity(risk: Pick<RiskRecord, "impact" | "likelihood">): "high" | "medium" | "low" {
   const score = (level: RiskLevel) => (level === "high" ? 3 : level === "medium" ? 2 : 1);

@@ -16,6 +16,7 @@ export type UpdateFeedSourceInput = Omit<InferActionInput<typeof updateSourceInp
 
 export const reference = { type: "object", properties: { capability_id: id, provider_id: id }, required: ["capability_id", "provider_id"] } as const;
 const match = { type: "object", properties: { contains: { type: "string" }, source_id: text, source_kind: text } } as const;
+export type FeedOutRuleMatch = InferActionInput<typeof match>;
 export const ruleFields = { name: { type: "string", minLength: 1 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } } as const;
 export const createRuleInput = object(ruleFields, ["name", "match"]);

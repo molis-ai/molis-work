@@ -56,6 +56,8 @@
 
 [BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批逐包迁移动作输入时查出的声明与实际行为不一致，逐条待你决定。
 
+[BL-assistant-rules-cancel-and-revoke](backlog/BL-assistant-rules-cancel-and-revoke.md) 记第 56-3 批收口复查复现的四处原有缺陷：助理提醒规则、定时和判断规则在取消或撤权后仍写入，提醒规则的设置页入口不按 schema 检查。
+
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
 
 ### 状态与状态机

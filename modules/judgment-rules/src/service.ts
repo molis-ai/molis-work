@@ -1,4 +1,4 @@
-import type { FreshRule, RuleContent, SampleInput } from "./action-schema.js";
+import type { FreshRule, JudgmentRuleDraftPatch, RuleContent, SampleInput } from "./action-schema.js";
 import {
   AGENT_MCP_DESTINATION_ID,
   NOUL_POSITIVE_THRESHOLD,
@@ -6,7 +6,6 @@ import {
   functionOutputKeys,
   mapJudgmentChoice,
   type JudgmentRuleDescribe,
-  type JudgmentRuleDraftPatch,
   type JudgmentRuleInvokeResult,
   type JudgmentRuleRecord,
   type JudgmentRuleSceneMap,

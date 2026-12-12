@@ -3,11 +3,15 @@
 // old name is still read. Flags a handler that asserts its input parameter, an input type written by hand at `createActionDefinition`,
 // and a definition asserted or annotated as `ActionDefinition<X, …>`. Out of scope: packages/contracts, where a public contract keeps
 // its interface by hand and `inputSchemaFor` holds the two together, and tests, which build shapes by hand. It does not see an input
-// type a store writes for itself; that stays with review.
+// type a store writes for itself, or a handler written apart from its binding; those stay with review.
 language js(typescript);
 
 pattern asserts($input) {
   contains TsAsExpression(expression = or { $input, `($input)` }) as $cast where { reports($cast) }
+}
+
+pattern defines($input) {
+  TsReferenceType(name = `ActionDefinition`, type_arguments = TsTypeArguments(ts_type_argument_list = [$input, ...]))
 }
 
 predicate reports($at) {
@@ -35,9 +39,9 @@ or {
     $fn <: asserts($input)
   },
   or {
-    JsCallExpression(callee = `createActionDefinition`, type_arguments = TsTypeArguments(ts_type_argument_list = [$type, ...])),
-    TsAsExpression(ty = `ActionDefinition<$type, $_>`),
-    JsVariableDeclarator(variable_annotation = TsTypeAnnotation(ty = `ActionDefinition<$type, $_>`))
+    JsCallExpression(callee = r"(?:[\w.]+\.)?createActionDefinition", type_arguments = TsTypeArguments(ts_type_argument_list = [$type, ...])),
+    TsAsExpression(ty = defines($type)),
+    JsVariableDeclarator(variable_annotation = TsTypeAnnotation(ty = defines($type)))
   } as $at where {
     $type <: not or { `unknown`, `never`, r"InferActionInput<[\s\S]*" },
     reports($at)

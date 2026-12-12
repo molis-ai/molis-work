@@ -3,7 +3,7 @@ import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, ty
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema as array, canonicalJsonText, createActionDefinition, liveMarks, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows, JellySeries } from "./contract.js";
-import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween } from "./calendar.js";
+import { assertJellyDateRange, changeJellySeries, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDaysBetween, pickOccurrence } from "./calendar.js";
 import { isJellyFailure, jellyAssert, jellyErrors } from "./error.js";
 import { type JellyRowKind, type JellyRows, type JellyStore, type JellyStores } from "./store.js";
 import * as s from "./action-schema.js";
@@ -42,7 +42,7 @@ export const jellyActions = {
     object({ start: s.date, end: s.date, ...s.pageRequest }, ["start", "end"]), object(s.pageFields(s.date))),
   notes: define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { excerpt: string }>>()("note.list", "列出随手记",
     "分页列出随手记（最近改过的在前），可只看某一天的（day）、没挂日期的（day 为 null）或含某段文字的（query）；只给开头一段，正文用 jelly.note.get 读", "query", JELLY_NOTE_SUBJECT_KIND,
-    object({ day: nullable(s.date), query: s.text, ...s.pageRequest }, []), object(s.pageFields(s.noteSummary))),
+    s.notesInput, object(s.pageFields(s.noteSummary))),
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "按 id 读取一篇随手记的全文（纯文本或 Markdown）与 revision", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ note: s.note })),
 
@@ -128,8 +128,8 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     })),
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
       const before = store.require("item", input.id);
-      const { completed, ...patch } = input.patch;
-      const item: JellyItem = { ...before, ...patch, ...schedule(before, patch), title: (patch.title ?? before.title).trim(),
+      const { completed, time_zone = before.time_zone } = input.patch, fields = pickOccurrence(input.patch);
+      const item: JellyItem = { ...before, ...fields, ...schedule(before, fields), time_zone,
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
       return { item: store.replace("item", item, before.revision) };
     })),

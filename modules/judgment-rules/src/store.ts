@@ -1,11 +1,10 @@
-import type { FreshRule, RuleContent, SampleInput } from "./action-schema.js";
+import type { FreshRule, JudgmentRuleDraftPatch, RuleContent, SampleInput } from "./action-schema.js";
 import type { ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
   FUNCTIONS_DEFAULT_MODEL,
-  type JudgmentRuleDraftPatch,
   type JudgmentRuleRecord,
   type JudgmentRuleSample,
   type JudgmentRuleSceneMap,

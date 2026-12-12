@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SecretDecision } from "./context-onboarding-action-schema.js";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Readable } from "node:stream";
 import { fencedMaterials, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -173,14 +174,13 @@ export function selectContextSources(home: string, id: string, input: Record<str
 export async function decideContextSecret(
   home: string,
   id: string,
-  input: Record<string, unknown>,
+  input: SecretDecision,
   ports: ContextOnboardingPorts,
   guard?: { readonly signal?: AbortSignal; readonly beforeEffect?: () => Promise<void> | void },
 ): Promise<ContextJourney> {
   guard?.signal?.throwIfAborted();
-  const sKey = typeof input.key === "string" && isStagedDigest(input.key) ? input.key : "";
-  const decision = input.decision === "strip" || input.decision === "raw" || input.decision === "exclude" ? input.decision : null;
-  if (!sKey || !decision) throw new Error("密钥处理选项无效");
+  const { key: sKey, decision } = input;
+  if (!isStagedDigest(sKey)) throw new Error("密钥处理选项无效");
   const snapshot = readContextJourney(home, id);
   if (snapshot.requires_reselection) throw new Error(snapshot.error!);
   if (snapshot.adoption || snapshot.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");

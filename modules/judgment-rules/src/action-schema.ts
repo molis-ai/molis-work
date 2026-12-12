@@ -19,6 +19,8 @@ export const patchSchema = { type: "object", properties: {
   action_map: { type: "object", additionalProperties: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } },
 } } as const;
 
+export type JudgmentRuleDraftPatch = InferActionInput<typeof patchSchema>;
+
 /**
  * A rule's full content, as a delete returns it: creating from it saves the rule again under exactly that key (undo of a delete), checked
  * field by field like any save. The id, times and trial are new.

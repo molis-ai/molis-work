@@ -48,7 +48,7 @@ export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, proj
       const found = manifest.actions?.find(item => item.capability_id === ref.capability_id);
       return found && { ...found, provider_id: manifest.plugin_uuid } as D;
     };
-    const material = intakeMaterial(action.action.intake, "drafts"), 
+    const material = intakeMaterial(action.action.intake, "drafts"),
       get = material && own<DraftActions["get"]>(material.get), keep = material && own<DraftActions["keep"]>(material.keep);
     if (material && !(get && keep)) return [];
     return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],

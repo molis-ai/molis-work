@@ -4,6 +4,7 @@ import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallC
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { createInput, id, level, listInput, pageFields, reference, subject, text, updateInput } from "./action-schema.js";
 import { riskErrors } from "./error.js";
 import { RISK_KIND } from "./identity.js";
 import { type RiskEvent, type RiskLink, type RiskRecord, type RiskRow } from "./model.js";
@@ -12,14 +13,9 @@ import { RISK_PAGE_SIZE, type RiskStore } from "./store.js";
 
 export const RISK_READ = ["risk:read"], RISK_WRITE = ["risk:read", "risk:write"];
 
-const text = { type: "string" } as const;
-const id = { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" } as const;
 const revision = { type: "integer", minimum: 1 } as const;
-const level = { enum: ["high", "medium", "low"] } as const;
 const status = { enum: ["open", "mitigating", "accepted", "closed"] } as const;
 const timestamp = { type: "string" } as const;
-const reference = { type: "string", minLength: 1, pattern: "\\S" } as const;
-const subject = object({ kind: reference, id: reference });
 
 const riskFields = { risk_id: id, title: text, statement: text, impact: level, likelihood: level,
   treatment: text, owner_name: nullableSchema(text), status, revision, created_by: id,
@@ -45,11 +41,6 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   return definition;
 };
 
-const pageFields = { page_size: { type: "integer", minimum: 1 }, cursor: nullableSchema(text) } as const;
-const listInput = object({ status: { enum: ["open", "closed", "all"] }, impact: level, owner_name: text, keyword: text, linked: subject,
-  unlinked: { type: "boolean" }, ...pageFields }, []);
-const editable = { title: text, statement: text, impact: level, likelihood: level, treatment: text, owner_name: nullableSchema(text) } as const;
-
 export const riskActions = {
   list: define<Page<RiskRow> & { owners: string[] }>()("list", "风险列表",
     `读当前项目的风险，默认只列未关闭的（status: open 含缓解中与已接受），可按标题、描述或处置里的关键词（keyword）、影响、负责人、关联的某项内容（linked：kind 与 id，如一个 Goal）、没关联任何内容（unlinked: true）或有关联（unlinked: false）筛；owners 是本项目可选的负责人。每页默认 ${RISK_PAGE_SIZE} 条，可用 page_size 指定，next_cursor 取下一页。`,
@@ -58,11 +49,11 @@ export const riskActions = {
     "读一条风险的内容、关联内容和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("create", "记一条风险",
     `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联内容（每一项先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
-    "local_write", object({ ...editable, links: array(subject) }, ["title", "statement", "impact", "likelihood"]), changed,
+    "local_write", createInput, changed,
     { concurrent: true, result: "record" }),
   update: define<{ risk: RiskRecord }>()("update", "修改风险",
     "改风险的字段，只改给出的，以最后一次保存为准；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
-    "local_write", object({ risk_id: id, ...editable }, ["risk_id"]), changed, { result: "record" }),
+    "local_write", updateInput, changed, { result: "record" }),
   // C-08 (plugins-18): closing a risk permanently deletes its Schedule review task and conversation history.
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", "改风险状态",
     "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务和它的对话记录一并永久删除、无法恢复，没删成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",

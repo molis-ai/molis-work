@@ -93,6 +93,9 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const define = <I, O>(name: string, metadata: Metadata) => createActionDefinition<I, O>(name, \"query\", metadata);",
     "const a = { capability_id: id } as ActionDefinition<Read, Item>;",
     "const a: ActionDefinition<Read, Item> = { capability_id: id };",
+    "const a: ActionDefinition<Read> = { capability_id: id };",
+    "const a = { capability_id: id } as ActionDefinition<Read>;",
+    "const a = sdk.createActionDefinition<Read, Item>(name, \"query\", metadata);",
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
@@ -104,6 +107,7 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const a = createActionDefinition<InferActionInput<typeof readInput>, Item>(name, \"query\", metadata);",
     "const define = <O>() => <const S extends ActionSchema>(name: string, input_schema: S) => createActionDefinition<InferActionInput<S>, O>(name, \"query\", { input_schema });",
     "const a = createActionDefinition(name, \"query\", metadata);",
+    "const a: ActionDefinition<InferActionInput<typeof readInput>> = { capability_id: id };",
     "const a = { capability_id: id } as ActionDefinition<unknown, Item>;",
     "const invoke = <I, O>(definition: ActionDefinition<I, O>, input: I) => actions.invoke(definition, input);",
   ]) assert.equal(runCiLintOn(clean).ok, true, clean);

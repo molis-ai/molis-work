@@ -1,5 +1,5 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { FeedOutRuleWrite } from "./action-schema.js";
+import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./action-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorPair, pageOf, pageSize } from "./pagination.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginArtifactWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { FeedItemRecord, FeedOutRuleMatch, FeedOutRuleRecord } from "./projection.js";
+import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedSql } from "./store/sql.js";
 
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
@@ -254,6 +254,11 @@ export function captureFeedRules(writer: PluginArtifactWriter, item: FeedItemRec
   return { failedRuleIds, errorCodes };
 }
 
+const requestMatch = (body: Readonly<Record<string, unknown>>): FeedOutRuleMatch => ({
+  ...(typeof body.contains === "string" ? { contains: body.contains } : {}),
+  ...(typeof body.source_id === "string" ? { source_id: body.source_id } : {}),
+  ...(typeof body.source_kind === "string" ? { source_kind: body.source_kind } : {}),
+});
 type RuleRequest = Omit<FeedOutRuleWrite, "judgment"> & { judgment?: unknown };
 
 export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): RuleRequest {
@@ -262,35 +267,18 @@ export function parseFeedOutRuleWrite(body: Readonly<Record<string, unknown>>): 
     enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
     ...("judgment" in body ? { judgment: body.judgment } : {}),
     admission: normalizeAdmission(body.admission),
-    match: {
-      ...(typeof body.contains === "string" ? { contains: body.contains } : {}),
-      ...(typeof body.source_id === "string" ? { source_id: body.source_id } : {}),
-      ...(typeof body.source_kind === "string" ? { source_kind: body.source_kind } : {}),
-    },
+    match: requestMatch(body),
   };
 }
 
 export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): Partial<RuleRequest> {
-  const match: FeedOutRuleMatch = {};
-  let hasMatch = false;
-  if (typeof body.contains === "string") {
-    match.contains = body.contains;
-    hasMatch = true;
-  }
-  if (typeof body.source_id === "string") {
-    match.source_id = body.source_id;
-    hasMatch = true;
-  }
-  if (typeof body.source_kind === "string") {
-    match.source_kind = body.source_kind;
-    hasMatch = true;
-  }
+  const match = requestMatch(body);
   return {
     ...("judgment" in body ? { judgment: body.judgment } : {}),
     ...("admission" in body ? { admission: normalizeAdmission(body.admission) } : {}),
     ...(typeof body.name === "string" ? { name: body.name } : {}),
     ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
-    ...(hasMatch ? { match } : {}),
+    ...(Object.keys(match).length ? { match } : {}),
   };
 }
 

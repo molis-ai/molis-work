@@ -796,7 +796,11 @@ export interface MemoryLedgerPort {
   candidates(actorId: string): MemoryCandidateRecord[];
   saveCandidate(record: MemoryCandidateRecord): void;
   dropCandidate(candidateId: string): void;
-  changes(actorId: string, limit: number): MemoryChangeRecord[];
+  /** Newest first. Only records visible in the requested work and session count toward the limit. */
+  changes(actorId: string, limit: number, filter?: {
+    work_id?: string;
+    include(identity: Pick<MemoryChangeRecord, "scope" | "owner" | "memory_id">): boolean;
+  }): MemoryChangeRecord[];
   /** Every change recorded for one memory, newest first. */
   changesOf(memoryId: string): MemoryChangeRecord[];
   change(changeId: string): MemoryChangeRecord | null;

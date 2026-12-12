@@ -1,6 +1,6 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Invitation, Membership, TenantView } from "@molis-ai/molis-work-contracts/services/account";
-import { tenantPath, tenantRoleLabels, type TenantPanel } from "./account-tenant-panel.js";
+import { tenantPath, tenantRoleLabel, type TenantPanel } from "./account-tenant-panel.js";
 
 import { pageConfirm } from "./page-dialog.js";
 
@@ -15,7 +15,7 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   if (!current()) return;
   const [members, invitations] = await Promise.all([list<Membership>(path + '/members'), view.myRole === 'MEMBER' ? [] : list<Invitation>(path + '/invitations')]);
   if (!current()) return;
-  form.replaceChildren(node('h3', view.name), node('p', uiText.text(tenantRoleLabels[view.myRole])));
+  form.replaceChildren(node('h3', view.name), node('p', tenantRoleLabel(view.myRole)));
   button('workbench.account.back-spaces', () => perform(load));
   const manager = view.myRole !== 'MEMBER', owner = view.myRole === 'OWNER', active = members.filter(m => m.status === 'ACTIVE');
   const cancel = () => button('common.control.cancel', () => perform(() => renderTenantMembers(panel, view, userId)));
@@ -23,7 +23,7 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
     submit('workbench.account.save-tenant', () => change(path, { name: name.value.trim(), expectedVersion: view.version }, 'workbench.account.tenant-saved', true)); cancel(); });
   form.append(node('h4', uiText.text("workbench.account-tenant-members.member")));
   for (const member of active) {
-    const row = node('div', '', 'account-method'); row.append(node('strong', member.userId === userId ? uiText.text("workbench.account-tenant-members.me") : member.userId), node('p', uiText.text(tenantRoleLabels[member.role])));
+    const row = node('div', '', 'account-method'); row.append(node('strong', member.userId === userId ? uiText.text("workbench.account-tenant-members.me") : member.userId), node('p', tenantRoleLabel(member.role)));
     if (owner && member.role !== 'OWNER') button(member.role === 'ADMIN' ? 'workbench.account.make-member' : 'workbench.account.make-admin', () => perform(() => change(path + '/members/' + encodeURIComponent(member.membershipId) + '/role', { role: member.role === 'ADMIN' ? 'MEMBER' : 'ADMIN', expectedVersion: member.version }, 'workbench.account.member-role-updated', true)), row);
     if (manager && member.userId !== userId && member.role !== 'OWNER' && (owner || member.role === 'MEMBER')) button('workbench.account.remove-member', async () => {
       if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.remove-confirm"), tone: 'danger' })) return perform(() => change(path + '/members/' + encodeURIComponent(member.membershipId) + '/remove', { expectedVersion: member.version }, 'workbench.account.member-removed'));

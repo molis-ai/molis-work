@@ -15,33 +15,32 @@ type Option = readonly [value: string, label: string];
 export type BoardFrameParam = readonly [name: string, label: string, options: readonly Option[]];
 
 // The language names are written in their own language, as the product's language switch writes them.
-const PARAMS: readonly BoardFrameParam[] = [
-  ["lang", "workbench.context-onboarding.language-2", WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
-  ["text", "workbench.condition-specimens.body-language", [["zh", "中文"], ["en", "English"], ["mixed", "workbench.condition-specimens.mixed"]]],
-  ["kind", "workbench.settings-sync-comparison.content", [["code", "workbench.condition-specimens.programming"], ["prose", "workbench.condition-specimens.non-programming"]]],
-  ["font", "workbench.env.font", [["system", "workbench.client-render.system"], ["fallback", "workbench.condition-specimens.fallback-only-simulated"]]],
-  ["copy", "workbench.condition-specimens.copy-result", [["ok", "workbench.navigation-specimens.ok"], ["fail", "workbench.condition-specimens.fails-simulated"]]],
-  ["width", "workbench.condition-specimens.container", [["760", "workbench.condition-specimens.wide-window"], ["420", "workbench.condition-specimens.one-split-pane"], ["360", "workbench.account-management.phone"]]],
+const params = (say: Say): readonly BoardFrameParam[] => [
+  ["lang", say("workbench.context-onboarding.language-2"), WORKBENCH_LANGUAGES.languages.map(row => [row.tag, row.name] as const)],
+  ["text", say("workbench.condition-specimens.body-language"), [["zh", "中文"], ["en", "English"], ["mixed", say("workbench.condition-specimens.mixed")]]],
+  ["kind", say("workbench.settings-sync-comparison.content"), [["code", say("workbench.condition-specimens.programming")], ["prose", say("workbench.condition-specimens.non-programming")]]],
+  ["font", say("workbench.env.font"), [["system", say("workbench.client-render.system")], ["fallback", say("workbench.condition-specimens.fallback-only-simulated")]]],
+  ["copy", say("workbench.condition-specimens.copy-result"), [["ok", say("workbench.navigation-specimens.ok")], ["fail", say("workbench.condition-specimens.fails-simulated")]]],
+  ["width", say("workbench.condition-specimens.container"), [["760", say("workbench.condition-specimens.wide-window")], ["420", say("workbench.condition-specimens.one-split-pane")], ["360", say("workbench.account-management.phone")]]],
 ];
-const LANGUAGE_TAGS = new Set(WORKBENCH_LANGUAGES.languages.map(row => row.tag));
 
 /** A frame's parameter as one toggle group, `current` (else its first value) current; the board's strip program (conditions-section.ts) reads it. */
-export function boardFrameParam(say: Say, [name, label, options]: BoardFrameParam, current = options[0]![0]): string {
-  return `<div class="mw-cond-param"><span>${escapeHtml(say(label))}</span>${renderToggleGroup({ label: say(label), items: options.map(([value, text]) => ({
-    value, label: name === "lang" || (name === "text" && LANGUAGE_TAGS.has(value)) ? text : say(text), current: value === current, attrs: { "data-cond-param": name, "data-cond-value": value },
+export function boardFrameParam([name, label, options]: BoardFrameParam, current = options[0]![0]): string {
+  return `<div class="mw-cond-param"><span>${escapeHtml(label)}</span>${renderToggleGroup({ label: label, items: options.map(([value, text]) => ({
+    value, label: text, current: value === current, attrs: { "data-cond-param": name, "data-cond-value": value },
   })) })}</div>`;
 }
 
-function preference(say: Say, label: string, attribute: string, options: readonly Option[]): string {
-  return `<div class="mw-cond-param"><span>${escapeHtml(say(label))}</span><div class="mw-choice-group" role="group" aria-label="${escapeHtml(say(label))}">${options.map(([value, text]) => renderChoice({ label: say(text), attrs: { [attribute]: value } })).join("")}</div></div>`;
+function preference(label: string, attribute: string, options: readonly Option[]): string {
+  return `<div class="mw-cond-param"><span>${escapeHtml(label)}</span><div class="mw-choice-group" role="group" aria-label="${escapeHtml(label)}">${options.map(([value, text]) => renderChoice({ label: text, attrs: { [attribute]: value } })).join("")}</div></div>`;
 }
 
 /** `lang` is the board's own language: the frame starts in it. */
 export function renderConditionsSection(say: Say, lang: WebLocale = DEFAULT_WEB_LOCALE): string {
-  const preferences = preference(say, "workbench.condition-specimens.light-and-dark", "data-theme-option", [["light", "workbench.context-onboarding.light"], ["dark", "workbench.context-onboarding.dark"]])
-    + preference(say, "workbench.context-onboarding.interface-density", "data-density-option", [["standard", "workbench.context-onboarding.standard"], ["compact", "workbench.context-onboarding.compact"]]);
+  const preferences = preference(say("workbench.condition-specimens.light-and-dark"), "data-theme-option", [["light", say("workbench.context-onboarding.light")], ["dark", say("workbench.context-onboarding.dark")]])
+    + preference(say("workbench.context-onboarding.interface-density"), "data-density-option", [["standard", say("workbench.context-onboarding.standard")], ["compact", say("workbench.context-onboarding.compact")]]);
   return `<section class="mw-catalog__section" id="conditions" data-primitive="conditions"><h2>${escapeHtml(say("workbench.primitive-catalog.conditions-states"))}</h2>
-    <div class="mw-cond-params" data-cond-params>${PARAMS.map((one) => boardFrameParam(say, one, one[0] === "lang" ? lang : undefined)).join("")}${preferences}</div>
+    <div class="mw-cond-params" data-cond-params>${params(say).map((one) => boardFrameParam(one, one[0] === "lang" ? lang : undefined)).join("")}${preferences}</div>
     <iframe class="mw-cond-frame" data-cond-frame src="/__ui/catalog/conditions?lang=${lang}&amp;text=zh&amp;kind=code&amp;font=system&amp;copy=ok" title="${escapeHtml(say("workbench.condition-frame.conditions-states-specimen"))}" style="width:760px" loading="lazy"></iframe>
     <script>${CONDITIONS_SECTION_SCRIPT}</script>
   </section>`;

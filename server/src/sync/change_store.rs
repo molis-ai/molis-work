@@ -11,6 +11,7 @@ pub(super) fn prepare_page(
     space: &str,
     namespace: &str,
     after: i64,
+    team: bool,
 ) -> ApiResult<worker::D1PreparedStatement> {
     // Keep the selection guard in the read itself. Use a cumulative size estimate to avoid
     // transferring a full page of large events out of D1 just to discard most of them.
@@ -21,6 +22,11 @@ pub(super) fn prepare_page(
         JsValue::from_f64((MAX_PAGE_EVENTS + 1) as f64),
         JsValue::from_f64(MAX_PAGE_EVENTS as f64),
         JsValue::from_f64(MAX_PAGE_BYTES as f64),
+        JsValue::from_f64(if team && namespace == super::team_assets::GUIDANCE {
+            1.0
+        } else {
+            0.0
+        }),
     ])?)
 }
 

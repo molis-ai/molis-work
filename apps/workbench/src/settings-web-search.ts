@@ -17,8 +17,8 @@ function sourceName(source: Pick<WebSearchSourceView, "title" | "account_label">
 
 function sourceRow(source: WebSearchSourceView, usable: boolean): string {
   const name = sourceName(source);
-  const note = source.kind === "builtin" ? "workbench.settings-web-search.builtin-note"
-    : source.kind === "service" ? "workbench.settings-web-search.no-account" : source.state === "ready" ? "workbench.settings-web-search.account-note" : "workbench.settings-web-search.account-attention";
+  const note = uiText.text(source.kind === "builtin" ? "workbench.settings-web-search.builtin-note"
+    : source.kind === "service" ? "workbench.settings-web-search.no-account" : source.state === "ready" ? "workbench.settings-web-search.account-note" : "workbench.settings-web-search.account-attention");
   const connectHref = `${CONNECTIONS}?connector=${encodeURIComponent(source.service_id ?? "")}`;
   // A usable row carries both its 默认 mark and its 改用这个 button; the page shows the one that fits after a change.
   const end = source.kind === "service"
@@ -32,7 +32,7 @@ function sourceRow(source: WebSearchSourceView, usable: boolean): string {
         : `<a class="mw-btn mw-btn--ghost mw-btn--sm" href="${escapeHtml(connectHref)}">${uiText("workbench.settings-web-search.fix")}</a>`;
   return renderObjectRow({
     name,
-    hint: uiText.text(note),
+    hint: note,
     icon: source.kind === "builtin" ? "globe" : "search",
     action: end,
     className: `web-search-source${source.is_default ? " is-default" : ""}`,
@@ -43,9 +43,9 @@ function sourceRow(source: WebSearchSourceView, usable: boolean): string {
 function lastUse(view: WebSearchSettingsView): string {
   const use = view.last_use;
   if (!use) return uiText("workbench.settings-web-search.never");
-  const who = use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client"
-    : use.audience === "plugin" ? "workbench.settings-web-search.by-plugin" : "workbench.settings-web-search.by-agent";
-  return `${escapeHtml(sourceName(use))} · ${format.date(use.used_at, "relative")} · ${uiText(who)}`;
+  const who = uiText(use.audience === "user" ? "workbench.settings-web-search.by-you" : use.audience === "mcp" ? "workbench.settings-web-search.by-client"
+    : use.audience === "plugin" ? "workbench.settings-web-search.by-plugin" : "workbench.settings-web-search.by-agent");
+  return `${escapeHtml(sourceName(use))} · ${format.date(use.used_at, "relative")} · ${who}`;
 }
 
 export function renderWebSearchSection(view: WebSearchSettingsView | undefined): string {

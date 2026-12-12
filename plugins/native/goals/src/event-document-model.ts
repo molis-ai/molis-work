@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { WORK_STATE_COPY } from "./goal-state-copy.js";
+import { workStateLabel } from "./goal-state-copy.js";
 import { workEventHeading } from "./event-title.js";
 import type {
   GoalEventStateView,
@@ -223,7 +223,7 @@ function buildEventDirectoryPresentation(input: {
       event_work: true,
       status: "satisfied",
       display_status: "completed",
-      status_label: uiText.text(WORK_STATE_COPY.satisfied.label),
+      status_label: workStateLabel("satisfied"),
       main_action_label: uiText.text("goals.event-document-model.continue-explicitly"),
       action_summary: input.closureResult || input.agreementOutcome || uiText.text("goals.event-document-model.a-completion-result-is-recorded-to-start"),
     };
@@ -233,7 +233,7 @@ function buildEventDirectoryPresentation(input: {
       event_work: true,
       status: "invalidated",
       display_status: "cancelled",
-      status_label: uiText.text(WORK_STATE_COPY.invalidated.label),
+      status_label: workStateLabel("invalidated"),
       main_action_label: uiText.text("goals.event-document-model.continue-explicitly"),
       action_summary: uiText.text("goals.event-document-model.continue-a-cancelled-goal-explicitly-adding-a"),
     };
@@ -243,7 +243,7 @@ function buildEventDirectoryPresentation(input: {
       event_work: true,
       status: "waiting_for_human",
       display_status: "waiting_user",
-      status_label: uiText.text(WORK_STATE_COPY.waiting_for_human.label),
+      status_label: workStateLabel("waiting_for_human"),
       main_action_label: uiText.text("goals.event-document-model.make-a-decision"),
       action_summary: input.pendingDecisionQuestion,
     };
@@ -253,7 +253,7 @@ function buildEventDirectoryPresentation(input: {
       event_work: true,
       status: "execution_blocked",
       display_status: "blocked",
-      status_label: uiText.text(WORK_STATE_COPY.execution_blocked.label),
+      status_label: workStateLabel("execution_blocked"),
       main_action_label: uiText.text("goals.event-document-model.handle-issue"),
       action_summary: input.blockingConcernTitle,
     };
@@ -264,7 +264,7 @@ function buildEventDirectoryPresentation(input: {
       event_work: true,
       status: "executing",
       display_status: "in_progress",
-      status_label: uiText.text(WORK_STATE_COPY.executing.label),
+      status_label: workStateLabel("executing"),
       main_action_label: uiText.text("goals.event-document-model.record-progress"),
       action_summary: next,
     };
@@ -273,7 +273,7 @@ function buildEventDirectoryPresentation(input: {
     event_work: true,
     status: "execution_pending",
     display_status: "continue",
-    status_label: uiText.text(WORK_STATE_COPY.execution_pending.label),
+    status_label: workStateLabel("execution_pending"),
     main_action_label: input.hasReportOrProgress ? uiText.text("goals.event-document-model.continue-work") : uiText.text("goals.event-document-model.start-work"),
     action_summary: input.progressSummary || uiText.text("goals.event-document-model.add-a-record-to-start-work"),
   };

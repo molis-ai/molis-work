@@ -1,0 +1,14 @@
+// molis/no-hand-joined-ui-list: a list shown to a person is formatted by the SDK (`listArg` inside a sentence, `format.list` /
+// `format.list.text` on its own; decision 97, CODE-QUALITY §9), never joined with a separator word read from the dictionary.
+// Joining with a translated word is always a hand-made interface list, so the pattern has no false positives. A CI rule (`pnpm lint:ci`).
+language js(typescript);
+
+`$list.join($separator)` as $call where {
+  $separator <: `$reader($...)`,
+  $reader <: r"^(?:globalThis\.)?(?:t|uiText|say|readText|readLocaleText|readWorkbenchText|text)(?:\.text)?$",
+  register_diagnostic(
+    span = $call,
+    message = "molis/no-hand-joined-ui-list: format interface lists with listArg / format.list instead of joining with a translated word.",
+    severity = "error"
+  )
+}

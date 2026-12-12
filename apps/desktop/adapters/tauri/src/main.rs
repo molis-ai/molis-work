@@ -1420,8 +1420,37 @@ fn main() {
         }
     };
     native_language::init_from_home(&home);
+    // B-02: use Tauri's normal resource resolver before native setup. The Host and
+    // WebKit start together. Only the main thread can grant capabilities and navigate.
+    let context = tauri::generate_context!();
+    let resource_dir =
+        tauri::utils::platform::resource_dir(context.package_info(), &tauri::Env::default()).ok();
+    let service = WebServiceState::default();
+    let state = service.clone();
+    let (window_ready, window) = std::sync::mpsc::channel::<tauri::AppHandle>();
+    desktop_config::defer_startup_writes(&home);
+    thread::spawn(move || {
+        let started = start_molis_work_web(resource_dir.as_deref(), &state);
+        // Confirmed exit owns both child shutdown and the final settings write.
+        if state.shutting_down.load(Ordering::Acquire) {
+            return;
+        }
+        if let Err(error) = desktop_config::flush_startup_writes() {
+            eprintln!("{error}");
+        }
+        let Ok(starting) = window.recv() else {
+            stop_owned_web_service(&state);
+            return;
+        };
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+            refresh_tray_quit_item(&shown);
+            show_molis_work_web(&shown, started);
+            start_web_health_monitor(shown, resource_dir);
+        });
+    });
     let app = tauri::Builder::default()
-    .manage(WebServiceState::default())
+    .manage(service)
     .manage(TrayState::for_home(&home))
     .manage(context_directories::ContextDirectoryState::default())
     .manage(runtime::RuntimeState::default())
@@ -1474,6 +1503,7 @@ fn main() {
       install_app_menu(app)?;
       build_main_window(app)?;
       install_molis_work_tray(app)?;
+      let _ = window_ready.send(app.handle().clone());
       if let Some(instance) = instance {
         let handle = app.handle().clone();
         instance.listen(move || {
@@ -1492,19 +1522,6 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
-      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
-      let starting = app.handle().clone();
-      thread::spawn(move || {
-        let resource_dir = starting.path().resource_dir().ok();
-        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
-        let shown = starting.clone();
-        let _ = starting.run_on_main_thread(move || {
-          refresh_tray_quit_item(&shown);
-          show_molis_work_web(&shown, started);
-          start_web_health_monitor(shown.clone(), resource_dir);
-        });
-      });
       Ok(())
     })
     .on_page_load(|window, payload| {
@@ -1570,7 +1587,7 @@ fn main() {
         }
       }
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("error while building Molis Work desktop");
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
@@ -1593,12 +1610,20 @@ fn main() {
             }
         }
         if matches!(event, tauri::RunEvent::Exit) {
-            web_identity::clear_verified_process_id();
             let web_service = app.state::<WebServiceState>();
-            web_service.shutting_down.store(true, Ordering::Release);
-            stop_owned_web_service(web_service.inner());
+            finish_desktop_exit(web_service.inner());
         }
     });
+}
+
+// ExitRequested can still be cancelled. On confirmed exit, stop the child
+// before writing the last placement, even if the startup thread never returned.
+fn finish_desktop_exit(web_service: &WebServiceState) {
+    web_service.shutting_down.store(true, Ordering::Release);
+    stop_owned_web_service(web_service);
+    if let Err(error) = desktop_config::flush_startup_writes() {
+        eprintln!("{error}");
+    }
 }
 
 #[cfg(test)]

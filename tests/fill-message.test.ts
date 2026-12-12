@@ -39,7 +39,9 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {
       const skills = count === 1 ? "skill" : "skills";
-      assert.equal(read("workbench.settings-skills.count-count-skill-skills-enabled-enabled", { count, enabled: 0 }), `${count} ${skills}, 0 enabled`);
+      const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
+      assert.ok(pages && typeof pages !== "string");
+      assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));
       assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), `${count} ${skills} off. Choose which to use under Skills.`);
       // T01-MODEL-COUNT-01, T01-TAB-COUNT-01, T01-REPOSITORY-COUNT-01.
       assert.equal(read("workbench.settings-models.service-offers-count-count-pick-one-add", { count }),

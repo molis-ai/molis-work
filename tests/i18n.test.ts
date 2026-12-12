@@ -8,6 +8,8 @@ import { renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
+import { PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_REGISTRY, platformSettingsHelp, settingsSectionPage } from "../apps/workbench/dist/platform-settings-registry.js";
+import { settingsHelpDeclaration, workbenchSurfaceHelpDeclaration } from "../apps/workbench/dist/settings-help-topics.js";
 import { pagePack, pageTextScript } from "./fixtures/page-text.js";
 
 installHostUiText();
@@ -76,8 +78,28 @@ test("RAC-1317 market relationships format the actual plugin names", () => runWi
   for (const [key, expected] of words) assert.equal(t.text(key!, { list: "Author’s plugin" }), expected);
   assert.equal(t.text(SETTINGS), "Settings");
   assert.equal(t.text("workbench.account-menu.not-signed"), "Not signed in");
-  assert.equal(t.text("workbench.pane.bound-item"), "Bound to item");
+  assert.equal(t.text("workbench.pane.command"), pagePack("workbench", "en").messages["workbench.pane.command"]);
 }));
+
+test("registered settings and work surfaces expose complete, distinct help topics in every language", () => {
+  const ids = new Set([...PLATFORM_SETTINGS_REGISTRY.map(section => platformSettingsHelp(settingsSectionPage(section))),
+    ...PLATFORM_PROJECT_SETTINGS_REGISTRY.map(section => section.id), "judgment-rules"]);
+  const topics = [...Array.from(ids, settingsHelpDeclaration), ...(["home", "artifacts", "sessions"] as const).map(workbenchSurfaceHelpDeclaration)];
+  const seen = new Set<string>();
+  for (const declaration of topics) {
+    assert.ok(declaration);
+    const topic = declaration.topics.find(item => item.id === declaration.default_topic);
+    assert.ok(topic);
+    assert.deepEqual(topic.sections.map(item => item.id), ["what", "how", "scope"]);
+    for (const ref of [topic.title, ...topic.sections.map(item => item.body)]) {
+      assert.ok(ref && "key" in ref);
+      assert.ok(!seen.has(ref.key), topic.id);
+      seen.add(ref.key);
+      for (const locale of ["zh", "en", "ja"]) assert.ok(pagePack("workbench", locale).messages[ref.key], ref.key);
+    }
+  }
+  assert.equal(settingsHelpDeclaration("constructor"), null);
+});
 
 test("every translator call in the product source has a registered English word", () => {
   const repoRoot = fileURLToPath(new URL("..", import.meta.url));

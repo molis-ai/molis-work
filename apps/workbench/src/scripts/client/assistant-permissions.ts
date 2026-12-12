@@ -3,7 +3,6 @@ import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "../../authorizati
 export const ASSISTANT_PERMISSIONS_PART = String.raw`
   let openSubtaskPermission = async () => false;
   const permissionDialog = island.querySelector("[data-assistant-permission-dialog]");
-  const permissionText = (key, args) => readText("workbench.authorization." + key, args);
   if (permissionDialog) {
     const form = permissionDialog.querySelector("form"), scope = form.querySelector("[data-permission-scope]");
     const save = form.querySelector("[data-permission-save]"), error = form.querySelector("[data-permission-error]");
@@ -12,6 +11,16 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
     let openPermission, snapshot, readVersion = 0, busy = false, selection = null;
     ${AUTHORIZATION_SCOPE_LISTS}
     const exactView = ${exactParameterView.toString()};
+    const MODE_WORD = {
+      "read-only": "workbench.authorization.read-only",
+      confirm: "workbench.authorization.confirm",
+      automatic: "workbench.authorization.automatic",
+    };
+    const MODE_NOTE = {
+      "read-only": "workbench.authorization.read-only-note",
+      confirm: "workbench.authorization.confirm-note",
+      automatic: "workbench.authorization.automatic-note",
+    };
     const mode = () => form.elements.mode.value, lifetime = () => form.elements.lifetime.value;
     const choice = () => snapshot?.automatic?.candidates?.[0];
     const present = value => typeof value === "string" ? value : globalThis.say.text(value);
@@ -24,14 +33,14 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       const allowed = choice(), auto = mode() === "automatic";
       const enabled = allowed?.state === "ready";
       form.querySelector("[name=mode][value=automatic]").disabled = !enabled;
-      form.querySelector("[data-permission-mode-note]").textContent = permissionText(mode() + "-note");
-      form.querySelector("[data-permission-lifetime-note]").textContent = permissionText(lifetime() + "-end");
+      form.querySelector("[data-permission-mode-note]").textContent = readText(MODE_NOTE[mode()]);
+      form.querySelector("[data-permission-lifetime-note]").textContent = readText(lifetime() === "work" ? "workbench.authorization.work-end" : "workbench.authorization.ongoing-end");
       form.querySelector("[data-permission-work]").textContent = openPermission?.work.title ?? "";
       scope.replaceChildren();
       if (auto && enabled) {
         scope.append(el("h4", "", allowed.title));
         if (allowed.provider_title && allowed.provider_title !== allowed.title) scope.append(el("p", "settings-muted", allowed.provider_title));
-        if (allowed.exact_parameters) scope.append(exactView(el, allowed.exact_parameters, permissionText("exact-parameters")));
+        if (allowed.exact_parameters) scope.append(exactView(el, allowed.exact_parameters, readText("workbench.authorization.exact-parameters")));
         scope.append(scopeList(allowed.operations ?? [], operation => {
           const field = el("div"), box = document.createElement("input");
           box.type = "checkbox"; box.value = operation.key; box.checked = selected().includes(operation.key);
@@ -46,11 +55,11 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
           return field;
         }));
       } else {
-        scope.append(el("p", "", allowed?.reason ?? permissionText(auto ? "choose-review" : mode() + "-scope")));
+        scope.append(el("p", "", allowed?.reason ?? readText(auto ? "workbench.authorization.choose-review" : mode() === "confirm" ? "workbench.authorization.confirm-scope" : "workbench.authorization.read-only-scope")));
       }
       const current = snapshot?.current.selection;
-      if (current && current.revoked_at === null) scope.append(el("p", "settings-muted", permissionText("replace", { mode: permissionText(current.mode) })));
-      if (openPermission?.review) scope.append(el("p", "settings-muted", permissionText("next-round")));
+      if (current && current.revoked_at === null) scope.append(el("p", "settings-muted", readText("workbench.authorization.replace", { mode: readText(MODE_WORD[current.mode]) })));
+      if (openPermission?.review) scope.append(el("p", "settings-muted", readText("workbench.authorization.next-round")));
       canSave();
     }
     function canSave() {
@@ -62,7 +71,7 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       const at = openPermission, version = ++readVersion;
       if (!at) return;
       busy = true; canSave(); error.hidden = true;
-      status.textContent = permissionText("loading");
+      status.textContent = readText("workbench.authorization.loading");
       const fields = bodyAt(at);
       try {
         const data = rebuild ? await molisWorkRequest(route(at) + "?" + new URLSearchParams(fields))
@@ -77,7 +86,7 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
           }
         }
         snapshot = rebuild ? data : { ...snapshot, preview: data.preview };
-        status.textContent = snapshot.current.lifecycle === "ending" ? permissionText("ending") : "";
+        status.textContent = snapshot.current.lifecycle === "ending" ? readText("workbench.authorization.ending") : "";
         if (rebuild) {
           if (selection?.length && choice()?.operations) { renderScope(); await load(false); return; }
           renderScope();
@@ -105,11 +114,11 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       const modeValue = mode();
       const digest = modeValue === "automatic" ? current.preview.candidate_digest : current.current.candidate_digest;
       const payload = { ...bodyAt(at), mode: modeValue, expected_version: current.current.storage_version, candidate_digest: digest, selected: selected() };
-      busy = true; canSave(); status.textContent = permissionText("saving"); error.hidden = true;
+      busy = true; canSave(); status.textContent = readText("workbench.authorization.saving"); error.hidden = true;
       try {
         await molisWorkRequest(route(at), { method: "POST", body: payload });
         permissionChanged = true; window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-        if (at === openPermission) { status.textContent = permissionText("saved"); save.disabled = true; }
+        if (at === openPermission) { status.textContent = readText("workbench.authorization.saved"); save.disabled = true; }
         if (getWork()?.work_id === at.work.work_id) await reload().catch(() => undefined);
       } catch (failure) {
         if (at !== openPermission) return;

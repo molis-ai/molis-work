@@ -25,14 +25,18 @@ interface Ports {
 }
 
 declare const molisWorkRequest: <T>(path: string, options: { body: unknown }) => Promise<T>;
-const say = (key: string, values?: Record<string, string | number>) => uiText.text("workbench.skill-picks." + key, values);
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node;
 };
 const same = (a: SkillSelection, b: SkillSelection) => JSON.stringify(a) === JSON.stringify(b);
-const STATE = { off: "state-off", auto: "state-auto", manual: "state-manual" } as const;
+const STATE = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" } as const;
 /** What the toast says once a Skill's state was changed: the title and the line under it. */
-const NOW = { off: ["now-off", "now-off-detail"], auto: ["now-auto", "now-auto-detail"], manual: ["now-manual", "now-manual-detail"] } as const;
+const NOW = { off: "workbench.skill-picks.now-off", auto: "workbench.skill-picks.now-auto", manual: "workbench.skill-picks.now-manual" } as const;
+const NOW_DETAIL = {
+  off: "workbench.skill-picks.now-off-detail",
+  auto: "workbench.skill-picks.now-auto-detail",
+  manual: "workbench.skill-picks.now-manual-detail",
+} as const;
 
 /**
  * The 「依据」 panel of a round's Skills (SKL-11): why one was used, and what the person can do about it — run the round again with
@@ -49,7 +53,7 @@ export function mountSkillPicks(ports: Ports): void {
     document.querySelector("[data-skill-why]")?.remove();
     const pick = request.index === null ? null : request.picks[request.index] ?? null;
     const pop = el("div", "mw-popover mw-skill-why"); pop.setAttribute("popover", "auto"); pop.setAttribute("role", "dialog"); pop.dataset.skillWhy = "";
-    pop.setAttribute("aria-label", pick ? pick.name : say("choose"));
+    pop.setAttribute("aria-label", pick ? pick.name : uiText.text("workbench.skill-picks.choose"));
     const body = el("div", "mw-skill-why__body"), fail = el("div", "mw-alert"); fail.hidden = true; fail.setAttribute("role", "alert");
     pop.append(body, fail); document.body.append(pop);
     const place = () => {
@@ -73,7 +77,7 @@ export function mountSkillPicks(ports: Ports): void {
     const failed = (cause: unknown, retry: () => void) => {
       fail.hidden = false; const again = el("button", "mw-btn mw-btn--secondary mw-btn--sm", uiText.text("common.control.retry")); again.type = "button";
       again.addEventListener("click", () => { fail.hidden = true; retry(); });
-      fail.replaceChildren(el("p", "", say("failed") + (cause instanceof Error && cause.message ? " " + cause.message : "")), again); place();
+      fail.replaceChildren(el("p", "", uiText.text("workbench.skill-picks.failed") + (cause instanceof Error && cause.message ? " " + cause.message : "")), again); place();
     };
     // Sets one Skill's state where its setting lives (the project's or the personal space's); the toast offers the way back.
     const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean): Promise<void> => {
@@ -81,10 +85,10 @@ export function mountSkillPicks(ports: Ports): void {
       try {
         const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state });
         close();
-        ports.card(say(undo ? "restored" : NOW[state][0], { name: entry.name }), undo ? "" : say(NOW[state][1]),
-          undo ? [] : [{ label: say("undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");
+        ports.card(uiText.text(undo ? "workbench.skill-picks.restored" : NOW[state], { name: entry.name }), undo ? "" : uiText.text(NOW_DETAIL[state]),
+          undo ? [] : [{ label: uiText.text("workbench.skill-picks.undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");
       } catch (cause) {
-        if (undo) ports.card(say("failed"), cause instanceof Error ? cause.message : "", [], "error"); else failed(cause, () => void setState(entry, state, false));
+        if (undo) ports.card(uiText.text("workbench.skill-picks.failed"), cause instanceof Error ? cause.message : "", [], "error"); else failed(cause, () => void setState(entry, state, false));
       }
     };
     // 「换一个重做」 and 「选一个」: the other Skills this page's rounds can use here, each with what it is for.
@@ -92,27 +96,27 @@ export function mountSkillPicks(ports: Ports): void {
       const rows = all.filter(entry => entry.state !== "off" && entry.availability.available && (entry.applies_to === "both" || entry.applies_to === request.consumer)
         && !request.picks.some(used => same(used.ref, entry.ref)));
       show({}, [...(back ? [{ actions: [{ label: "‹ " + uiText.text("common.control.back"), run: back }] }] : []),
-        { label: say("others"), empty: say("no-others"), actions: rows.map(entry => ({ label: entry.name, detail: (entry.state === "manual" ? say("state-manual") + " · " : "") + (entry.when_to_use || entry.description),
+        { label: uiText.text("workbench.skill-picks.others"), empty: uiText.text("workbench.skill-picks.no-others"), actions: rows.map(entry => ({ label: entry.name, detail: (entry.state === "manual" ? uiText.text("workbench.skill-picks.state-manual") + " · " : "") + (entry.when_to_use || entry.description),
           run: () => { close(); redo(request, [...keep, { ref: entry.ref, name: entry.name }]); } })) }]);
     };
     const draw = (all: SkillCatalogEntry[]) => {
       if (!pick) { others(all, request.picks.filter(used => used.picked === "named").map(({ ref, name }) => ({ ref, name }))); return; }
       const entry = all.find(row => same(row.ref, pick.ref));
-      const facts = entry ? ([["what", entry.description], ["when", entry.when_to_use], ["from", entry.pack.title], ["setting", say(STATE[entry.state])]] as const)
-        .flatMap(([label, text]) => text ? [[say(label), text] as const] : []) : [];
+      const facts = entry ? ([[uiText.text("workbench.skill-picks.what"), entry.description], [uiText.text("workbench.skill-picks.when"), entry.when_to_use], [uiText.text("workbench.skill-picks.from"), entry.pack.title], [uiText.text("workbench.skill-picks.setting"), uiText.text(STATE[entry.state])]] as const)
+        .flatMap(([label, text]) => text ? [[label, text] as const] : []) : [];
       // The round again without this one: the Skills the person named stay, this one leaves, and the AI adds none of its own.
       const kept = request.picks.filter(used => used.picked === "named" && used !== pick).map(({ ref, name }) => ({ ref, name }));
-      show({ title: pick.name, reason: say(pick.picked === "auto" ? "why-auto" : "why-named"), facts, ...(entry ? {} : { note: say("gone") }) }, [
-        { label: say("this-round"), actions: [{ label: say("swap"), detail: say("swap-detail"), run: () => others(all, kept, () => draw(all)) }, { label: say("plain"), detail: say("plain-detail"), run: () => { close(); redo(request, []); } }] },
-        ...(entry && entry.state !== "off" ? [{ label: say("from-now"), actions: [
-          entry.state === "auto" ? { label: say("make-manual"), detail: say("make-manual-detail"), run: () => void setState(entry, "manual", false) }
-            : { label: say("make-auto"), detail: say("make-auto-detail"), run: () => void setState(entry, "auto", false) },
-          { label: say("turn-off"), detail: say("turn-off-detail"), run: () => void setState(entry, "off", false) },
+      show({ title: pick.name, reason: uiText.text(pick.picked === "auto" ? "workbench.skill-picks.why-auto" : "workbench.skill-picks.why-named"), facts, ...(entry ? {} : { note: uiText.text("workbench.skill-picks.gone") }) }, [
+        { label: uiText.text("workbench.skill-picks.this-round"), actions: [{ label: uiText.text("workbench.skill-picks.swap"), detail: uiText.text("workbench.skill-picks.swap-detail"), run: () => others(all, kept, () => draw(all)) }, { label: uiText.text("workbench.skill-picks.plain"), detail: uiText.text("workbench.skill-picks.plain-detail"), run: () => { close(); redo(request, []); } }] },
+        ...(entry && entry.state !== "off" ? [{ label: uiText.text("workbench.skill-picks.from-now"), actions: [
+          entry.state === "auto" ? { label: uiText.text("workbench.skill-picks.make-manual"), detail: uiText.text("workbench.skill-picks.make-manual-detail"), run: () => void setState(entry, "manual", false) }
+            : { label: uiText.text("workbench.skill-picks.make-auto"), detail: uiText.text("workbench.skill-picks.make-auto-detail"), run: () => void setState(entry, "auto", false) },
+          { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
-          { label: say("details"), run: () => location.assign((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit") }] }] : [])]);
+          { label: uiText.text("workbench.skill-picks.details"), run: () => location.assign((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit") }] }] : [])]);
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
-    show({ note: say("loading") }, []); pop.showPopover(); place();
+    show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();
     const load = () => api<{ skills: SkillCatalogEntry[] }>(false, "list").then(listed => { if (pop.isConnected) draw(listed.skills); }, cause => { if (pop.isConnected) { body.replaceChildren(); failed(cause, () => void load()); } });
     void load();
   };

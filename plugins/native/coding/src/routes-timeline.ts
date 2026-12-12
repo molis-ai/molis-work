@@ -285,8 +285,7 @@ const ROUTES: RouteMaker[] = [
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const light = await summaries.read(session.session_id, snapshot.runs, ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)));
-      const prefix = `coding-plan:${record.session_id}:`;
-      const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.source_artifact_id?.startsWith(prefix))
+      const tasked = snapshot.runs.filter((_, index) => light[index]!.frozen.text_materials.some(material => material.subject?.kind === "coding_plan" && material.subject.id === record.session_id)
         || ["coordinator", "writers"].includes(light[index]!.frozen.role_id));
       const full = await Promise.all(tasked.map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
       return { runs: light, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, full, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, full) };

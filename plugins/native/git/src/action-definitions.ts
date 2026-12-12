@@ -48,11 +48,11 @@ const listItem = object({ kind: { enum: ["staged", "changes", "conflicts"] }, pa
 const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer })),
   counts: object({ conflicts: integer, staged: integer, changes: integer }), message: text,
   reason: { const: "directory_not_created" }, recovery: text, truncated: boolean, committable: boolean, selected: listItem }, ["phase", "head", "upstream", "counts", "message", "truncated", "committable"]);
-const selected = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] }, previous_path: path, revision: id, reference }, ["workspace_id", "path", "side", "revision", "reference"]);
+const selected = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] }, previous_path: path, revision: id, version: integer, reference }, ["workspace_id", "path", "side", "revision", "version", "reference"]);
 const diffResult = object({ outcome: { const: "diff" }, path, previous_path: path, side: { enum: ["index", "worktree"] }, before_exists: boolean, after_exists: boolean,
   before: text, after: text, before_mode: nullable(fileMode), after_mode: nullable(fileMode), revision: id }, ["outcome", "path", "side", "before_exists", "after_exists", "before", "after", "before_mode", "after_mode", "revision"]);
 const failureResult = object({ outcome: { enum: ["denied", "not-a-repository", "unavailable", "changed", "unsupported", "binary", "too-large", "conflict", "missing", "error"] }, message: text });
-const saved = object({ reference, result, saved_at: text });
+const saved = object({ reference, version: integer, result, saved_at: text });
 // Source control: where the repository stands, the operations asked for, and one operation to put under a person's review.
 const count = { type: "integer", minimum: 0 }, limited = (max: number) => ({ type: "string", maxLength: max });
 const summary = object({ outcome: { const: "summary" }, branch: nullable(text), head_commit: nullable(text), upstream: nullable(text), ahead: count, behind: count,
@@ -93,8 +93,8 @@ const integrationChoiceInput = { ...strict, properties: { path: pathInput, revis
 const integrationPrepareInput = { ...strict, properties: { ...sourceProperties, operation_id: operationIdInput, files: { type: "array", items: integrationChoiceInput } },
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
 const integrationResultsInput = { ...strict, properties: { workspace_id: idInput }, required: [] } as const;
-export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; revision: string; reference: ArtifactReference }
-interface GitSaved { reference: ArtifactReference; result: GitReviewedResult; saved_at: string }
+export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; revision: string; version: number; reference: ArtifactReference }
+interface GitSaved { version: number; reference: ArtifactReference; result: GitReviewedResult; saved_at: string }
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
 const pluginOnly: ActionAudience[] = ["plugin"];

@@ -33,7 +33,7 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
         views: [diffUiContribution],
         actions: diffActionHandlers(context),
         routes: [bindPluginActionRoute(context, diffActions.state, request => ({
-          ...(request.query.artifact_id === undefined ? {} : { reference: { artifact_id: request.query.artifact_id, version: Number(request.query.version) } }),
+          ...(request.query.version_uuid === undefined ? {} : { reference: { version_uuid: request.query.version_uuid } }),
           ...(request.query.change_index === undefined ? {} : { change_index: Number(request.query.change_index) }),
         }))],
         onUpstreamReady: (_inputs, delivery) => {

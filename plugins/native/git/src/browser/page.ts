@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -135,7 +136,7 @@ export function readHistory<T>(page: GitPage, path: "/operations" | "/results",
 }
 
 /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
-export const diffState = <T>(page: GitPage, reference: { readonly artifact_id: string; readonly version: number }): Promise<T> =>
+export const diffState = <T>(page: GitPage, reference: ArtifactReference): Promise<T> =>
   whileShown<T>(page, signal => page.host.diffState(reference, signal), false);
 
 /** The Host's reviews of this workspace, drawn under the open result. */

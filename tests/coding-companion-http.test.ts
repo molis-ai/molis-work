@@ -100,7 +100,7 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
     const selected = await request(api(gitProject.id, "git", "/diff"), "POST", { workspace_id: gitProject.workspace, path: ["note.txt"], side: "worktree" });
     assert.equal(selected.status, 200); assert.equal(selected.body.result.after, "changed\n");
     const fixed = selected.body.selected.reference;
-    const suffix = `/state?artifact_id=${encodeURIComponent(fixed.artifact_id)}&version=${fixed.version}`;
+    const suffix = `/state?version_uuid=${encodeURIComponent(fixed.version_uuid)}`;
     const fixedDiff = await request(api(gitProject.id, "diff", suffix));
     assert.equal(fixedDiff.body.view.phase, "ready");
     assert.match(fixedDiff.body.html, /first/); assert.match(fixedDiff.body.html, /changed/, "the fixed Git→Diff reader carries the selected change");

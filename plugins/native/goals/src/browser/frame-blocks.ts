@@ -101,12 +101,9 @@ const loadStageBody = async (body: HTMLElement, surface: string, objectId: strin
   body.replaceChildren(reading);
 };
 const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
-  const sep = String(block.itemId).lastIndexOf("#");
-  const artifactId = sep === -1 ? block.itemId : block.itemId.slice(0, sep);
-  const version = sep === -1 ? "1" : block.itemId.slice(sep + 1);
-  const html = await readOnce("artifact:" + artifactId + "#" + version, () => readBlock
-    ? readBlock({ kind: "artifact", artifactId, version })
-    : molisWorkRequest<string>(route("/artifacts/" + encodeURIComponent(artifactId) + "/versions/" + encodeURIComponent(version)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") }));
+  const html = await readOnce("artifact:" + block.itemId, () => readBlock
+    ? readBlock({ kind: "artifact", version_uuid: block.itemId })
+    : molisWorkRequest<string>(route("/artifacts/versions/" + encodeURIComponent(block.itemId)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") }));
   const template = document.createElement("template");
   template.innerHTML = html;
   const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector("[data-artifact-detail]");

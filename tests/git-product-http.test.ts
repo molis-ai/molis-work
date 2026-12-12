@@ -66,7 +66,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     refused(await request(api("git", "/diff"), "POST", { ...input, path: ["..", "elsewhere"] }), "work.workspace.invalid_path");
     const staged = await request(api("git", "/diff"), "POST", input); assert.equal(staged.status, 200, JSON.stringify(staged));
     assert.equal(staged.body.result.before, "base\n"); assert.equal(staged.body.result.after, "staged\n");
-    const fixedPath = (ref: any) => "/state?artifact_id=" + encodeURIComponent(ref.artifact_id) + "&version=" + ref.version;
+    const fixedPath = (ref: any) => "/state?version_uuid=" + encodeURIComponent(ref.version_uuid);
     const fixed = staged.body.selected.reference, stagedView = await request(api("diff", fixedPath(fixed)));
     assert.equal(stagedView.status, 200, JSON.stringify(stagedView.body)); assert.equal(stagedView.body.view.group, "git-change-set"); assert.match(stagedView.body.html, /staged/);
     assert.match(stagedView.body.html, /新增执行权限/);

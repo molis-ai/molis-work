@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { canonicalJsonText, canonicalJsonValue, createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
-import { goalContextReference } from "@molis-ai/molis-work-plugin-coding";
+import { goalContextDigest } from "@molis-ai/molis-work-plugin-coding";
 import { previewProjectCopy } from "@molis-ai/molis-work-service-placement";
 import { buildSync } from "esbuild";
 
@@ -68,8 +68,8 @@ test("digests that keep JavaScript's integer key order stay on the bytes of the 
   // Every expected value below was produced by the handwritten form on main before this test existed, over the same input.
   const text = '{"2":1,"10":[{"2":2,"10":3,"z":1}],"a":3}';
   assert.notEqual(canonicalJsonText(INTEGER_KEYS), text, "a swap to canonicalJsonText would change every line below");
-  assert.deepEqual(goalContextReference({ state: { goal_id: "g", target: INTEGER_KEYS }, goal: { target: INTEGER_KEYS, project_id: "p", goal_id: "g" } } as never),
-    { artifact_id: "coding-goal-context:9be10d6d9bac77c511ea6254a0d1a2df22b70668b3543e63356d0b9fc0a9eef1", version: 1 });
+  assert.deepEqual(goalContextDigest({ state: { goal_id: "g", target: INTEGER_KEYS }, goal: { target: INTEGER_KEYS, project_id: "p", goal_id: "g" } } as never),
+    "9be10d6d9bac77c511ea6254a0d1a2df22b70668b3543e63356d0b9fc0a9eef1");
   assert.equal(createSyncConflictState({ operationId: "op", key: "k", base: 0, revision: 1, value: INTEGER_KEYS }, { "10": 1, "2": 2 }, 1),
     "0f5442a601f182e7b000a407df566cda1da77d90d39e7f381e6768e656b23c08");
 });

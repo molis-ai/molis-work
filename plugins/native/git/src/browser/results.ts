@@ -45,7 +45,7 @@ export function renderResult(page: GitPage): void {
       + (reconciliation ? uiText.text("git.result.checked", { who: reconciliation.actor_id, when: when(reconciliation.at), why: reconciliation.reason })
         : item.review.failure_reason ? uiText.text("git.result.original", { why: (item.review.failure_reason) }) : "")
     : "";
-  resultStatus.textContent = row?.unavailable ? (row.unavailable) : row?.saved ? uiText.text("git.result.saved", { version: row.saved.reference.version }) : row ? uiText.text("git.result.unsaved") : uiText.text("git.result.none");
+  resultStatus.textContent = row?.unavailable ? (row.unavailable) : row?.saved ? uiText.text("git.result.saved", { version: row.saved.version }) : row ? uiText.text("git.result.unsaved") : uiText.text("git.result.none");
 }
 
 /** Forgets the results (another workspace, or none): the list is empty and says so. */

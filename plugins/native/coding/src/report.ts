@@ -4,14 +4,14 @@ import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { activeLeafSteps } from "./recovery-parts.js";
 import type { ArtifactReference, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginArtifactClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
 import { codingLocalFailure, codingText } from "./words.js";
 import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
 
-import { codingChangeSetReference } from "./changeset.js";
+import { readCodingChangeSet } from "./changeset.js";
 
 export interface CodingExecutionReport extends CodingReport {
   steps?: CodingReportSteps;
@@ -35,40 +35,44 @@ export function codingReportPreview(artifact: FixedVersionRecord | null) {
   const report = artifact.payload as unknown as Partial<CodingExecutionReport> | null;
   if (!report || typeof report.title !== "string" || typeof report.body_markdown !== "string"
     || typeof report.run_id !== "string" || !report.run_id || typeof report.source?.session_id !== "string" || !report.source.session_id) return null;
-  const reference = codingReportReference(report.source.session_id, report.run_id);
-  if (reference.artifact_id !== artifact.artifact_id || reference.version !== artifact.version) return null;
+  const line = codingReportLine(report.source.session_id, report.run_id);
+  if (line !== artifact.artifact_id || artifact.version !== 1) return null;
   return { title: report.title, body_markdown: report.body_markdown, run_id: report.run_id,
-    session_id: report.source.session_id, reference, saved_at: artifact.created_at,
+    session_id: report.source.session_id, reference: { version_uuid: artifact.version_uuid }, version: artifact.version, saved_at: artifact.created_at,
     archived: artifact.lifecycle_state === "archived" };
 }
 
 /** Stable identity makes a lost save response retryable without a second index. */
-export function codingReportReference(sessionId: string, runId: string): ArtifactReference {
-  return { artifact_id: `coding-report:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`, version: 1 };
+export function codingReportLine(sessionId: string, runId: string): string {
+  return `coding-report:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 }
 
 /**
  * The report as a 成果 (artifact-positioning A1): it pins a session at one finished round, and traces to the
  * round's change set when one was kept; the change set itself stays a Coding process item.
  */
-export function codingReportPublication(report: { title: string }, sessionId: string, runId: string, artifacts: Pick<PluginArtifactClient, "read">) {
-  const changeSet = codingChangeSetReference(sessionId, runId);
+export function codingReportPublication(report: { title: string }, sessionId: string, runId: string, context: PluginStartContext) {
+  const changeSet = readCodingChangeSet(context, sessionId, runId);
   return { metadata: { title: report.title, session_id: sessionId, run_id: runId },
     origin: { kind: "pinned" as const, subject: { kind: "coding_session", id: sessionId }, revision: runId },
-    title: report.title, media_type: "application/json", trace: artifacts.read(changeSet) ? [changeSet] : [] };
+    title: report.title, media_type: "application/json", trace: changeSet ? [changeSet.reference] : [] };
 }
 
-export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessionId: string, runId: string) {
-  const reference = codingReportReference(sessionId, runId);
+export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessionId: string, runId: string, pinned?: ArtifactReference) {
+  const line = codingReportLine(sessionId, runId);
+  const head = pinned ?? artifacts.head(line);
+  if (!head) return null;
+  const reference = { version_uuid: head.version_uuid };
   const artifact = artifacts.read(reference);
   if (!artifact) return null;
   const report = artifact.payload as unknown as CodingExecutionReport | null;
-  if (artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
+  if (artifact.version_uuid !== reference.version_uuid || artifact.artifact_id !== line || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
+    || artifact.version !== 1 || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
     || !report || report.source?.session_id !== sessionId || report.run_id !== runId
     || typeof report.body_markdown !== "string" || typeof report.title !== "string") {
     throw codingLocalFailure("coding.server.report-mismatch", "保存的报告与当前会话或执行不匹配，不能替换成另一轮结果");
   }
-  return { report, reference, saved_at: artifact.created_at };
+  return { report, reference, version: artifact.version, saved_at: artifact.created_at };
 }
 
 /** How the round ended, as the report's status says it. */
@@ -168,8 +172,8 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.where-heading"), whereSummary),
       section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
-      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(ref => `${ref.artifact_id} v${ref.version}`).join(joiner) })}`)}`)] : []),
-      ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: `${input.goal.reference.artifact_id} v${input.goal.reference.version}` })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
+      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(ref => ref.version_uuid).join(joiner) })}`)}`)] : []),
+      ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: input.goal.reference.version_uuid })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
       ...(supplemental ? [supplemental] : []),
       ...(run.awaiting_input.length ? [section(codingText("coding.report.doc.questions-heading"), run.awaiting_input.map(question => `${literal(question.prompt)}\n${question.unavailable_code ? codingText("common.agent.question." + question.unavailable_code) : question.unavailable_reason || codingText("coding.report.doc.question-closed")}`).join("\n\n"))] : []),
       section(codingText("coding.report.doc.answer-heading"), `${codingText("coding.report.doc.answer-note")}\n\n${modelAnswer || codingText("coding.report.doc.answer-missing")}`),
@@ -184,7 +188,7 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-skills") + (frozen.skills.map(s => s.name).join(joiner) || none),
         codingText("coding.report.doc.config-mcp") + (frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`).join(joiner) || none),
         codingText("coding.report.doc.config-mcp-sources") + ((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`).join(joiner) || none),
-        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.source_artifact_id === undefined ? m.title || m.material_id : `${m.title ?? m.source_artifact_id} v${m.source_version} (${m.source_artifact_id})`).join(joiner) || none),
+        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.source_version_uuid === undefined ? m.title || m.material_id : `${m.title ?? m.material_id} (${m.source_version_uuid})`).join(joiner) || none),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

@@ -16,8 +16,8 @@ function artifactRow(page: Page, item: ArtifactRow): HTMLElement {
   const row = el("button", "", "mw-dir-row mw-dir-row--meta coding-artifact-row");
   row.type = "button";
   row.title = item.title;
-  row.dataset.codingArtifact = item.reference.artifact_id;
-  const open = (s.reportItem || s.changeItem) === item.reference.artifact_id;
+  row.dataset.codingArtifact = item.reference.version_uuid;
+  const open = (s.reportItem || s.changeItem) === item.reference.version_uuid;
   row.setAttribute("aria-current", String(open));
   row.classList.toggle("is-selected", open);
   const icon = el("span", "", "mw-dir-row__icon");
@@ -26,7 +26,7 @@ function artifactRow(page: Page, item: ArtifactRow): HTMLElement {
   when.title = format.date(item.saved_at, "datetime-with-seconds");
   const kind = item.kind === "changeset" ? uiText.text("coding.artifacts.changeset", { count: item.file_count ?? 0 }) : uiText.text("coding.report.label");
   headline.append(el("strong", item.title), when);
-  copy.append(headline, el("small", kind + " · v" + item.reference.version + (item.archived ? " · " + uiText.text("coding.artifacts.archived") : "")));
+  copy.append(headline, el("small", kind + " · v" + item.version + (item.archived ? " · " + uiText.text("coding.artifacts.archived") : "")));
   row.append(icon, copy);
   return row;
 }

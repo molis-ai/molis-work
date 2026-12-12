@@ -28,7 +28,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
   if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), f.text_materials.map(material => {
     const name = material.title || material.material_id;
-    if (material.source_artifact_id !== undefined) return name;
+    if (material.source_version_uuid !== undefined) return name;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
   }).join(joiner)]);

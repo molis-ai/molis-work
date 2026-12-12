@@ -169,8 +169,8 @@
     "issues.actions.create.title": "課題を記録",
     "issues.actions.create.description": "入力した言葉をそのまま残して新しい個人課題を作成します。種類はバグ、体験上の課題、機能要望から選べます。",
     "issues.actions.update.title": "課題を編集",
-    "issues.actions.update.description": "現在のバージョンをもとにタイトル、説明、種類、スクリーンショットを更新します。他で先に更新されていた場合は上書きしません。",
+    "issues.actions.update.description": "送信した項目のみを更新します。同じ項目を複数回編集した場合は、最後に保存した内容が残ります。",
     "issues.actions.delete.title": "課題を削除",
-    "issues.actions.delete.description": "現在のバージョンを確認したうえで個人の課題を削除します。削除後は元に戻せません。"
+    "issues.actions.delete.description": "開いた後に保存された変更も含め、この課題を完全に削除します。"
   }
 }

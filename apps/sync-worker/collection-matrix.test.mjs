@@ -12,6 +12,7 @@ const platform = new Set([
   'io.molis.work.module.projects.v1/partition-enablement',
   'system.artifacts/versions',
   'system.artifacts/process_items',
+  'system.publishing/publications',
   'system.characters/records',
   'system.project-approvals/approvals',
   'system.project-guidance/guidance',

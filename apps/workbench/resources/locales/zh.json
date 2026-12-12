@@ -3628,12 +3628,14 @@
     "workbench.kit.filter-kind": "按类别看",
     "workbench.kit.filter-state": "按状态看",
     "workbench.kit.host-did-not-respond": "服务未响应，未做任何更改。",
+    "workbench.kit.import-applied": "已套用「{n}」。",
     "workbench.kit.import-apply-edits": {
       "plural_arg": "n",
       "forms": {
         "other": "套用 {n} 条改写"
       }
     },
+    "workbench.kit.import-default-changed": "「{n}」的默认版本在预览后发生变化，已跳过。",
     "workbench.kit.import-done": "导入完成",
     "workbench.kit.import-edit-explanation": "逐条核对后再套用，下一轮起生效，随时可在「提示词」恢复默认；安装包本身不会自动改写提示词。",
     "workbench.kit.import-edits-applied": {
@@ -3643,6 +3645,8 @@
       }
     },
     "workbench.kit.import-file": "导入文件",
+    "workbench.kit.import-incomplete": "部分改写未套用",
+    "workbench.kit.import-skipped": "未能保存「{n}」。",
     "workbench.kit.import-title": "导入一个能力包",
     "workbench.kit.inactive": "停用或已卸载",
     "workbench.kit.inbound-only": "不适用：这是接进来的服务器",
@@ -3706,6 +3710,7 @@
     "workbench.kit.package-not-retained": "这个窗口存不下这个内容包。请在插件设置里选这个文件安装。",
     "workbench.kit.pick-edits": "选要套用的改写",
     "workbench.kit.plugin-off": "插件停用了",
+    "workbench.kit.preview-again": "重新预览",
     "workbench.kit.project": "这个项目",
     "workbench.kit.prompt-count": {
       "plural_arg": "n",

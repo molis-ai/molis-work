@@ -3926,6 +3926,7 @@
     "workbench.kit.filter-kind": "By kind",
     "workbench.kit.filter-state": "By state",
     "workbench.kit.host-did-not-respond": "Service did not respond; nothing was changed.",
+    "workbench.kit.import-applied": "Applied “{n}”.",
     "workbench.kit.import-apply-edits": {
       "plural_arg": "n",
       "forms": {
@@ -3933,6 +3934,7 @@
         "other": "Apply {n} edits"
       }
     },
+    "workbench.kit.import-default-changed": "Skipped “{n}” because its default changed after the preview.",
     "workbench.kit.import-done": "Import done",
     "workbench.kit.import-edit-explanation": "Review each edit before applying. Applied edits take effect next turn and can be reset in Prompts anytime; installing a package never alters prompts automatically.",
     "workbench.kit.import-edits-applied": {
@@ -3943,6 +3945,8 @@
       }
     },
     "workbench.kit.import-file": "Import a file",
+    "workbench.kit.import-incomplete": "Some edits weren’t applied",
+    "workbench.kit.import-skipped": "Couldn’t save “{n}”.",
     "workbench.kit.import-title": "Import an AI kit",
     "workbench.kit.inactive": "Off or uninstalled",
     "workbench.kit.inbound-only": "Not applicable: this is a server brought in",
@@ -4006,6 +4010,7 @@
     "workbench.kit.package-not-retained": "This window can’t hold the content package. Choose the file in plugin settings to install it.",
     "workbench.kit.pick-edits": "Choose edits to apply",
     "workbench.kit.plugin-off": "Plugin is off",
+    "workbench.kit.preview-again": "Preview again",
     "workbench.kit.project": "This project",
     "workbench.kit.prompt-count": {
       "plural_arg": "n",

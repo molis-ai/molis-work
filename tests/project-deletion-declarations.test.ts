@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,12 +8,17 @@ import test from "node:test";
 import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /**
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
 const catalog: BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
+
+/** The test's own plugins, by the name the test calls them: a deletion step is named by the plugin's UUID. */
+const uuids = new Map<string, string>();
+const uuidFor = (id: string) => uuids.get(id) ?? uuids.set(id, randomUUID()).get(id)!;
 
 /**
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
@@ -24,7 +30,7 @@ function declaringEntry(id: string, deletion: { label: string; order?: number })
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, databases: { partition: library } } } as BuiltinPluginEntry;
+    manifest: { ...template.manifest, plugin_uuid: uuidFor(id), databases: { partition: library } } } as BuiltinPluginEntry;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */
@@ -50,8 +56,8 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Wave A2 (`SLIM-05`) + Wave B3a (`SLIM-09`): `outbound-mcp`, `functions`, `characters`, `blueprints`, and `external-sessions`
     // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
     assert.deepEqual(owners.map(owner => owner.id), [
-      "goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
-      "cognia", "issues", "jelly", "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "outbound-mcp", "plugin-originals", "conversation-attachments",
+      ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "outbound-mcp", "plugin-originals", "conversation-attachments",
       "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
@@ -69,7 +75,7 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     });
     assert.deepEqual(declared.map(entry => entry.id).sort(), ["coding", "dataset", "feed", "form", "goals", "images", "inbox", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "work-brief", "workflows"]);
     assert.deepEqual(catalog.filter(entry => "project_data" in entry).map(entry => entry.project_plugin_id), []);
-    for (const entry of declared) assert.equal(owners.find(owner => owner.id === entry.id)?.label, entry.label, entry.id);
+    for (const entry of declared) assert.equal(owners.find(owner => owner.id === builtinPluginUuid(entry.id))?.label, entry.label, entry.id);
   });
 });
 
@@ -79,9 +85,9 @@ test("a plugin added to the catalog with a declaration is cleared by a project's
     await withFreshHome(async home => {
       const hooks = projectDeletedHooksFor(home);
       const owners = hooks.owners();
-      assert.equal(owners[0]?.id, "declared-in-test", "its declared order puts it first");
+      assert.equal(owners[0]?.id, uuidFor("declared-in-test"), "its declared order puts it first");
       assert.equal(owners[0]?.label, "声明里的数据");
-      assert.equal(await hooks.clear("declared-in-test", "project-1"), true);
+      assert.equal(await hooks.clear(uuidFor("declared-in-test"), "project-1"), true);
       assert.equal(existsSync(join(home, "projects", "project-1")), false, "a library that does not exist yet has nothing to clear and is not made");
     });
   } finally { catalog.pop(); }
@@ -93,9 +99,9 @@ test("declarations without an order run after every numbered one, in catalog ord
   try {
     await withFreshHome(async home => {
       const ids = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-      assert.equal(ids[0], "early");
-      const [a, b, images, host] = [ids.indexOf("unordered-a"), ids.indexOf("unordered-b"), ids.indexOf("images"), ids.indexOf("assistant")];
-      assert.ok(images < a && a < b && b < host, `${ids.join(",")}`);
+      assert.equal(ids[0], uuidFor("early"));
+      const [a, b, images, host] = [ids.indexOf(uuidFor("unordered-a")), ids.indexOf(uuidFor("unordered-b")), ids.indexOf(builtinPluginUuid("images")), ids.indexOf("assistant")];
+      assert.ok(images >= 0 && images < a && a < b && b < host, `${ids.join(",")}`);
     });
   } finally { catalog.splice(catalog.length - 3, 3); }
 });

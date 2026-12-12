@@ -70,7 +70,7 @@ export async function gitHomeHost(t: TestContext, options: {
     // Turning plugins on is the person's agreement to what they use only on a stored allow (batch 113 P3), as the membership action records it.
     const service = host.permissions?.service;
     const caller = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
-    if (service && (projectOptions.plugins ?? [builtinPluginUuid("git")]).includes("git")) {
+    if (service && (projectOptions.plugins ?? [builtinPluginUuid("git")]).includes(builtinPluginUuid("git"))) {
       await recordInstallConsent(service, gitManifest, projectId, caller);
     }
     if (service && projectOptions.pluginManifests?.length) {

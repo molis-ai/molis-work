@@ -27,7 +27,7 @@ test('T6 polls all declared shipped collections without reopening a library or r
   const { BUILTIN_PLUGIN_CATALOG } = await import('@molis-ai/molis-work-app-workbench');
   const { syncOwnerPair } = await import('./fixtures/runtime-personal-sync.ts');
   const plugins = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.sync?.collections.length);
-  const { source, space } = await syncOwnerPair(t, plugins.map(entry => entry.project_plugin_id));
+  const { source, space } = await syncOwnerPair(t, plugins.map(entry => entry.manifest.plugin_uuid));
   const sync = source.sync;
   await sync.refreshCatalog();
   const selections = sync.status().collections.map(row => row.selection);

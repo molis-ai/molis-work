@@ -48,8 +48,6 @@ export interface Elements {
   readonly previewEl: HTMLElement;
   readonly note: HTMLElement | null;
   readonly confirmDialog: HTMLDialogElement | null;
-  readonly pendingNote: HTMLElement;
-  readonly artifactBar: HTMLElement | null;
   readonly outBox: HTMLDialogElement | null;
   readonly outlineForm: HTMLFormElement | null;
 }

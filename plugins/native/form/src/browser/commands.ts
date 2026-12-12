@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormQuestionType } from "../contract.js";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -18,7 +19,7 @@ type FormFile = { filename: string; content: string; count: number };
 
 /** Neighbours ease to their new places when a question or an option moves or goes (the page's `molisReflow`, VUX-16/21). */
 const reflow: Reflow = (list, change) => (window.molisReflow ? window.molisReflow(list, change) : change());
-type Versioned = FormAnswer & { artifact: { artifact_id: string; version: number } };
+type Versioned = FormAnswer & { artifact: ArtifactReference; ordinal: number };
 
 /**
  * The page's buttons. Each command says which clicked element it answers (`find`, given the click target and the button);
@@ -77,17 +78,15 @@ const version: Command = {
     try {
       payload = await page.request<Versioned>("POST", path(id, "/promote"), {});
     } catch (error) {
-      // Refresh the record in case the response was lost after the atomic commit.
-      const fresh = await page.request<FormAnswer>("GET", path(id)).catch(() => null);
-      if (fresh && page.sel?.id === id) remember(page, fresh.form, false);
+      // A lost reply can follow a successful commit. Refresh the directory without replacing any editor input.
       await loadList(page).catch(() => {});
       throw error;
     }
+    if (page.host.scope.signal.aborted) return;
     if (page.noteScope === "publication") showNote(page, "", false);
     placed({ verb: "versioned", title: payload.form.title, object: { kind: "form", id: payload.form.id }, artifact: payload.artifact,
-      note: uiText.text("form.fixed.done-note", { version: payload.artifact.version }) });
+      note: uiText.text("form.fixed.done-note", { version: payload.ordinal }) });
     await loadList(page);
-    if (payload.form && page.sel && page.sel.id === payload.form.id) remember(page, payload.form, false);
   },
 };
 

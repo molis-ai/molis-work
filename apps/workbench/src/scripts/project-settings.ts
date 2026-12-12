@@ -173,7 +173,7 @@ export const PROJECT_SETTINGS_CLIENT_SCRIPT = PERSONAL_CROSS_SPACE_CLIENT_SCRIPT
           return molisWorkRequest("/api/settings/projects/" + encodeURIComponent(form.dataset.projectDelete) + "/delete-scope")
             .then((result) => {
               if (turn !== scopeTurn || !dialog.open || !dialog.isConnected) return;
-              if (document.documentElement.dataset.uiLanguageTag === language) names.textContent = result.owners.map((owner) => owner.label).join(globalThis.t.text("workbench.project-deletion.separator"));
+              if (document.documentElement.dataset.uiLanguageTag === language) names.textContent = globalThis.format.list.text(result.owners.map((owner) => owner.label));
               // Only this initial output check sets the question. Preparing language HTML never checks it or changes the choice.
               if (!deletionKey) { asks = result.default_output === "has_files"; paint(); }
             }).catch(() => null);

@@ -62,12 +62,12 @@ export function toHTML(value: unknown): string {
   return wrap.innerHTML;
 }
 
-function calendarPlugin(translate: Translate | undefined) {
+function calendarPlugin() {
   return new Plugin({
     view(view) {
       const paint = (next: EditorView) => {
         next.dom.querySelectorAll(".pages-calendar").forEach((host) => {
-          renderCalendar(host as HTMLElement, next.state.doc, translate);
+          renderCalendar(host as HTMLElement, next.state.doc);
         });
       };
       paint(view);
@@ -76,7 +76,7 @@ function calendarPlugin(translate: Translate | undefined) {
   });
 }
 
-function renderCalendar(host: HTMLElement, doc: Node, translate: Translate | undefined): void {
+function renderCalendar(host: HTMLElement, doc: Node): void {
   if (!host.isConnected) return;
   const events: Array<{ title: string; at: string; day: number }> = [];
   const now = new Date();
@@ -108,7 +108,7 @@ function renderCalendar(host: HTMLElement, doc: Node, translate: Translate | und
   for (let day = 1; day <= days; day += 1) {
     const cell = document.createElement("span"), titles = events.filter((item) => item.day === day).map((item) => item.title);
     cell.classList.toggle("is-on", marks.has(day)); cell.classList.toggle("is-today", day === today);
-    cell.innerHTML = format.number(day); cell.title = titles.join(t(translate, "common.list.separator"));
+    cell.innerHTML = format.number(day); cell.title = format.list.text(titles);
     grid.append(cell);
   }
   host.replaceChildren(header, grid);
@@ -198,7 +198,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     codeHighlightPlugin(),
     hoverHandlePlugin(options.translate, (index) => openNote(view, index)),
     tocPlugin(options.translate),
-    calendarPlugin(options.translate),
+    calendarPlugin(),
     findPlugin(options.translate),
     keymap({ Escape: selectEnclosingBlock }),
     pagesFocusPlugin({ onFocus: options.onFocus }),

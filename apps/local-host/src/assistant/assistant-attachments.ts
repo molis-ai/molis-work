@@ -1,7 +1,7 @@
 export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
@@ -136,7 +136,7 @@ export class AssistantMaterialAccess {
     if (!whole.trim()) {
       await letGo();
       const issues = attached.text?.issues.slice(0, 2);
-      const details = issues?.length ? uiText.text("common.punctuation.in-parens", { value: issues.join(uiText.text("common.list.separator")) }) : "";
+      const details = issues?.length ? uiText.text("common.punctuation.in-parens", { value: listArg(issues) }) : "";
       const title = uiText.text("common.punctuation.quoted", { value: name });
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
@@ -145,14 +145,13 @@ export class AssistantMaterialAccess {
     const upstreamTruncated = attached.text?.truncated === true;
     const pages = attached.text?.pages ?? undefined;
     const noteParts: string[] = [];
-    if (pages) noteParts.push(uiText.text("workbench.assistant-attachments.page-count", { count: pages }));
-    if (chunked) noteParts.push(uiText.text("workbench.assistant-attachments.chunk-count", { count: chunks.length }));
+    if (pages) noteParts.push(uiText.text("workbench.assistant-attachments.pages", { count: pages }));
+    if (chunked) noteParts.push(uiText.text("workbench.assistant-attachments.chunks", { count: chunks.length }));
     if (upstreamTruncated) noteParts.push(uiText.text("workbench.assistant-attachments.partial"));
-    const note = noteParts.join(uiText.text("common.list.separator"));
     return {
       material_id: `file-${randomUUID()}`,
       kind: "file",
-      title: name + (note ? uiText.text("common.punctuation.in-parens", { value: note }) : ""),
+      title: noteParts.length ? uiText.text("workbench.assistant-attachments.title", { name, notes: listArg(noteParts) }) : name,
       text: whole,
       file_attachment: attached.ref,
       explicit: true,

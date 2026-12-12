@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The app's Window menu, when it has one (specs/computer-use §9, CU-G09). macOS lists the app's open windows there;
@@ -21,6 +21,6 @@ export async function windowMenuHint(helper: Helper, pid: number, menus: readonl
   // The menu path is matched exactly, so a window title in the example must not be shortened.
   const named = items.map(item => item.title);
   return "\n\n" + uiText.text("workbench.computer-record.windows", {
-    menu, names: named.join(uiText.text("common.list.separator")), example: JSON.stringify([menu, named[0]]),
+    menu, names: listArg(named), example: JSON.stringify([menu, named[0]]),
   });
 }

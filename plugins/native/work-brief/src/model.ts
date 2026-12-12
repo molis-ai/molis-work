@@ -1,4 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -48,7 +49,8 @@ export interface NextOption {
   act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
-export interface BriefFixed { version_uuid: string; artifact_id: string; artifact_version: number; at: string }
+export interface BriefFixed { version_uuid: string; ordinal: number; at: string }
+export const briefFixed = (pin: PluginFixedVersion): BriefFixed => ({ version_uuid: pin.version_uuid, ordinal: pin.ordinal, at: pin.fixed_at });
 
 export interface BriefRecord {
   brief_id: string;
@@ -62,7 +64,7 @@ export interface BriefRecord {
   fixed: Record<string, BriefFixed>;
 }
 export interface BriefVersionHead { version: number; base_version: number | null; as_of: string; created_at: string; produced_by: ProducedBy; fixed: BriefFixed | null }
-export interface BriefVersion extends BriefVersionHead, BriefBody { brief_id: string }
+export interface BriefVersion extends BriefVersionHead, BriefBody { brief_id: string; edition_id: string }
 
 /** A person's change to one sentence, kept until a later draft is merged with it. */
 export interface BriefEdit { edit_id: string; claim_id: string; text: string | null; base_version: number; actor_id: string; at: string }

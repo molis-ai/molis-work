@@ -119,7 +119,6 @@ export function renderPptWorkbench(_model: PptUiModel): string {
         </details>
       </div>
       <p class="ppt-note" data-ppt-note role="status" aria-live="polite" hidden></p>
-      <p class="ppt-note" data-ppt-publication-note hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
           <label class="ppt-field">${uiText("ppt.field.title")}<input class="mw-input" data-ppt-title autocomplete="off"></label>

@@ -31,7 +31,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     return heading ? heading.textContent : id;
   };
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
-  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: ids.map(marketName).join(globalThis.t.text("common.list.separator")) }) : "";
+  const relation = (ids, template) => ids.length ? globalThis.t.text(template, { list: globalThis.listArg(ids.map(marketName)) }) : "";
   const paintUpdateCount = () => {
     const count = updates?.length ?? 0;
     if (updateCount) {

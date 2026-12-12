@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
@@ -40,7 +40,7 @@ function foldOpening(node: HTMLElement, turn: TurnView, round: CodingRound) {
   } else node.append(el("div", round.request, "coding-turn-own"));
   if (round.mentions) {
     const { files, folders } = round.mentions, details = el("details", "", "coding-digest");
-    const what = [files ? uiText.text("coding.turn.attached-files", { count: files }) : "", folders ? uiText.text("coding.turn.attached-folders", { count: folders }) : ""].filter(Boolean).join(uiText.text("coding.list.joiner"));
+    const what = listArg([files ? uiText.text("coding.turn.attached-files", { count: files }) : "", folders ? uiText.text("coding.turn.attached-folders", { count: folders }) : ""].filter(Boolean));
     details.append(summaryOf("paperclip", uiText.text("coding.turn.attached", { what })), el("pre", turn.text));
     node.append(details);
   }

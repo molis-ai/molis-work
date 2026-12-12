@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoChange, TodoItem, TodoLink } from "../contract.js";
 import { STATUS_RINGS } from "./detail-head.js";
 import { iconSvg, make } from "./dom.js";
@@ -219,7 +220,7 @@ function describeChange(page: TodoPage, change: TodoChange): string {
   if (change.kind === "link") return after.link_added ? uiText.text("todo.history.linked", { actor, title: after.link_added.title }) : uiText.text("todo.history.unlinked", { actor });
   if (change.kind === "revert") return uiText.text("todo.history.reverted", { actor });
   const names = Object.keys(change.after).map((key) => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
-  return uiText.text("todo.history.changed", { actor, fields: [...new Set(names)].join(uiText.text("common.list.separator")) });
+  return uiText.text("todo.history.changed", { actor, fields: listArg([...new Set(names)]) });
 }
 
 /** The change history, folded to one line saying the latest; opened, every change, with undo on the latest while it is still the todo's current version. */

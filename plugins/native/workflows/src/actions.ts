@@ -1,3 +1,5 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { workflowPublication } from "./publication.js";
 import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -12,7 +14,7 @@ import { continueInput, createInput, id, text, updateInput } from "./action-sche
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
-import { t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choicePage, pageFields, pageOutput } from "./pagination.js";
@@ -77,6 +79,7 @@ interface WorkflowActionReach {
  * the call's own authority and bound to it: every nested call is the original caller's, under the workflow audience.
  */
 export interface WorkflowsActionPorts extends WorkflowsStores {
+  fixedVersions: PluginFixedVersionsClient;
   content(caller: ActionExecutionContext): WorkflowContentPorts;
   actions(caller: ActionExecutionContext): WorkflowActionReach;
   /** Whether the text model can be used now, and why not in the person's words. */
@@ -166,7 +169,7 @@ export const workflowsActions = {
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,
 };
-export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = Object.values(workflowsActions);
+export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];
 export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
@@ -262,6 +265,18 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return { instance: await markUndo(caller, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step) };
   };
   return [
+    ...workflowPublication.bind(ports.fixedVersions, {
+      snapshot: id => ports.read(store => {
+        const { title, stations, links } = store.get(id);
+        return { title, stations: stations.map(({ station_id: _, ...station }) => station), links };
+      }),
+      preview: ({ title, stations }) => ({ media_type: "text/plain",
+        text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
+      save: (definition, caller, copyId) => ports.write(caller, store => {
+        const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
+        return { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id, title: workflow.title };
+      }),
+    }),
     bind(workflowsActions.list, async (input, content, _caller, reach) => {
       const page = ports.read(store => store.listPage(input));
       return { items: await Promise.all(page.items.map(row => describe(content, row, reach))), next_cursor: page.next_cursor,
@@ -384,14 +399,13 @@ const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
 /** Every place in one workflow that names this capability, in the words the editor uses. */
 function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
   const usages: ActionUsage[] = [];
-  const list = (items: readonly string[]) => items.join(uiText.text("common.list.separator"));
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
       const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
         ? uiText.text("workflows.usage.field-from", { name, source: tokenLabel(source.from, uiText.text) })
         : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
       usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
-        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
+        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: listArg(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
     }
     for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [WorkflowContentRole, ActionReference | undefined][]) {
       if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
@@ -402,7 +416,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
     if (link.kind !== "judgment" || !link.judgment || !referencesAction(link.judgment, action)) return;
     const pass = link.pass ?? [];
     usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: uiText.text("workflows.usage.handoff", { workflow: flow.title, from: index + 1, to: index + 2 }), enabled: pass.length > 0,
-      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: list(pass) }) : uiText.text("workflows.usage.handoff-none") });
+      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: listArg(pass) }) : uiText.text("workflows.usage.handoff-none") });
   });
   return usages;
 }

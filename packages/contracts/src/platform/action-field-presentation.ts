@@ -1,8 +1,10 @@
+import type { TextArgs } from "./ui-text.js";
+
 /**
- * Optional localized text reader for common action field labels, list separators and booleans.
+ * Optional localized text reader for common action field labels, lists and booleans.
  * Keeps contracts free of SDK/runtime dependencies; callers with an active UI locale pass a reader (e.g. `t.text`).
  */
-export type ActionFieldTextReader = (key: string) => string | undefined;
+export type ActionFieldTextReader = (key: string, args?: TextArgs) => string | undefined;
 
 /** Stable `common.action-field.*` keys for common input field names. */
 export const COMMON_ACTION_FIELD_KEYS: Readonly<Record<string, string>> = {
@@ -108,7 +110,10 @@ export function actionFieldValue(key: string, value: unknown, declared?: unknown
   if (Array.isArray(value) && value.every(item => typeof item === "string")) {
     const options = actionFieldOptions((declared as { items?: unknown } | undefined)?.items, readText);
     const labels = new Map(options?.map(option => [option.value, option.label]));
-    return value.map(item => labels.get(item) ?? item).join(readText?.("common.list.separator") || "、");
+    const items = value.map(item => labels.get(item) ?? item);
+    // A caller without a UI reader only has the runtime’s locale.
+    return readText?.("common.generated.formatted", { value: { kind: "list", items } })
+      ?? new Intl.ListFormat(undefined, { style: "narrow" }).format(items);
   }
   return typeof value === "boolean"
     ? (readText?.(value ? "common.generated.yes" : "common.generated.no") || (value ? "是" : "否"))

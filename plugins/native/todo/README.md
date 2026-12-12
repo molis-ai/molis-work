@@ -1,5 +1,7 @@
 # 待办（Todo）
 
+发布时保留待办内容、状态和安排。个人提醒、原分区关联、来源和批次历史不随版本进入项目。
+
 用户需要推进的事项的正式管理位置：个人空间和每个项目各有自己的待办，手动管理不依赖 AI。数据在每个分区自己的库 `<分区>/libraries/<plugin_uuid>.db`（第 108 批）。
 
 包名：`@molis-ai/molis-work-plugin-todo`。需求见 [specs/archive/todo-plugin/spec.md](../../../specs/archive/todo-plugin/spec.md)，实现与进度见 [implementation.md](../../../specs/archive/todo-plugin/implementation.md)。

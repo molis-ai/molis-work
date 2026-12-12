@@ -111,7 +111,7 @@ function conflictsOf(store: BriefStore, briefId: string, claims: readonly Claim[
 }
 
 /** What this caller may see of a stored version now: a source it cannot read keeps only its name, an object it cannot read only a gap. */
-async function shownTo(version: BriefVersion, views: readonly ActionView[], reads: Map<string, SubjectRead>): Promise<BriefVersion> {
+function shownTo<T extends BriefBody>(version: T, views: readonly ActionView[], reads: Map<string, SubjectRead>): T {
   const offered = overviewReaders(views);
   const readable = (subject: ActionSubject) => reads.get(briefSubjectKey(subject))?.state === "ok";
   // The gap keeps its kind (gone from the owner, or unreadable here); only the title and the frozen words are withheld.
@@ -135,6 +135,13 @@ function keptSources(read: readonly SourceRow[], before: readonly SourceRow[]): 
 }
 const subjectsOf = (version: BriefBody) => [...version.sources.flatMap(row => row.subjects), ...version.claims.flatMap(claim => claim.cites.map(cite => cite.subject)),
   ...version.attention.map(item => item.subject), ...version.next.flatMap(option => option.subject ? [option.subject] : [])];
+
+/** Read and pin through the same current permissions, checking each distinct subject just once per call. */
+export async function briefReader(directory: BriefDirectory, ...bodies: (BriefBody | null | undefined)[]) {
+  const views = await directory.discover();
+  const reads = await readBriefSubjects(directory, views, bodies.flatMap(body => body ? subjectsOf(body) : []));
+  return <T extends BriefBody>(body: T) => shownTo(body, views, reads);
+}
 
 export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
@@ -163,11 +170,10 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       const { brief, shown, compared, proposal, edits, marks } = stored;
-      const directory = ports.directory(), views = await directory.discover();
-      const reads = await readBriefSubjects(directory, views, [shown, compared, proposal?.body].flatMap(body => body ? subjectsOf(body) : []));
-      const visible = shown && await shownTo(shown, views, reads), before = compared && await shownTo(compared, views, reads);
+      const visibleToCaller = await briefReader(ports.directory(), shown, compared, proposal?.body);
+      const visible = shown && visibleToCaller(shown), before = compared && visibleToCaller(compared);
       return { brief, version: visible, edits, marks,
-        proposal: proposal && { ...proposal, body: await shownTo({ ...shown!, ...proposal.body }, views, reads).then(({ sources, claims, attention, next }) => ({ sources, claims, attention, next })) },
+        proposal: proposal && { ...proposal, body: visibleToCaller(proposal.body) },
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
 
@@ -192,7 +198,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
         // proposal instead of being laid over (WBR-05); every other version stays in the list.
         const existing = input.new_topic ? null : target(store, input.brief_id);
-        let brief = existing ?? store.create({ brief_id: input.new_topic ? ports.newId("brief") : store.singletonId("home"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
+        let brief = existing ?? store.create({ brief_id: ports.newId("brief"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
         const { conflicts, agreed } = conflictsOf(store, brief.brief_id, body.claims);
         // A proposal that still waits does not hold this draft back: the newer draft supersedes it. One that disagrees with the person takes
         // the one proposal place; one that does not is saved as a new version, and the older proposal goes, since adopting it later would
@@ -240,7 +246,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       const stored = await write(caller, store => {
         const existing = target(store, brief_id), latest = existing && store.version(existing), body = bodyOf(latest);
         if (existing && latest && !compareBriefBodies(latest, body).length) return { brief: existing, version: latest, changed: false };
-        const brief = store.append(existing ?? store.create({ brief_id: store.singletonId("home"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
+        const brief = store.append(existing ?? store.create({ brief_id: ports.newId("brief"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
         return { brief, version: store.version(brief)!, changed: true };
       });
       if (stored.changed) ports.invalidate(stored.brief, "version");

@@ -1,8 +1,11 @@
 import { type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import { readFileSync } from "node:fs";
 import { escapeHtml, icon, renderButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { WORK_LINE_FRAME_STYLES, renderWorkLineSpecimens, workLineSpecimenTitle } from "./work-line-specimens.js";
+import { studio } from "./board-skin.js";
+import { WORK_LINE_FRAME_STYLES } from "./work-line-gallery-styles.js";
+import { renderWorkLineSpecimens, workLineSpecimenTitle } from "./work-line-specimens.js";
 import {
   THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderMenuGroup, renderMenuItem, renderProjectMonogram,
 } from "@molis-ai/molis-work-design-system";
@@ -275,11 +278,11 @@ export function renderMolisWorkNavigationSpecimen(readText: Say, htmlLang: strin
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-${arrival ? "arrival" : "workbench"}.css">
   ${appearanceHead(appearance)}
-  <style>${FRAME_STYLES}${workLine ? WORK_LINE_FRAME_STYLES : ""}</style>
+  <style>${FRAME_STYLES}${workLine ? studio.css + WORK_LINE_FRAME_STYLES : ""}${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="${arrival ? "arrival-page " : ""}immersive-workbench mw-navs-page" data-nav-sheet="${sheet}">
+<body class="${arrival ? "arrival-page " : ""}immersive-workbench mw-navs-page" data-nav-sheet="${sheet}"${workLine ? ` data-ui-skin="${studio.scope}"` : ""}>
   ${renderIconSprite()}
-  <main class="mw-navs" data-nav-board>${arrival ? sheetSpecimen(readText) : workLine ? renderWorkLineSpecimens(specimen) : `${partSpecimens(readText)}${top}`}</main>
+  <main class="mw-navs" data-nav-board>${arrival ? sheetSpecimen(readText) : workLine ? renderWorkLineSpecimens(htmlLang) : `${partSpecimens(readText)}${top}`}</main>
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${NAVIGATION_FRAME_SCRIPT}</script>
 </body>
 </html>`;
@@ -290,14 +293,17 @@ export function renderMolisWorkNavigationSpecimen(readText: Say, htmlLang: strin
  * window or an open menu's place. The parts themselves are drawn by the workbench sheet.
  */
 const FRAME_STYLES = `html:has(> body.mw-navs-page),html body.mw-navs-page{height:auto;max-height:none;overflow-x:hidden;overflow-y:visible}
-body.mw-navs-page{margin:0;background:var(--desk);color:var(--ink)}
-.mw-navs{display:grid;gap:28px;margin:0 auto;padding:20px 16px 48px}
-.mw-navs__item{display:grid;gap:8px;min-width:0}
-.mw-navs__item h2{display:flex;align-items:baseline;gap:8px;margin:0;font-size:13px;font-weight:600}
-.mw-navs__item h2 span{color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+body.mw-navs-page{margin:0;background:var(--paper);color:var(--ink)}
+.mw-navs{display:grid;gap:42px;margin:0 auto;padding:4px 0 48px}
+.mw-navs__item{display:grid;gap:10px;min-width:0}
+.mw-navs__item h2{margin:0;font-size:15px;font-weight:560;letter-spacing:-.01em}
+.mw-navs__item h2 span{display:none}
 .mw-navs__note,.mw-navs__state{margin:0;color:var(--muted);font-size:12px;line-height:1.5;max-width:72ch}
 .mw-navs__state{margin-top:4px;font-weight:500;color:var(--ink-soft)}
-.mw-navs__stage{display:grid;gap:10px;min-width:0;padding:12px;border-radius:var(--r-card,12px);background:var(--desk);box-shadow:inset 0 0 0 1px var(--line)}
+.mw-navs__stage{display:grid;gap:14px;min-width:0;padding:clamp(12px,3vw,28px);border-radius:16px;background:color-mix(in srgb,var(--ink) 3.5%,var(--paper))}
+.mw-navs__item[data-nav-specimen="titlebar"]{order:-1}
+.mw-navs__item[data-nav-specimen="titlebar"] .mw-navs__stage{gap:10px}
+.mw-navs__item[data-nav-specimen="titlebar"] .mw-navs__window{margin-block-end:14px;box-shadow:0 6px 18px -10px color-mix(in srgb,var(--ink) 22%,transparent)}
 .mw-navs__stage>.mw-menu{justify-self:start}
 .mw-navs__row{display:flex;align-items:center;gap:8px;min-width:0}
 .mw-navs__row--end{justify-content:flex-end}

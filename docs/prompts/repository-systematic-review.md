@@ -20,7 +20,7 @@ When reviewing a pull request (as opposed to a repository-wide pass), review onl
 
 ## 1. Establish the situation, your authority and who owns what
 
-- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and [DESIGN.md](../../DESIGN.md), the development Skills ([plugin](../../skills/molis-plugin-dev/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
+- Read the rules (`AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md)), architecture docs, protocols, the relevant specs and [DESIGN.md](../design/DESIGN.md), the development Skills ([design](../../skills/molis-design-ui/SKILL.md), [plugin](../../skills/molis-plugin-dev/SKILL.md), [Prologue AI](../../skills/molis-prologue-ai/SKILL.md)). Check branches, worktrees, uncommitted changes and work in progress by other sessions ([parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Where another task owns an area, hand over the concrete problem, evidence and acceptance to its owner instead of changing it yourself. A handover is not a fix; record the real state and the owner.
 - Protect other people's work: never reset a worktree, overwrite unrelated changes or commit a mixed change set. Create pre-warmed worktrees with `pnpm worktree:new <lane>` (`--from <ref>` for stacked branches), keep hub-file changes inside dedicated Contract/Foundation PRs, allow file-disjoint lanes (and parallel writer subagents on non-overlapping subdirectories) to progress concurrently, and follow role-based session hygiene (writer/lane sessions stay short and close once their PR completes; Coordinators stay persistent by staying thin — short summaries + `#seq` refs only, never pasting large files or logs inline, running `/compact` at wave boundaries; see [parallel development](../system/PARALLEL-DEVELOPMENT.md)).
 - Keep one short spec with the goal, scope, sources of truth, owners, order and acceptance. Do not create piles of progress files.
@@ -159,18 +159,16 @@ For each shared or pushed-down capability, state its consumers, contract, depend
 
 ## 9. Front-end quality, interaction and user flow
 
-Read [DESIGN.md](../../DESIGN.md) and use the component catalog (`/__ui/catalog`). Judge real pages and real operations; "it opens and clicks" is not done.
+Use the [design guide](../design/DESIGN.md) to evaluate the task and its [interaction states](../design/DESIGN.md#interaction). Check the rendered product path and use `/__ui/catalog` to compare component behavior. Separate product requirements and reproducible regressions from taste, catalog readings and planned work.
 
-Check hierarchy, layout, type, spacing, colour, icons and motion; simplicity without hiding needed information; density; primary, secondary and destructive actions; duplicated cards, excess borders, dead whitespace and needless layers; consistency of pages, components, terms and interactions; dialogs, drawers, tabs and pages used sensibly; narrow widths, long text, scrolling, focus, keyboard and basic accessibility; loading, empty, failure, partial success, no permission and offline states; flicker, layout shift, lost input and duplicate submission.
-
-Text, language and appearance ([text and appearance](../../skills/molis-plugin-dev/text-and-appearance.md)):
+Check [localization](../../skills/molis-plugin-dev/text-and-appearance.md) in the actual UI.
 
 - the product supports Chinese, English and Japanese in parallel and must extend to more languages: flag any new binary language branch (`=== "en"`, `startsWith("zh")`) and any hard-coded locale format (`Intl.DateTimeFormat("zh-CN")`, `.toLocaleString("en-US")`, `<html lang="zh-CN">`, `.join("、")`);
 - UI text uses `t("<owner>.<place>.<element>", params)`; dates and numbers use the SDK `format` helpers; stored text is kept as `OwnedTextRef` / `TextRef`, never as a translation; logic never depends on a translated string; half sentences are not concatenated; the user's own content is not translated;
 - errors reach the UI as structured `ActionError` translated at the exit, never raw codes, paths or text in another language;
 - colours and fonts come only from semantic variables;
 - switching language reloads the page with drafts restored and no leftovers of the old language; check all three languages and three widths, light and dark;
-- copy follows the five measures (gentle, restrained, precise, neutral, discreet about internals) and the [glossary](../system/GLOSSARY.md), with no architecture or AI-engineering jargon.
+- copy follows the [writing guidance](../design/DESIGN.md#copy) and [glossary](../system/GLOSSARY.md).
 
 Walk the user path: find the feature → understand it → meet prerequisites → act → confirm the result → continue. Check first-run guidance, examples, defaults and empty-state actions, and that finishing a setup or grant returns to the original task with its context. Check that project, account, selection and drafts survive across pages and plugins, and that back, cancel, close, undo and re-entry behave as expected. Experienced users need shortcuts. Plugins only provide content in workbench slots; they do not open whole pages or hijack the window (exceptions in [shell page exceptions](../../specs/shell-page-exceptions/spec.md)).
 
@@ -239,7 +237,7 @@ Docs, handbooks, package READMEs, review prompts (`docs/prompts/`) and the three
 
 - [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) covers owners, protocols, registration, discovery, external entries, permissions, events, data, lifecycle, front-end experience, testing, docs and release assets, and every new multi-plugin scenario's opt-in manifest block. Plugin Studio uses the same guidance as Advanced Settings in the builder prompt, so a change there changes how plugins are generated: verify it in the Isolated Test Sandbox.
 - [`skills/molis-prologue-ai/`](../../skills/molis-prologue-ai/SKILL.md) and the [Prologue AI handbook](../platform/PROLOGUE-AI.md) cover product, host, plugin, domain module and Prologue responsibilities; the call chain from user trigger to artifact; a minimal complete example with real file locations; model, credentials, context, tools, permission, budget and usage; registration and events; streaming, structured output, errors, cancellation, timeouts and recovery; common mistakes, testing and acceptance.
-- [`DESIGN.md`](../../DESIGN.md) covers UI, design, motion, type, settings pages and appearance.
+- [The design skill](../../skills/molis-design-ui/SKILL.md) routes interface tasks to [the shared design guide](../design/DESIGN.md). Check the relevant decisions, component choices and interaction paths there.
 
 The handbook explains architecture and examples; the Skill guides execution; they link to each other instead of copying. Examples must match the real API; unsupported capabilities are not written as implemented. Check paths, links and trigger descriptions by walking representative development scenarios. Quality standards that are not `C-01..C-12` belong here, as soft guidance, not as runtime blocks.
 

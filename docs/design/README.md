@@ -1,21 +1,28 @@
-# 设计参考与原型（现役索引）
+# 界面设计与原型
 
-生产 UI 的权威规范见根目录 [DESIGN.md](../../DESIGN.md)，生产控件实件以组件板 `/__ui/catalog` 为准。本目录里的内容仅作**设计探路与视觉参考**，与生产规范冲突时以 `DESIGN.md` 为准。
+[统一设计指南](DESIGN.md)是工作台、插件和组件板共同的设计依据。设计和评审从这里开始。
 
-2026-11-21 按[路线书决定 60](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)收口存量原型：4 套原型工具统一收归 [`kit/`](kit/README.md)，已落地或被取代的 50 份历史设计稿全部移入 [`archive/`](archive/README.md)，主目录只保留 **9 个高信噪比现役目录**；此后新增的定样记在第 3 节。
+- **组织内容**　[场景与布局](DESIGN.md#composition) · [组件选择](DESIGN.md#components) · [表格与卡片](DESIGN.md#tables-and-cards) · [图表](DESIGN.md#data-charts)
+- **处理层次**　[颜色、边界与光影](DESIGN.md#appearance) · [动效](DESIGN.md#motion) · [文案](DESIGN.md#copy)
+- **走通操作**　[交互与恢复](DESIGN.md#interaction) · [焦点与可访问性](DESIGN.md#focus-and-accessibility) · [工作台与插件](DESIGN.md#surfaces) · [验收](DESIGN.md#verification)
+
+开发时用[设计 Skill](../../skills/molis-design-ui/SKILL.md)定位任务，在[组件板](../../tooling/design-board/README.md)试用共享部件。下面的原型供比较方案和追溯决定，正式页面的交付情况查对应任务与实现。
+
+2026-11-21 按[路线书决定 60](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-60)收口存量原型：4 套原型工具统一收归 [`kit/`](kit/README.md)，已落地或被取代的 50 份历史设计稿全部移入 [`archive/`](archive/README.md)。此后新增的定样记在第 3 节。
 
 ## 1. 唯一共享原型实件（画新原型只引这里）
 
 - [组件板实件 kit](kit/README.md) — `pnpm build && node docs/design/kit/build.mjs` 一键生成全量 `kit.css / kit.js / settings.css` 与 `dist/`，取代已归档的 `_catalog`、`component-board`、`coding-frame`、`assistant-cards`
 
-## 2. 现行视觉与壳层基准（2 份）
+## 2. 视觉与壳层参考
 
+- [组装层设计语言对照稿](composition-language/README.md)展示同一组内容的不同排法。现行口径见[页面组合](DESIGN.md#composition)，采用情况见[组件板任务](../../specs/catalog-consolidation/spec.md)。
 - [逐屏打磨第一轮：高保真样稿（含第十三版底栏 `helm.html`）](screen-polish/README.md)
 - [Folio 配色定样](folio-baseline/README.md)
 
-## 3. 未落地待实施原型
+## 3. 按任务查找原型
 
-> 注：不再手写固定份数以免与目录漂移；以下仅列仍有效待实施的原型。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
+> 注：不再手写固定份数以免与目录漂移；以下按任务列出参考稿，实施状态以对应规格和代码为准。`plugin-studio-main-path` 与 `studio-package-install` 已被[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)（无插件版本号、创作台重塑为特化 Coding Agent）取代，移列下方「历史归档与决定 70 已取代原型」。
 
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
@@ -24,7 +31,6 @@
 - [运行与恢复定样（第 25、26 批）](runtime-and-recovery/README.md)
 - [主线：顶部事项切换定样（第 37-2 批）](work-mainline-switch/README.md)
 - [Jelly 瘦身定样（第 112-2 批，用户选方案 B：日历旁放当天）](jelly-slim/README.md) — 2026-11-26 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档
-- [组装层设计语言定样（可点，待用户定方向）](composition-language/README.md) — 2026-12-04 新增：怎样把控件拼成一页（一张纸、一个主角、一条线），含「现在 / 新」对照和每屏预算
 - [待办详情页定样（可点，已定稿）](todo-detail/README.md) — 2026-11-21 新增，实现与定样同一个 PR；落地核对完后按决定 60 移入归档
 
 ## 4. 历史归档与决定 70 已取代原型

@@ -1,5 +1,5 @@
-import { checkLocalStructure, listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec } from "@prologue/sdk";
-import type { PrologueStructuredRequest } from "../inference.js";
+import { listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec } from "@prologue/sdk";
+import { checkPrologueLocalStructure, type PrologueStructuredRequest } from "../inference.js";
 
 /**
  * How a schema-shaped answer is asked for (decision Q7, hardcoding remediation W0-1b): the most reliable path the protocol declares.
@@ -45,6 +45,6 @@ export function toolFreeInstructions(prompt: string, route: StructuredRoute) {
 }
 
 /** The text checked against the schema the way Prologue's local check reads it; undefined when it does not fit. */
-export function locallyChecked(text: string, schema: JsonSchema): { value: unknown } | undefined {
-  try { return checkLocalStructure(text, schema); } catch { return undefined; }
+export function locallyChecked(text: string, schema: JsonSchema, accepts?: PrologueStructuredRequest["accepts"]): { value: unknown } | undefined {
+  try { return checkPrologueLocalStructure(text, schema, accepts); } catch { return undefined; }
 }

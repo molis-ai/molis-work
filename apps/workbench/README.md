@@ -49,7 +49,7 @@ Goal 后台刷新由工作台判断实际正文及祖先窗格的可见性，Goa
 
 内置同步集合只在 `BUILTIN_PLUGIN_CATALOG` 登记。Module 项目内容用 `project-sections` 描述符列出公开 owner 身份、资产种类和技术日志命名，不在工作台导入 Module 实现；Host 在既有项目库组合根解析 owner 定义，调用公共 Storage 的事务组装。声明与发现本身不打开库、不授予同步权限。
 
-改共享控件或列表交互时，建议对照 `/__ui/catalog`（见 [CLI 与开发 · 前端与控件板](../../docs/cli-and-development.md#前端与控件板)），达标标本补进 Design System Catalog。
+共享控件与交互按[设计指南](../../docs/design/DESIGN.md)选择。改动共享部件先对照 `/__ui/catalog`，达标的通用变体补到[组件板](../../tooling/design-board/README.md)。
 
 组件板里工作台的那一半只在开发态存在（`BLIND-27`）：设计系统标本已独立到开发专用包 `tooling/design-board`（`@molis-ai/molis-work-design-board`，仅挂 `devDependencies`），工作台的标本、框架页与它们的示范程序都在 `src/board/`（浏览器程序在 `src/board/browser/`），由 `tsconfig.board.json` 与 `tooling/build-client.mjs` 编进 `dist-board/`，入口是子路径 `./board`；`files` 只发 `dist`，安装包与桌面载荷不带它，宿主只在开发者模式下按需加载。标本用到的产品部件统一从子路径 `./board-parts`（`src/board-parts.ts`）取，缺的在那里补一行，不相对引用 `src/` 里的产品文件；产品代码不 import `./board` 或 `./board-parts`。组件板的词在 `resources/locales/catalog/`，只由 `src/board/board-text.ts` 按需读，生产启动不打开它。
 
@@ -109,7 +109,7 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
 - 不变量：
   - 页内确认统一走 `pageConfirm()`：工作台与壳层页面（设置、账号、离开未存草稿提示等）一律调用 `apps/workbench/src/browser/page-dialog.ts` 的 `pageConfirm()`（默认焦点在取消、`⌘+Enter` 提交、`Esc` 归还焦点、支持 `AbortSignal`），**严禁调用浏览器原生 `window.confirm` / `window.alert` / `window.prompt`** 或自写 `<dialog>`；插件页面统一使用 `host.confirm()` / `host.prompt()`。
   - 项目设置的插件启用提交该按钮渲染时的安装编号与包内容摘要（插件无版本号、无运行期签名）。过期响应由原请求报告，按钮不换用更新的安装重试。个人空间（`projects/personal/`）的启用沿现有宿主设置动作。
-  - 窄屏仍显示完整内容（`DESIGN.md` Layout、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。
+  - 窄屏仍显示完整内容（[布局与滚动](../../docs/design/DESIGN.md#surfaces)、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。
   - 快捷键召唤的侧栏工具（Manifest `ui.views[].keys`，如 Issue 的 `Mod+Shift+I`）是开关：按钮或组合键打开它的侧栏视图并把键盘送进视图文档，从视图里再按一次收起。组合键在同源框架里（侧栏视图、嵌入窗格）由 `homeToolKeysScript()` 转交给外壳；从视图里收起时键盘回到打开它的地方，打开前没有焦点就离开侧栏；带组合键的视图在页面空闲时预载，第一次按下就可用。视图可回报 `molis:side-status`（`busy` / `attention`），外壳在它的页签和按钮上标点，侧栏收起时也看得到。验证见 `tests/security-invariants-pane-messages.test.ts`。
   - 可见插件页面的非终端内容中，`Mod+K` 与 `Mod+F` 经同一 plugin-frame 桥进入外壳的全局搜索，分别保留开关与打开／聚焦语义。组合由可信外壳提供；子页已处理、组合输入、重复键和终端目标不转发。嵌套侧栏搜索还需核对同源、真实来源框、当前打开且可见的非 inert 页，不接受消息自报身份。原 Home 工具键与讨论页召回路径保持。安全回归见 `tests/security-invariants-pane-messages.test.ts`（RAC-2801、2802）。
   - 侧栏脚本（`side-panel*.ts`）发出时去掉整行注释：说明留在源码里，不进页面资源。
@@ -143,7 +143,7 @@ Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，�
 - 助理失败响应按共同错误体读取：`code` 在顶层，恢复工作与修复入口只从 `details.work` / `details.action` 取。保留原文草稿、同一 work、请求标识及结果未知时的恢复；改动这条路径跑 `node scripts/run-tests.mjs tests/assistant-island-script.test.ts tests/assistant-input-correct.test.ts`。
 - 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/model-first-setup.e2e.test.ts tests/assistant-send-intent.e2e.test.ts tests/settings-return-trips.e2e.test.ts`；改到进入工作台之前的页面再加跑 `tests/project-arrival-chooser.test.ts tests/project-brief.test.ts tests/project-arrival.e2e.test.ts tests/onboarding-journey.e2e.test.ts`（后两个检查每屏在各宽度、明暗下没有元素重叠、被裁、够不着）。
 - 上述跨请求目标或标签恢复改动再加跑：`node scripts/run-tests.mjs tests/tab-workspace-ops.test.ts tests/workbench-browser-targets.e2e.test.ts`。浏览器用例只用临时 Home 与本地站点，在原请求/响应上设 barrier，核对页面状态和原对象的 Host/Runtime 事实；须在共同请求助手装配完成后运行。
-- 相关手册：[DESIGN.md](../../DESIGN.md)、[specs/craft-finish/spec.md](../../specs/craft-finish/spec.md)、[docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、[skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- 相关手册：[DESIGN.md](../../docs/design/DESIGN.md)、[specs/craft-finish/spec.md](../../specs/craft-finish/spec.md)、[docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、[skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 独立插件资源和插件界面没有时限（决定 70）：加载 10 秒还没就绪只在界面上说「还在加载」（`slowSurface`，可关；插件界面还能「重新加载」，结束这次尝试、旧尝试迟到的就绪不再挂上），不判失败、不移除脚本或界面，迟到的就绪照常挂上并收起提示；提示在时，加载守卫从界面根挪到除提示外的全部子节点（含之后插入的插件 frame），ready 前插件仍不可点、不可聚焦。真正的失败（资源取不到、入口缺失、插件报 failed、握手被拒）照旧立即失败并提供原资源重试入口；重试不重派业务动作。还在取的脚本不提供重新加载（第二个请求会让同一脚本运行两次）。Host 关闭释放等待中的资源与定时器，旧请求迟到不重复挂载；已打开界面和最近选择沿用原实例。
 

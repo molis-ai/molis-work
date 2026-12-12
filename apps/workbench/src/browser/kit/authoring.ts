@@ -1,6 +1,6 @@
 import { bothWord, sceneWord, skillScenes } from "./scenes.js";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { SkillAuthoredFields, SkillAuthoredSource, SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillAuthoredFields, SkillAuthoredSource, SkillFieldsProposal, SkillCatalogEntry, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderTextCount } from "@molis-ai/molis-work-design-system/capability-pack";
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system/navigation";
 import { renderAlert, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -30,7 +30,7 @@ export const setState = (project: string, skill: SkillCatalogEntry, state: Skill
 export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
   page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });
 /** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
-export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillAuthoredFields>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
+export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillFieldsProposal>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 
 /** A Skill's writable fields alone, to start the form from what was read, or to put a deleted one back. */
 export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields => ({ name: source.name, description: source.description, applies_to: source.applies_to, body: source.body,

@@ -29,7 +29,7 @@ export interface WorkbenchRendererPorts {
   /** Active non-production environment badge displayed by the shell when running in dev or test. */
   environmentName?(): "dev" | "test" | undefined;
   appearance?: WorkbenchAppearancePorts;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
   catalogTextPacks: ProjectSettingsPagePorts["catalogTextPacks"];
 }
 

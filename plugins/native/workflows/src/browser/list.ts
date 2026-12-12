@@ -34,7 +34,10 @@ export function drawList(page: WorkflowsPage) {
         + `<span class="wf-row__title"><span>${esc(flow.title || uiText.text("workflows.flow.untitled"))}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
     }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
   // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
+  const focus = document.activeElement;
+  const id = focus instanceof HTMLElement && listEl.contains(focus) ? focus.dataset.wfOpen : undefined;
   setHtmlIfChanged(listEl, html);
+  if (id && !focus?.isConnected) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 }
 
 /** The button that reads the next page of a list. */

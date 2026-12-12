@@ -54,6 +54,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     prompt.recordUse();
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-    return { text: result.value, ...pluginModelValue(structured, result.structured), usage: used !== undefined && output !== undefined ? { input: used, output } : null };
+    return { text: result.value, truncated: result.kept === "truncated", ...pluginModelValue(structured, result.structured),
+      usage: used !== undefined && output !== undefined ? { input: used, output } : null };
   } finally { lifetime.dispose(); }
 }

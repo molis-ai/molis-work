@@ -275,7 +275,7 @@ export function slashSession(state: EditorState): SlashSession | null {
   if (!parent.isTextblock || parent.type.spec.code || insideTable($from)) return null;
   const before = parent.textBetween(0, $from.parentOffset, "\n", "\ufffc");
   const matched = /\/([^\s/]*)$/u.exec(before);
-  if (!matched || matched.index == null) return null;
+  if (!matched || (matched.index > 0 && !/\s/u.test(before.charAt(matched.index - 1)))) return null;
   const query = matched[1] ?? "";
   let fromOffset = matched.index;
   if (fromOffset > 0 && /\s/u.test(before.charAt(fromOffset - 1))) fromOffset -= 1;

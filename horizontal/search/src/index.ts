@@ -461,11 +461,18 @@ export class SearchService {
   private async refreshKnown(pending: ProviderSequences): Promise<void> {
     const scopes = refreshScopes(this.options.index.sources(), pending);
     await Promise.all([...scopes].map(([scope, providers]) => queueScopeRefresh(this.refreshingScopes, scope, async () => {
-      if (this.closed || (this.options.canBackgroundRefresh && !this.options.canBackgroundRefresh(scope))) return;
+      const allowed = () => !this.closed && (this.options.canBackgroundRefresh?.(scope) ?? true);
+      if (!allowed()) return;
       try {
-        const owner = this.owner(scope);
-        const directory = indexDirectory(await owner(), scope);
-        if (this.closed || (this.options.canBackgroundRefresh && !this.options.canBackgroundRefresh(scope))) return;
+        const observedAt = this.changeSeq;
+        const access = await this.options.indexer(scope);
+        // Discovery can start providers. The project may have gone idle while obtaining the caller.
+        if (!allowed()) return;
+        const views = await access.client.discover(access.caller);
+        if (!allowed()) return;
+        const snapshot = { access, views, observedAt };
+        const owner = async () => snapshot;
+        const directory = indexDirectory(snapshot, scope);
         const dirty = directory.sources.filter(source => providers.has(source.reference.provider_id));
         await this.removeSources(disabledSearchSources(this.options.index, dirty), directory.observedAt);
         await this.reconcile(scope, directory);

@@ -100,14 +100,18 @@ function registerPersonal(service: ActionService, memos: Note[]) {
 
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
 
-async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID; projectTitles?: Record<string, string>; onError?: (error: unknown, where: string) => void } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { beforeIndexer?: () => Promise<void>; canBackgroundRefresh?: () => boolean; background?: (run: () => Promise<void>) => Promise<void>; clock?: () => number; personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID; projectTitles?: Record<string, string>; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
   // The kernel's dispatch alone: an enabled plugin in its own space reaches another provider's action by default (113 P 0a, PW-6).
   const actions = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
   const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
-    indexer: async project_id => ({ client: actions, caller: owner(project_id) }), personalSpace: options.personalSpace, projects: async () => Object.entries(options.projectTitles ?? {}).map(([project_id, title]) => ({ project_id, title, open: true })), ...(options.onError ? { onError: options.onError } : {}) });
+    canBackgroundRefresh: options.canBackgroundRefresh, background: options.background,
+    indexer: async project_id => {
+      if (options.beforeIndexer) await options.beforeIndexer();
+      return { client: actions, caller: owner(project_id) };
+    }, personalSpace: options.personalSpace, projects: async () => Object.entries(options.projectTitles ?? {}).map(([project_id, title]) => ({ project_id, title, open: true })), ...(options.onError ? { onError: options.onError } : {}) });
   let search = make();
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
   return {
@@ -1047,4 +1051,33 @@ test("SLIM-20-L1s a keyset continuation reads only its page of bodies and surviv
   assert.deepEqual(search(first.next_cursor).matches.map(row => row.object_id), ["3", "4", "5"]);
   assert.equal(folded, length * 3);
   assert.equal(rankings, 2, "interleaving another query must not recompute FTS relevance on continuation");
+});
+
+test("a background refresh that lost its project while getting its caller never discovers providers", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let active = true, hold = false, finished: Promise<void> | undefined;
+  const f = await fixture(t, {
+    canBackgroundRefresh: () => active,
+    background: run => finished = run(),
+    beforeIndexer: async () => { if (hold) { entered.resolve(); await resume.promise; } },
+  });
+  const notes = source([{ id: "first", title: "first", body: "existing text", version: 1 }]);
+  register(f.actions, notes, { provider_id: "notes", project_id: "a" });
+  assert.deepEqual(ids(await ask(f, owner("a"), "existing", { scope: "project" })), ["first"]);
+  const discovery = t.mock.method(f.actions, "discover");
+  hold = true;
+  f.search.markChanged("notes", "a");
+  t.mock.timers.tick(5);
+  await entered.promise;
+  active = false;
+  resume.resolve();
+  await finished;
+  assert.equal(discovery.mock.callCount(), 0);
+  assert.equal(notes.lists, 1);
+  active = true;
+  f.search.markChanged("notes", "a");
+  t.mock.timers.tick(5);
+  await finished;
+  assert.equal(discovery.mock.callCount(), 1);
 });

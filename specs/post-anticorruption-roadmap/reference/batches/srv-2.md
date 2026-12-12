@@ -4,6 +4,8 @@
 
 <a id="srv-2"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 主干里已有一套本机联调过的个人同步底座（`#1877`）。本批不推倒重写，而是按 [SRV-1](srv-1.md)（`W0-S`）冻结的契约与[决定 86](../decisions.md#decision-86) 推进：**先合 `SRV-2-A` 同步核心小 PR，再将 `SRV-2-B` 按平台集合与单个核心插件拆成互不重叠的独立小 PR 并行经 Merge Queue 合入**（严禁把多个插件扫进 1 个大 PR）：
@@ -52,6 +54,8 @@
 
 本 PR 交付：
 1. `SRV-2-A` 同步传输、Outbox 与大附件冲突底座（#srv-2-item-1）：补齐独立服务、Outbox／回执、在途撤权、按决定 70 D-45 落地服务端按套餐配额（配合 113-6/113.1 已彻底清零客户端 100_000_000 硬限）、事件驱动＋空闲退避（取代 15s 机械轮询）、正文即时同步＋>256 KiB 大附件 R2 分片按需下载／断点续传与离线冲突双版本保留，焊死「附件未全部传完不得显示全部已同步」。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `SRV-2-B`（按单插件与平台集合拆独立小 PR 并行，不再扫成一个大 PR）
@@ -63,6 +67,8 @@
 
 本组小 PR 交付：
 1. `SRV-2-B` 首批核心集合接入与线上字节验收（#srv-2-item-3）：先确认左下账户条头像状态点与菜单同步行差异定样（决定 53 ⑧，zh/en/ja 三语）；接入 system.artifacts、system.shelf、system.characters 及 Todo、Pages（按决定 84 R-19 直接采用 SRV-1-2 统一 snapshot+delta 格式供 SRV-3-A 复用）、Schedule、112-2 瘦身后 4 表 Jelly、可选 Goals 等分区集合，按决定 70 D-45 落实新启用插件默认加入同步及默认关闭的独立口令端到端加密同步模型密钥可选项（严守 C-02 云端零明文；一键清理回收站与旧版本按决定 84 M-10 移交 SRV-5-A 随云回收站交付）；验 partition_plugins V4、personSettings portable:true、推送引用按原件与目标分区确定只算一份、产物按资产 UUID 上传下载（决定 72） 与休眠分区零唤醒拉取；严守明文密钥／令牌／本地目录／外部会话零出站（G5）、observation.db 与 evaluation.db 默认留本机不同步、记忆遗忘墓碑跨端同步防旧端复活，并在真实部署服务上完成成果库附件完整字节往返验收。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [SYNC]: ../../../personal-cloud-sync/spec.md

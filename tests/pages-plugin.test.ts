@@ -1956,6 +1956,9 @@ test("斜杠在嵌套块和半句话里都能换块，代码和表格里保持�
   assert.equal(kept.doc.child(0).child(0).textContent, "留下");
   assert.equal(kept.doc.child(0).child(1).type.name, "heading");
 
+  for (const value of ["资料/预算.xlsx", "价格 3/4", "https://example.org/path"]) {
+    assert.equal(slashSession(atEnd(pagesSchema.node("doc", null, [para(value)]), value)), null);
+  }
   const partial = atEnd(pagesSchema.node("doc", null, [para("写到一半 /标题")]), "写到一半 /标题");
   assert.equal(slashSession(partial)?.replacesRow, false);
   assert.equal(slashSession(partial)?.query, "标题");

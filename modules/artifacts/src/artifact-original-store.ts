@@ -13,7 +13,7 @@ import type { HomeStoreDeclaration } from "@molis-ai/molis-work-contracts/platfo
  * `original_file.data_base64`; a bigger one is kept here and the version names it by `sha256` and `size_bytes`. Both shapes are
  * current: which one a version has follows from the original's size, so no version is ever rewritten from one to the other.
  */
-export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
+export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 /** This store in the Home's store registry: `artifacts/projects/<project>/originals/<sha256>`. */
 export const ARTIFACTS_HOME_STORE: HomeStoreDeclaration = { path: "artifacts" };

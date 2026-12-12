@@ -138,6 +138,13 @@ export function registerOnboardingStagingCleanup(home: string, periodic: Periodi
   void run().catch(error => hostLog.warn("onboarding", "staging_cleanup_failed", error));
 }
 
+function keepPreviousSummary(journey: ContextJourney): void {
+  if (!journey.summary) return;
+  const { title, body, truncated } = journey.summary;
+  journey.stale_summary = { title, body, truncated, at: journey.updated_at, model: journey.model };
+  journey.summary = null;
+}
+
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = readContextJourney(home, id);
   if (journey.requires_reselection) throw new Error(journey.error!);
@@ -148,8 +155,7 @@ export function selectContextSources(home: string, id: string, input: Record<str
   });
   journey.scope_delta = computeScopeDelta(journey);
   if (journey.summary && journey.scope_delta && (journey.scope_delta.added_count > 0 || journey.scope_delta.removed_count > 0)) {
-    journey.stale_summary = { title: journey.summary.title, body: journey.summary.body, at: journey.updated_at, model: journey.model };
-    journey.summary = null;
+    keepPreviousSummary(journey);
   }
   journey.auto_start = input.auto_start === true;
   journey.previewed = input.previewed === true;
@@ -208,8 +214,7 @@ export async function decideContextSecret(
     decision === "strip" || decision === "raw" || (decision === "exclude" && journey.phase === "failed" && !remainingHeld && hasReadable)
   ));
   if (reorganize && journey.summary) {
-    journey.stale_summary = { title: journey.summary.title, body: journey.summary.body, at: journey.updated_at, model: journey.model };
-    journey.summary = null;
+    keepPreviousSummary(journey);
     journey.phase = "failed";
   } else if (!reorganize && decision === "exclude" && journey.phase === "failed" && !remainingHeld && !hasReadable) {
     journey.error = "已排除疑似密钥文件；当前没有其余可读材料，请返回调整来源或直接创建空白项目。";
@@ -277,11 +282,8 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
   if (!journey.sources.some(s => s.selected)) throw new Error("请选择至少一个来源，或创建空白项目");
   const runEpoch = (journey.epoch ?? 0) + 1;
   journey.epoch = runEpoch;
-  if (journey.summary) {
-    journey.stale_summary = { title: journey.summary.title, body: journey.summary.body, at: journey.updated_at, model: journey.model };
-  }
+  keepPreviousSummary(journey);
   journey.phase = "reading";
-  journey.summary = null;
   journey.error = null;
   journey.failure_kind = null;
   journey.late_ignored = null;
@@ -343,7 +345,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     reachedModel = true;
     // Drafts come from the same materials, beside the overview; a failure there never stops the overview.
     const drafts = draftFromMaterials(home, journey, unique, signal, ports, save, sessionGuard);
-    const answer = await summarizeContext(home, unique, ai, journey, signal, save, sessionGuard).finally(() => drafts);
+    const { answer, truncated } = await summarizeContext(home, unique, ai, journey, signal, save, sessionGuard).finally(() => drafts);
     await sessionGuard?.check();
     signal.throwIfAborted();
     if (!isCurrent()) throw STALE_EPOCH;
@@ -356,7 +358,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
         ref.used_in_summary = (source !== sessionSource || Boolean(sessionGuard)) && !ref.duplicate_of && citedLabels.has(ref.label);
       }
     }
-    journey.summary = { title: proposal?.title ?? "", body: proposal?.body ?? answer.value,
+    journey.summary = { title: proposal?.title ?? "", body: proposal?.body ?? answer.value, truncated,
       references: unique.map(ref => ({ ...ref, used_in_summary: citedLabels.has(ref.label) })) };
     journey.stale_summary = null;
     journey.scope_delta = null;
@@ -439,7 +441,7 @@ async function* materialEvidence(home: string, id: string, references: ContextRe
   }
 }
 async function* noteEvidence(home: string, id: string, notes: { labels: string[]; key: string }[]): AsyncGenerator<Evidence> {
-  for (const note of notes) yield { labels: note.labels, body: (await readStagedNote(home, id, note.key)) ?? "" };
+  for (const note of notes) yield { labels: note.labels, body: (await readStagedNote(home, id, note.key))?.body ?? "" };
 }
 /**
  * Consecutive evidence in batches whose serialized size stays within one model call. A part that is larger on its own (a long title
@@ -469,13 +471,13 @@ async function summarizeContext(
   signal: AbortSignal,
   save: () => unknown,
   sessionGuard?: SessionReadGuard,
-): Promise<OnboardingModelAnswer> {
+): Promise<{ answer: OnboardingModelAnswer; truncated: boolean }> {
   const cacheKey = JSON.stringify([journey.model, references.map(r => [r.source_id, r.version, r.label]), ...(sessionGuard ? [sessionGuard.revision] : [])]);
   if (journey.synthesis?.key !== cacheKey || !Array.isArray(journey.synthesis.notes)) journey.synthesis = { key: cacheKey, stage: 1, completed: 0, total: 0, notes: [], batches: { done: 0, all: 0 }, timing: { ms: 0, calls: 0 } };
   const checkpoint = journey.synthesis;
   // Every call of the summary, done and to come: the rounds before this one, this one, and the estimated rest. Counted again on
   // every pass (notes staged by an earlier pass count as done without a call), so a restart never counts a batch twice.
-  let before = 0, shrink = NOTE_SHRINK;
+  let before = 0, shrink = NOTE_SHRINK, notesTruncated = false;
   const count = () => { checkpoint.batches = { done: before + checkpoint.completed, all: before + checkpoint.completed + summaryCallsLeft(checkpoint.total, checkpoint.completed, shrink) }; };
   // Registered instructions (editable in “Prompt 与 Character”), then this batch's materials, fenced under the fixed notice (S-13).
   const wrap = ({ prompt_id }: OwnedPrompt, data: unknown): PromptCall => ({ prompt_id, data: fencedMaterials(data, "MATERIALS_" + randomUUID()) });
@@ -504,7 +506,7 @@ async function summarizeContext(
         const answer = await timedCall(checkpoint.timing, () => complete(ONBOARDING_NOTES, batch));
         signal.throwIfAborted();
         // The note is kept as the model wrote it, whatever its shape (decision 70): the final proposal reads it as material.
-        note = answer.value;
+        note = { body: answer.value, truncated: answer.kept === "truncated" };
         await stageNote(home, journey.id, bKey, note, async () => {
           await sessionGuard?.check();
           signal.throwIfAborted();
@@ -514,7 +516,8 @@ async function summarizeContext(
         if (!checkpoint.notes.includes(bKey)) checkpoint.notes.push(bKey);
         if (checkpoint.redo) checkpoint.redo = checkpoint.redo.filter(k => k !== bKey);
       }
-      const batchIn = JSON.stringify(batch).length, noteOut = JSON.stringify({ labels, body: note }).length;
+      notesTruncated ||= note.truncated;
+      const batchIn = JSON.stringify(batch).length, noteOut = JSON.stringify({ labels, body: note.body }).length;
       notes.push({ labels, key: bKey, shrank: noteOut < batchIn }); inSize += batchIn; outSize += noteOut;
       checkpoint.completed++; shrink = Math.min(0.5, Math.max(0.02, outSize / inSize)); count(); save();
     }
@@ -535,7 +538,7 @@ async function summarizeContext(
   signal.throwIfAborted();
   await sessionGuard?.check();
   checkpoint.completed = 1; checkpoint.batches = { done: before + 1, all: before + 1 }; save();
-  return result;
+  return { answer: result, truncated: notesTruncated || result.kept === "truncated" };
 }
 
 /**

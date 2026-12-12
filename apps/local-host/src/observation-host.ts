@@ -15,7 +15,6 @@ import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { hostLog } from "./host-log.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
@@ -45,15 +44,14 @@ export interface HostObservation {
 /**
  * The person removed a plugin and chose to delete its data (or later discarded data they had kept): its records go, and the content of the
  * calls it answered or made (§6). `project_id`: a project-level installation, only that project's. An installation is also named
- * by the provider it answers as (`resolveActionProviderId`). Never throws: what could not be cleared stays for the next clean-up.
+ * by the provider it answers as (`resolveActionProviderId`). Propagate failure so uninstall retains its pending cleanup.
  */
 export function observationPluginDataCleared(home: string, record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "execution">, projectId?: string): void {
   const purge: PluginPurge = { plugin_id: record.plugin_id, install_ids: [record.install_id],
     provider_ids: [...new Set([record.install_id, resolveActionProviderId(record)])], ...(projectId ? { project_id: projectId } : {}) };
   const live = liveObservation(home);
   if (live) { live.pluginPurged(purge); return; }
-  try { purgeObservationPluginFile(home, purge, new Date().toISOString()); }
-  catch (error) { hostLog.warn("observation", "plugin_purge_failed", error); }
+  purgeObservationPluginFile(home, purge, new Date().toISOString());
 }
 
 /** The entry of work a clock started (a fallen-due reminder or scheduled wakeup): the observation entry kind, not a plugin. */
@@ -249,8 +247,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
       projects.set(projectId, "user");
     },
     pluginPurged: purge => {
-      try { layer.purgePlugin(purge); }
-      catch (error) { hostLog.warn("observation", "plugin_purge_failed", error); }
+      layer.purgePlugin(purge);
     },
     close: () => {
       if (closed) return;

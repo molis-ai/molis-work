@@ -21,7 +21,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 产品是什么（Agent OS、协作工作台与多插件基座）、对用户承诺什么 | [`PRODUCT.md`](../PRODUCT.md) |
 | 安装、启动、维护与卸载 | [`docs/installation.md`](installation.md)（[English](installation.en.md)） |
 | CLI 命令、源码构建与日常开发 | [`docs/cli-and-development.md`](cli-and-development.md)（[English](cli-and-development.en.md)）；仓库执行约束见 [`AGENTS.md`](../AGENTS.md) |
-| 生产界面的视觉与交互规范 | [`DESIGN.md`](../DESIGN.md)及其引用的现行规范；插件界面写法见 [`skills/molis-plugin-dev/ui.md`](../skills/molis-plugin-dev/ui.md)；[`docs/design/`](design/README.md)是设计参考与原型 |
+| UI、交互与组件设计 | [统一设计指南](design/DESIGN.md)统一维护设计判断、共同行为和验证方法。[设计 Skill](../skills/molis-design-ui/SKILL.md)按任务导航，[插件界面指南](../skills/molis-plugin-dev/ui.md)说明 SDK 接法。[组件板](../tooling/design-board/README.md)和[原型](design/README.md)供体验与对比，具体产品行为查对应规格和实现 |
 | 模型调用、Agent、提示词与上下文 | [`docs/platform/PROLOGUE-AI.md`](platform/PROLOGUE-AI.md)；执行步骤见 [`skills/molis-prologue-ai/SKILL.md`](../skills/molis-prologue-ai/SKILL.md) |
 | 发布规则、操作步骤与某次发布的范围 | [`docs/releases/POLICY.md`](releases/POLICY.md)管规则，[`CHECKLIST.md`](releases/CHECKLIST.md)管步骤；[`CHANGELOG.md`](releases/CHANGELOG.md)及各版本发布记录管变化、验证与缺口 |
 | Home 里的库、文件归谁，如何备份与卸载 | [`docs/system/HOME-DATA.md`](system/HOME-DATA.md) |
@@ -90,11 +90,11 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `packages/exchange` | Envelope、ACK、Cursor、Replay、CAS 与 Blob 交换 | 当前不存在正式 Server/Exchange | `absent` | F2；未来独立功能 Spec | — |
 | `packages/sync-journal` | 同步改动日志与本人配置副本 | 要同步的 SQLite 库的改动日志、确认前缀、冲突页与正文序列化；外观、蓝图、判断规则等本人配置的同步副本；传输与同步引擎归 `modules/sync-replication` | `production` | 110-2 从 `packages/storage` 迁出 | 平台包：@yijunw0212 |
 | `packages/ui-host` | UI Contribution、Slot、嵌入、隔离和桥接 | FD4 registry/render 与 AP3 surface/Slot mount 校验已落地；Installed Plugin 隔离与完整安全 bridge 仍待独立实现；缺片：Installed Plugin 隔离与完整安全 bridge；后续：另立独立安全 spec | `slice` | F2、FD4、AP3 | 平台包：@yijunw0212 |
-| `packages/design-system` | Token、基础组件、图标和可访问性基线 | Soft Workbench token（唯一来源是基线文件 `resources/skins/soft-workbench.json`、`resources/fonts/system-sans.json` 和规格 `resources/ui-spec.json`，经 `src/baseline.ts` 与 SDK 的解析器读取，`palette.ts` 只写回同样的文字）、主题、密度、字体、icon、`mw-*` 的样式、图标表（按 SDK 的 `PluginIconName` 逐个画）、AI 交互部件与 Soft Workbench 终层（`craft-finish.ts`）；规范见 `DESIGN.md`；旧 visual-foundation 已删除；组件板 `/__ui/catalog` 已按 `BLIND-27` 迁至开发专用包 `tooling/design-board`；字符串部件的实现在 Plugin SDK 的 `/ui`（PG-055），本包依赖 SDK | `production` | AP3/Cutover；Soft Workbench 迁移（`specs/archive/soft-workbench-rollout`）；Native 包布局待验 | 平台包：@yijunw0212 |
+| `packages/design-system` | Token、基础组件、图标和可访问性基线 | [设计资源](../packages/design-system/resources/)（`ui-spec.json`、`skins/` 与 `fonts/`，基线由 `src/baseline.ts` 与 SDK 解析器读取，`palette.ts` 输出 CSS）、主题、密度、字体、icon、`mw-*` 的样式、图标表（按 SDK 的 `PluginIconName` 逐个画）、AI 交互部件与 Soft Workbench 终层（`craft-finish.ts`）；规范见[设计指南](design/DESIGN.md)。旧 visual-foundation 已删除；组件板 `/__ui/catalog` 已按 `BLIND-27` 迁至开发专用包 `tooling/design-board`；字符串部件的实现在 Plugin SDK 的 `/ui`（PG-055），本包依赖 SDK | `production` | AP3/Cutover；Soft Workbench 迁移（`specs/archive/soft-workbench-rollout`）；Native 包布局待验 | 平台包：@yijunw0212 |
 | `packages/observability` | 结构化日志、trace、diagnostic 与安全脱敏 | 各入口零散日志 | `absent` | F2、F3、保证 Goal | — |
 | `packages/test-kit` | 无业务判断的公共测试工具：包边界规则、无头 Chrome 启动与 DevTools 驱动（`/browser`）、访问本机 Host HTTP 管理接口的客户端（`/local-host-http`） | F3 boundary policy；`/browser`、`/local-host-http`（W2-11）；时钟、fake capability 与其余重复 harness 待迁移；缺片：时钟、fake capability 与其余重复 harness；后续：随 test-kit 收口迁移 | `slice` | F2、F3；后续测试基础设施 Goal | 平台包：@yijunw0212 |
 | `tooling/plugin-cli` | Plugin 作者的四条命令 `create`、`dev`、`pack`、`install`（无独立 `validate`/`sign`/`pack-content`/`pack-bundled`），以及经 Host 的本地开发与安装 | `create` 生成唯一 UUID 骨架；`pack` 边检查边生成显式文件列表的 JSON bundle（安装时按 UUID 加整包摘要认）；`dev` 与 `install` 经注入的 `PluginCliHost` 使用真实 Local Host；由 `apps/desktop/launchers/cli/main.ts` 装配 | `production` | DV3；入口表见 §8 | 工具：@yijunw0212 |
-| `tooling/design-board` | 开发期设计系统组件板 `/__ui/catalog` 的服务端标本与浏览器示范脚本（dev-only，不进生产/桌面打包） | 按 `BLIND-27` 自 `packages/design-system/src/board` 拆出；仅挂 `devDependencies`，由宿主在 `MOLIS_WORK_DEVELOPER_MODE=1` 下按需加载，不进 Home 安装、桌面载荷与 npm 包 | `production` | BLIND-27；组件板规范见 `DESIGN.md` | 工具：@yijunw0212 |
+| `tooling/design-board` | 开发期设计系统组件板 `/__ui/catalog` 的服务端标本与浏览器示范脚本（dev-only，不进生产/桌面打包） | 按 `BLIND-27` 自 `packages/design-system/src/board` 拆出；仅挂 `devDependencies`，由宿主在 `MOLIS_WORK_DEVELOPER_MODE=1` 下按需加载，不进 Home 安装、桌面载荷与 npm 包 | `production` | BLIND-27；组件板规范见 `docs/design/DESIGN.md` | 工具：@yijunw0212 |
 
 `packages/contracts/modules`、`services`、`platform` 是同一个发布包的 subpath 分区，不是三个独立 npm package。
 
@@ -194,7 +194,8 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | workspace / npm | 根 scripts 调用 App-owned 构建与打包工具 | `pnpm workspace:build` 按依赖顺序构建输入或产物已变化的包，跳过构建记录仍有效的包；`pnpm build:clean` 强制整体重建。发布包包含必要内部 JS 和资产，消费者安装原生依赖；不独立发布私有包 |
 | CLI / MCP / Web bins | apps/desktop/launchers/cli/main.ts、apps/desktop/launchers/mcp/server.ts、apps/desktop/launchers/web/server.ts | 只保留启动环境/stdio/资源路径与公开 App 入口；无业务 SQL 或状态机 |
 | Desktop / Tauri | apps/desktop + apps/desktop/src-tauri | App/DMG/zip、bundle、ad-hoc codesign、本地安装/恢复；Developer ID、公证和公开发布不在本期验收承诺内 |
-| Plugin 开发 Skill | skills/molis-plugin-dev | 随 npm / Home 发布；不自动挂 Runtime 接入；本仓库 `.cursor/skills` 只是符号链接 |
+| 界面设计 Skill | [skills/molis-design-ui](../skills/molis-design-ui/SKILL.md) | 为界面任务选择阅读和验证路径。与插件开发 Skill 同目录，设计正文只在 `docs/design/DESIGN.md` 维护 |
+| Plugin 开发 Skill | skills/molis-plugin-dev | 随 npm / Home 发布；不自动挂 Runtime 接入；本仓库 `.cursor/skills` 与 `.agents/skills` 链接同一份正文 |
 | CI / vendor | .github/workflows、vendor；App-owned 发布工具 | `ci.yml` 的 `Verify` 汇总包边界与 workspace 校验、健康门禁、原生与 shell 检查、动作与插件合同、安全不变量、产品子集和密钥扫描；PR 选择、合并队列与 main 复用规则见 [并行开发 §3](system/PARALLEL-DEVELOPMENT.md#3-merging)。产品全量（含浏览器用例）由 `full-suite.yml` 分片运行，macOS 专有用例在本机补，触发与本机执行约束见 [§5.1](system/PARALLEL-DEVELOPMENT.md#51-subagents-and-concurrent-agents)和 [§7](system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)。vendor 的来源、版本、许可证、SBOM 保留；发布包排除 `vendor/prologue-sdk/*.tgz` |
 | 文档 | 本索引与对应 owner 文档 | 当前位置以此表为准；迁移期记录见 [`docs/archive/system-migration-2026-09.md`](archive/system-migration-2026-09.md)，阶段性验收保留历史，不代表未来能力落地 |
 

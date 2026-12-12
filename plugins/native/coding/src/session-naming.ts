@@ -37,7 +37,7 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
     beforeWrite.assert_current();
     const storage = a.context.services!.storage!;
     const round = readRound(storage, run)!; // The follower starts only once this round's receipt is saved.
-    saveRound(storage, run, { ...round, title_draft_reply: drafted.text });
+    saveRound(storage, run, { ...round, title_draft_reply: drafted.text, title_draft_truncated: drafted.truncated });
     tellSessionChanged(a.context, sessionId);
     return;
   }

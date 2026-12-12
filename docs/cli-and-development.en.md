@@ -119,7 +119,7 @@ tests/desktop-tui.test.ts    Third-pane launch, panels, and local PTY regression
 tests/i18n.test.ts           UI language regression
 tests/uninstall.test.ts      User-data retention, strong confirmation, and receipt regression
 PRODUCT.md                   Product definition
-DESIGN.md                    Shipped UI design system
+docs/design/DESIGN.md        Shared interface design guide
 docs/SSOT-MATRIX.md          Canonical architecture, package status, and migration-owner index
 docs/system/                 Layers, dependencies, migration, and the giant-unit list
 docs/modules/                Fact ownership and API boundaries, including future targets and concepts now implemented by plugins; pages do not map one to one to current Module packages; SSOT-MATRIX is authoritative
@@ -170,17 +170,9 @@ Every `tools/list` and `tools/call` reads the current catalog and grants so conn
 
 ## Frontend and the control catalog
 
-When changing the workbench, plugins, or shared controls, **visuals, motion, icons, and color are part of the slice**, not follow-up polish. Passing typecheck and tests is not completion. See [ui-craft-floor](../specs/ui-craft-floor/spec.md) and [DESIGN.md](../DESIGN.md) (Soft Workbench).
+Use the [design guide](design/DESIGN.md) for layout, interaction and component decisions. The [design skill](../skills/molis-design-ui/SKILL.md) routes by task. [Plugin views](../skills/molis-plugin-dev/ui.md) covers the SDK and host bridge.
 
-Hard rules:
-
-- **Never ship OS native controls as product UI.** Native dropdowns, color pickers, date/time popups, `alert`/`confirm`/`prompt`, and unskinned `range` inputs are forbidden. Use `mw-menu` (hiding native `<select>` only for form submission), `mw-btn` for file triggers, and `mw-*` styling on `<dialog>` (keeping only Escape and focus ring). See [mw-select-custom-menu](../specs/archive/mw-select-custom-menu/spec.md).
-- **Consistent icons and semantic color.** Action icons come from Lucide using surface ink (`--ink-soft` / `--ink`). Plugins carry no identity color (`--plugin-tint` stays neutral). Ink blue `--action` is for primary actions and active selection; mist blue `--accent` is for focus, links, and in-progress; status uses the status family. All colors, radii, heights, and durations come only from baseline tokens in `packages/design-system/resources/`—no hardcoded hex, no `!important`, and no per-plugin overrides.
-- **Coherent motion.** Use only `--dur-*` (130 / 250 / 420 ms), `--ease-quint`, `--ease-spring`, and shared transitions (`craft-rise`, etc.). Respect `prefers-reduced-motion`.
-- **Keyboard focus** uses only `--focus-stroke` (2 px mist blue, 1 px offset); inputs use mist-blue border plus 3 px glow.
-- **Typography and hierarchy.** System font stack with weights 400 / 500 / 600 only (`--weight-body`, `--weight-control`, `--weight-title`), one continuous white work surface, no plugin outer frame cards, shadows only on elevated surfaces.
-
-Before editing shared controls, states, or micro-interactions, open `/__ui/catalog` (`pnpm web` → `http://127.0.0.1:4173/__ui/catalog`; real bottom bar at `/__ui/catalog/bar`). One-off drafts may start in feature code, **but must migrate to `mw-*` before landing—never merge OS native controls**. Shared controls, state variants, or micro-interactions that meet the product bar **must** be added to the `packages/design-system` catalog. See [design-system README](../packages/design-system/README.md) and [UI Platform](platform/UI-PLATFORM.md).
+Open `/__ui/catalog` in an isolated development environment to compare shared controls and variants. See the [catalog](../tooling/design-board/README.md) for samples and test commands, the [design system](../packages/design-system/README.md) and [UI Platform](platform/UI-PLATFORM.md) for ownership, and [verification](design/DESIGN.md#verification) for checking the actual page.
 
 ## Development verification
 

@@ -14,7 +14,7 @@ function digestNote(page: Page, started: StartedRound | null) {
   if (!digest) return;
   const tokens = digest.usage ? format.number(digest.usage.input + digest.usage.output) : "";
   const note = digest.source !== "model" ? uiText.text("coding.digest.host", { reason: digest.problem || "" }) : digest.usage ? uiText.text("coding.digest.model-usage", { tokens }) : uiText.text("coding.digest.model", { tokens });
-  status(page, note, digest.source !== "model");
+  status(page, digest.truncated ? `${note} ${uiText.text("coding.timeline.truncated")}` : note, digest.truncated || digest.source !== "model");
 }
 
 interface FailedMaterialItem {

@@ -15,6 +15,21 @@ def pr(number, branch, title, draft=False):
 
 
 class ProgressTest(unittest.TestCase):
+    def test_batch_guides_and_each_copyable_prompt_point_to_the_same_register(self):
+        roadmap = Path(__file__).resolve().parents[2] / 'specs/post-anticorruption-roadmap'
+        register = roadmap / STATUS_FILE
+        self.assertTrue(register.is_file())
+        prompt_path = register.relative_to(roadmap.parents[1]).as_posix()
+        for path in register.parent.joinpath('batches').glob('*.md'):
+            guide, heading, prompts = path.read_text().partition('## Goal Prompt')
+            with self.subTest(batch=path.stem):
+                self.assertTrue(heading)
+                self.assertIn(f'](../{register.name})', guide)
+                for section in prompts.split('```text\n')[1:]:
+                    body, fence, _ = section.partition('\n```')
+                    self.assertTrue(fence)
+                    self.assertIn(prompt_path, body)
+
     def read(self, batch_id, deliveries, records=None, pulls=(), merged=(), moved=()):
         items = [item(batch_id, number, title) for number, title in deliveries]
         nodes = [{'items': [i for i, (n, _) in enumerate(deliveries) if n in moved], 'moved': 1}] if moved else []
@@ -116,6 +131,36 @@ class ProgressTest(unittest.TestCase):
         pulls = [pr(20, 'lane/28-1', 'a'), pr(21, 'lane/28-2', 'b')]
         rows = self.read('28', [('1', 'a'), ('2', 'b')], records, pulls=pulls)
         self.assertEqual([(r['s'], r['openPrs']) for r in rows], [('暂停', ['20']), ('待核实', ['21'])])
+
+    def test_only_verified_handoffs_survive_an_open_follow_up(self):
+        parent = item('127', '2', '基础能力')
+        parent['display'] = {'code': '127-2', 'aliases': ['127-2a', '127-2c']}
+        batch = {'id': '127', 'items': [parent]}
+        record = {'s': '部分合入', 'prs': [20, 21], 'note': '还差插件',
+                  'parts': ['127-2a', '127-2c']}
+        follow_up = [pr(22, 'lane/127-2', 'plugin')]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir()
+
+            def read(merged):
+                path.write_text(json.dumps({parent['anchor']: record}))
+                return progress_for(tmp, [batch], follow_up, merged)[parent['anchor']]
+
+            unverified = read({20})
+            self.assertEqual(unverified['s'], '待核实')
+            self.assertNotIn('parts', unverified)
+            verified = read({20, 21})
+            self.assertEqual((verified['s'], verified['openPrs']), ('待评审', ['22']))
+            self.assertEqual(verified['partialNote'], record['note'])
+            self.assertEqual(verified['unrecordedPrs'], ['22'])
+            self.assertEqual(verified['parts'], record['parts'])
+            batch['items'].append(item('127', '2c', '自成一项'))
+            self.assertEqual(read({20, 21})['parts'], ['127-2a'])
+            for parts in ['127-2a', ['127-3'], ['127-2']]:
+                record['parts'] = parts
+                with self.assertRaises(ValueError, msg=parts):
+                    read({20, 21})
 
 
 if __name__ == '__main__':

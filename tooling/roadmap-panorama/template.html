@@ -369,14 +369,14 @@ const setTheme=v=>{rootEl.dataset.theme=v;rootEl.style.colorScheme=v};
 try{const v=localStorage.getItem(THEME_KEY);if(v==='light'||v==='dark')setTheme(v)}catch(e){}
 const D=/*DATA*/null;
 const STAGES=[['0','阶段 0','收口'],['1','阶段 1','基础路径与共同设计'],['2','阶段 2','个人工作完整可用'],['3','阶段 3','持续工作与创作'],['4','阶段 4','复杂场景与最终收口'],['S','服务端与发行','开工条件见各批路线书']];
-const STATUS={unknown:'待核实',wait:'等前置',open:'可领',doing:'已认领',pause:'暂停',done:'已完成',skip:'无需处理'};
+const STATUS={unknown:'待核实',wait:'等前置',open:'可推进',doing:'进行中',pause:'暂停',done:'已合入',skip:'无需处理'};
 const OPTIONAL_STATUS=new Set(['pause','skip']);
 const REPO='https://github.com/molis-ai/molis-work';
 const ITEM_TONE={'已合入':'done','无需处理':'skip','已认领':'doing','定样中':'doing','实施中':'doing','待评审':'doing','暂停':'pause'};
 const trackFam=t=>/^C/.test(t)?'C':t;
 const TRACK_NAMES={A:'助理与输入',B:'Coding',C:'合同、运行时与服务',C1:'合同与 SDK',C2:'AI 运行时',C3:'平台新服务',D:'外观与语言',E:'插件',F:'场景引导与发布',G:'服务端'};
 const tracksOf=b=>[...new Set(b.items.flatMap(i=>i.mainTracks||[]))].filter(t=>TRACK_NAMES[t]);
-// 部分合入的交付余下部分仍可领；整项完成才算解开下游。
+// 部分合入的交付余下部分仍可领。只对明确使用某个分片的下游核对交接。
 const claimable=i=>i.s==='待认领'||i.s==='部分合入';
 const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入' && r.status!=='已交接');
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
@@ -387,11 +387,20 @@ D.batches.forEach(b=>b.nodes.forEach(n=>{if(n.moved)n.items.forEach(k=>{b.items[
 const stName=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
 const stateOf=id=>D.state[id]||'wait';
 function statusText(batch,status){
-  if(status==='open' && batch.remainingParts.length)return '部分可领';
+  if(status==='open'){
+    if(batch.stage==='S')return '核对启动条件';
+    if(batch.ready.every(i=>i.kind==='定样设计'))return '仅设计';
+    if(batch.remainingParts.length||batch.ready.length<batch.items.length-batch.merged-batch.skipped)return '部分可推进';
+  }
   if(status==='unknown' && batch.toCheck?.length)return (batch.toCheck.length===batch.items.length-batch.merged-batch.skipped?'前置已满足':'部分步骤前置已满足')+' · 核对进展';
   return STATUS[status];
 }
 function claimTag(item){return item.who || ''}
+function missingParts(consumer,provider){
+  const required=consumer.display?.requires?.[provider.display?.code];
+  if(!required?.length)return null;
+  return required.filter(code=>!provider.parts?.includes(code));
+}
 function applyProgress(progress){
   for(const batch of D.batches){
     for(const [index,item] of batch.items.entries()){
@@ -401,10 +410,15 @@ function applyProgress(progress){
       item.who=record.who || '';
       item.note=record.note || '';
       item.prs=record.prs || [];
+      item.openPrs=record.openPrs||[];
+      item.unrecordedPrs=record.unrecordedPrs||[];
+      item.partialNote=record.partialNote;
+      item.progressText=record.partialNote&&ACTIVE.has(item.s)?'部分合入 · '+item.s:item.s;
       item.source=record.source;
       const review=batch.nodes.find(node=>node.dependencyReview && node.items.includes(index));
       item.dependencyReview=review?.dependencyReview;
       item.dependencyReviewUrl=review?.dependencyReviewUrl;
+      item.parts=!review&&(item.s==='部分合入'||ACTIVE.has(item.s))?record.parts:null;
     }
   }
   const nodeItems=n=>n.items.map(i=>byId[n.owner].items[i]);
@@ -412,13 +426,19 @@ function applyProgress(progress){
   const done=id=>nodeItems(nodes[id]).every(i=>i.s==='已合入'||i.s==='无需处理');
   D.batches.forEach(b=>{
     const its=b.items;
+    for(const n of b.nodes){
+      n.waiting=n.hard.filter(id=>nodeItems(nodes[id]).some(provider=>
+        provider.s!=='已合入'&&provider.s!=='无需处理'&&nodeItems(n).some(consumer=>{
+          const missing=missingParts(consumer,provider);
+          return missing===null||missing.length>0;
+        })));
+    }
     b.merged=its.filter(i=>i.s==='已合入').length;b.skipped=its.filter(i=>i.s==='无需处理').length;
-    const unblocked=b.nodes.filter(n=>!n.moved && !n.dependencyReview && !nodeItems(n).some(waitingExternal) && !done(n.id) && n.hard.every(done));
+    const unblocked=b.nodes.filter(n=>!n.moved && !n.dependencyReview && !nodeItems(n).some(waitingExternal) && !done(n.id) && !n.waiting.length);
     b.unlocked=unblocked.flatMap(nodeItems).filter(claimable);
     b.toCheck=[...new Set(unblocked.filter(n=>n.partial.every(done)).flatMap(nodeItems).filter(i=>i.s==='待核实'))];
-    b.pending=new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.hard).filter(h=>!done(h)&&nodes[h].owner!==b.id).map(h=>nodes[h].owner)).size;
-    b.undone=[...new Set(b.nodes.filter(n=>nodeItems(n).some(i=>ACTIVE.has(i.s))).flatMap(n=>n.hard).filter(h=>!done(h)&&nodes[h].owner!==b.id))];
-    b.partialItems=new Set(b.nodes.filter(n=>!done(n.id)&&n.partial.some(h=>!done(h))).flatMap(nodeItems));
+    b.pending=new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.waiting).filter(h=>nodes[h].owner!==b.id).map(h=>nodes[h].owner)).size;
+    b.undone=[...new Set(b.nodes.filter(n=>nodeItems(n).some(i=>ACTIVE.has(i.s))).flatMap(n=>n.waiting).filter(h=>nodes[h].owner!==b.id))];
     b.remainingParts=[...new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.partial).filter(h=>!done(h)))];
     b.ready=[...new Set(b.unlocked)];D.state[b.id]=b.merged+b.skipped===its.length?(b.merged?'done':'skip'):'';
   });
@@ -475,7 +495,8 @@ function buildCard(id){
     const p=el('span','prog');const bar=el('span','segs');
     b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));
     if(st!=='done'&&st!=='skip'&&b.items.length>1)p.append(bar);
-    if(lead||st==='done'||st==='skip')p.append(el('span','prog-t',lead?lead.s:st==='skip'?'无需处理':'已合入'));
+    if(b.items.length>1&&b.merged)p.append(el('span','prog-t',mergedCount(b)));
+    else if(lead||st==='done'||st==='skip')p.append(el('span','prog-t',lead?lead.progressText:STATUS[st]));
     c.append(p);
     const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停');
     if(held.length){
@@ -519,7 +540,7 @@ const M_COLS=['A','B','C1','C2','C3','C','D','E','F','G','other'];
 const M_HEAD={A:'助理与输入',B:'Coding',D:'外观与语言',E:'插件',F:'引导与发布',G:'服务端'};
 let view='order';
 /*delivery-order.js*/
-const toneText={unknown:'待核实',done:'已合入',skip:'无需处理',doing:'进行中',pause:'暂停',open:'可领',wait:'等前置'};
+function mergedCount(b){return '已合入 '+b.merged+'/'+b.items.length}
 function renderTabs(){
   $('tabs').replaceChildren(...[['all','全部'],...STAGES.map(s=>[s[0],s[1]])].map(([k,l])=>{
     const t=el('button','tab',l);t.type='button';t.setAttribute('role','tab');t.setAttribute('aria-selected',tab===k);t.onclick=()=>setTab(k);return t}));
@@ -550,14 +571,14 @@ function renderDetail(id){
   const sum=el('div','d-sum'),line=el('div','d-sum-t'),s=el('span','status');
   s.append(el('i','mark '+st),statusText(b,st));line.append(s);
   const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停'),left2=b.items.length-b.merged-b.skipped;
-  line.append(el('span',null,`合入 ${b.merged}/${b.items.length}`+(b.skipped?` · 无需处理 ${b.skipped}`:'')+(held.length?` · 认领 ${held.length}/${left2}`:'')));sum.append(line);
+  line.append(el('span',null,mergedCount(b)+(b.skipped?` · 无需处理 ${b.skipped}`:'')+(held.length?` · 认领 ${held.length}/${left2}`:'')));sum.append(line);
   const bar=el('div','d-bar');b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));sum.append(bar);
   const names=[...new Set(held.map(claimTag).filter(Boolean))];
   if(names.length){const w=el('div','d-who');names.forEach(n=>w.append(el('span','claim-tag',n)));sum.append(w)}
   box.append(sum);
   const call=(c,t,body)=>{const d=el('div','callout '+c);d.append(el('b',null,t));if(typeof body==='string')d.append(body);else body.forEach(x=>d.append(el('div',null,x)));box.append(d)};
   if(b.toCheck.length)call('warn','图中前置已满足，开工状态待核实',b.toCheck.map(i=>i.t));
-  if(b.ready.length)call('open',b.remainingParts.length?'可先推进部分工作':'现在能领',b.remainingParts.length?'仅表示有可先行的部分；具体合同是否就绪，按批次文件逐片核对。':b.items.length>1?b.ready.map(i=>i.t):'硬前置已合入；开工前核对具体文件与快照冲突。');
+  if(b.ready.length&&b.items.length>1)call('open',statusText(b,'open'),b.ready.map(i=>i.t));
   if(b.undone.length)call('warn','尚未确认前置整项合入',`${b.undone.join('、')}。批次文件写明可并行的部分不受影响。`);
   if(b.remainingParts.length)call('warn','部分工作仍有前置',`${b.remainingParts.join('、')} 尚未整项合入。仅推进已满足合同输入的切片，其余部分继续等待；不能据此认定整批就绪或完成。`);
   const sec=(t,c)=>{const d=el('div','d-sec');d.append(el('h4',null,t),c);box.append(d);return d};
@@ -566,15 +587,16 @@ function renderDetail(id){
   const its=el('div','its');b.items.forEach((i,n)=>{
     const tone=itemTone(b,i),free=i.occ===false,d=el('details','it '+tone);d.dataset.n=n+1;
     const su=el('summary'),tt=el('span','it-t');tt.append(el('b',null,i.t));
-    const sub=[];if(i.who&&i.who!=='—')sub.push(claimTag(i));if(free&&/doing|pause|open/.test(tone))sub.push(freeWord(i));(i.prs||[]).forEach(p=>sub.push('#'+p));
+    d.dataset.anchor=i.anchor;
+    const sub=[];if(i.condition)sub.push(i.condition);if(i.who&&i.who!=='—')sub.push(claimTag(i));if(free&&/doing|pause|open/.test(tone))sub.push(freeWord(i));i.prs.forEach(p=>sub.push('#'+p));
     if(sub.length)tt.append(el('span','it-s',sub.join(' · ')));
     su.append(el('i','mark '+tone),tt);
-    if(tone!=='wait'||i.s==='待核实'||i.s==='部分合入'||i.dependencyReview||waitingExternal(i))su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
+    su.append(el('span','it-w '+tone,i.progressText));
     su.append(el('i','it-c'));
     const body=el('div','it-b');body.append(...itemBody(i,free));
     d.append(su,body);its.append(d)});
   const iss=sec(`交付项 ${b.items.length}`,its);
-  if(b.split)iss.append(el('p','d-note','子项前置不同，可能先开放其中几项。'));
+  if(b.merged+b.skipped<b.items.length)iss.append(el('p','d-note','合入前在交付 PR 里只更新交付状态表中本项的一行。三个视图自动同步。'));
   const ch=el('div','d-sec chain');
   const u=el('div'),d=el('div');const nu=reach(id,up).size,nd=reach(id,down).size;
   u.append(el('h4','u',id===D.final?'要先完成':`要先完成（上游共 ${nu} 批）`),id===D.final?el('div','none','除服务端批外的其余全部批次'):chipList(sorted(up[id]),'没有前置'));
@@ -641,21 +663,27 @@ function drawLines(){
 $('search').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase();$('board').classList.toggle('search-on',!!q);
   if(view==='order'){select(null);renderOrder();$('board').scrollTop=0}
-  const isHit=id=>!!q&&(id.toLowerCase().startsWith(q)||byId[id].title.toLowerCase().includes(q)||tracksOf(byId[id]).some(x=>`${x} 轨`.toLowerCase().startsWith(q)));
+  const batches=new Set(deliveries.filter(r=>q&&r.search.includes(q)).map(r=>r.b.id));
+  const isHit=id=>!!q&&(batches.has(id)||tracksOf(byId[id]).some(x=>`${x} 轨`.toLowerCase().startsWith(q)));
   Object.entries(cards).forEach(([id,c])=>c.classList.toggle('hit',isHit(id)));
   document.querySelectorAll('.m-row').forEach(r=>r.classList.toggle('hit',isHit(r.dataset.id)));
 });
 $('search').addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;
+  const q=e.target.value.trim().toLowerCase();
+  if(!q)return;
+  const row=deliveries.find(r=>r.code.toLowerCase()===q)||deliveries.find(r=>
+    r.i.display?.aliases?.some(a=>a.toLowerCase()===q)||r.i.prs.some(p=>'#'+p===q));
   if(view==='order'){
-    const q=e.target.value.trim().toLowerCase();
-    const hit=deliveries.find(r=>r.code.toLowerCase()===q)||deliveries.find(r=>r.search.includes(q));
-    if(q&&hit)showDelivery(hit);
+    const hit=row||deliveries.find(r=>r.search.includes(q));
+    if(hit)showDelivery(hit);
     return;
   }
-  const exact=view==='deps'?cards[e.target.value.trim().toUpperCase()]:null;
-  const hit=exact||document.querySelector(view==='tracks'?'.m-row.hit':'.card.hit');
-  if(hit){const id=hit.dataset.id;if(tab!=='all'&&byId[id].stage!==tab)setTab(byId[id].stage);select(id)}
+  const id=row?.b.id||byId[q.toUpperCase()]?.id||document.querySelector(view==='tracks'?'.m-row.hit':'.card.hit')?.dataset.id;
+  if(!id)return;
+  if(tab!=='all'&&byId[id].stage!==tab)setTab(byId[id].stage);
+  select(id);
+  if(row)openItem(row.b.items.indexOf(row.i)+1);
 });
 addEventListener('keydown',e=>{if(e.key==='Escape'&&selected)select(null)});
 new ResizeObserver(()=>drawLines()).observe($('stages'));
@@ -694,12 +722,9 @@ function trackText(i){
 }
 function whoNote(i){const m=i.who&&i.who.match(/[（(]([^）)]*)/);return m?m[1].replace(/本机[，,、]?/,''):''}
 function freeWord(i){return {'定样设计':'只做定样','只读核查':'只读核查','验收运维':'验收运维','文档治理':'文档治理'}[i.kind]||i.draftWord||'非实现工作'}
-function itemStatus(b,i,tone){
-  const text=tone==='wait'&&waitingExternal(i)?(i.externalPrereqs.some(r=>r.status==='待核实')?'核对外部前置':'等外部前置'):i.s==='待核实'?'进展待核实':i.dependencyReview&&tone==='wait'?'核对前置':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone];
-  return i.s==='部分合入'?'部分合入 · '+text:text;
-}
 function statusLine(b,i,tone,free){
-  const s=el('div',`mi-s ${tone}`);s.append(tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone));
+  const s=el('div',`mi-s ${tone}`,i.progressText);
+  if(i.condition)s.append(el('span',null,i.condition));
   if(free&&tone!=='done'&&tone!=='skip')s.append(el('span',null,freeWord(i)));
   return s;
 }
@@ -737,7 +762,7 @@ function renderMatrix(){
       th.append(btn);r.append(th);
       M_COLS.forEach(c=>{
         const td=el('td',c==='other'?'m-c m-other':'m-c'),list=b.items.map((i,n)=>[i,n+1]).filter(([i])=>inCol(i,c));
-        if(list.length){const w=el('div','m-items');list.forEach(([i,n])=>{const tone=itemTone(b,i),free=i.occ===false;const x=el('span',`mi ${tone}${free?' free':''}`,i.t);if(tone!=='wait')x.append(statusLine(b,i,tone,free));x._pop=()=>itemPop(b,i,tone,free);x.dataset.n=n;w.append(x)});td.append(w)}
+        if(list.length){const w=el('div','m-items');list.forEach(([i,n])=>{const tone=itemTone(b,i),free=i.occ===false;const x=el('span',`mi ${tone}${free?' free':''}`,i.t);x.append(statusLine(b,i,tone,free));x._pop=()=>itemPop(b,i,tone,free);x.dataset.n=n;x.dataset.anchor=i.anchor;w.append(x)});td.append(w)}
         r.append(td);
       });
       r.addEventListener('click',e=>{if(e.target.closest('.m-occ-id'))return;const m=e.target.closest('.mi');if(m){if(selected!==id)select(id);openItem(m.dataset.n);return}select(selected===id?null:id)});
@@ -760,6 +785,7 @@ function showPop(a){
 }
 function itemBody(i,free,hasSource=false){
   const out=[];
+  if(i.unrecordedPrs.length)out.push(el('p','ib-n','合入前在交付 PR 中核对状态表。当前主干尚未登记 '+i.unrecordedPrs.map(n=>'#'+n).join('、')+'。'));
   if(i.dependencyReview)out.push(el('p','ib-n',i.dependencyReview));
   for(const r of i.externalPrereqs||[]){
     const p=el('div','ib-n');
@@ -780,11 +806,9 @@ function itemBody(i,free,hasSource=false){
     const rule=el('a','pill','依赖依据 ↗');rule.href=i.dependencyReviewUrl;
     rule.target='_blank';rule.rel='noopener';f.append(rule);
   }
-  if(i.source&&!hasSource){
-    const evidence=el('a','pill','进展出处 ↗');
-    evidence.href=REPO+'/blob/'+D.revision+'/specs/post-anticorruption-roadmap/'+i.source;
-    evidence.target='_blank';evidence.rel='noopener';f.append(evidence);
-  }
+  const evidence=el('a','pill','交付状态表 ↗');
+  evidence.href=REPO+'/blob/'+D.revision+'/specs/post-anticorruption-roadmap/reference/delivery-status.json';
+  evidence.target='_blank';evidence.rel='noopener';f.append(evidence);
   pill(trackText(i));
   if(free&&TRACK_NAMES[i.track])pill(freeWord(i));
   const wn=whoNote(i);if(wn)pill(wn);
@@ -832,7 +856,7 @@ function setView(v,keep=true){
   const order=v==='order';
   rootEl.classList.toggle('in-order',order);
   $('tabs').hidden=order;$('counts').hidden=order;$('order').hidden=!order;
-  $('search').placeholder=order?'搜交付项或 PR 号':'搜编号或名称';
+  $('search').placeholder='搜交付项或 PR 号';
   $('search').setAttribute('aria-label',$('search').placeholder);
   if(order)renderOrder();
   document.querySelectorAll('#views .tab').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));

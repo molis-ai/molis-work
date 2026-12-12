@@ -81,3 +81,25 @@ test("F-horiz-runtime-07: DueRegistry enforces timezone suffix and DueTimer isol
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a suspended wake cannot carry a cancelled or rescheduled neighbour along", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-recheck-")), now = new Date("2026-12-11T08:45:00Z");
+  const due = openDueRegistry(home, { now: () => now });
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  for (const entry_key of ["a", "b", "c"]) due.register(owner, { entry_key, due_at: now.toISOString() });
+  const start = Promise.withResolvers<void>(), done = Promise.withResolvers<void>(), woken: string[] = [];
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => {
+    woken.push(entry.entry_key);
+    if (entry.entry_key === "a") { start.resolve(); await done.promise; }
+  } });
+  t.after(() => { timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
+  const run = timer.fire();
+  await start.promise;
+  due.cancel(owner, "b");
+  const later = "2026-12-12T08:45:00.000Z";
+  due.register(owner, { entry_key: "c", due_at: later });
+  done.resolve();
+  await run;
+  assert.deepEqual(woken, ["a"]);
+  assert.equal(due.next(), later);
+});

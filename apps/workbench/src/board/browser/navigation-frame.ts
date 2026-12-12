@@ -5,6 +5,7 @@
  * button; a menu's search field narrows its rows; the side's switch and the undo chip answer; the side's tab drops its list of
  * views, where ↑↓ move and a press chooses. The product's own behaviour is side-panel.ts and the strip's scripts.
  */
+import { installWorkLineGallery } from "./work-line-gallery.js";
 import { installWorkLineLayout } from "../../browser/work-line-layout.js";
 
 const board = document.querySelector<HTMLElement>("[data-nav-board]");
@@ -147,5 +148,6 @@ if (board) {
     new ResizeObserver(measure).observe(scroll);
   }
   // The 事项线 sheet (sheet=work-line): the line and the task panel sit as they do in the product.
+  if (document.body.dataset.navSheet === "work-line") installWorkLineGallery(board);
   installWorkLineLayout(board);
 }

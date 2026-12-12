@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allPages, cursorParts, pageOf, pageSize } from "./pagination.js";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
@@ -149,8 +150,10 @@ export class DatasetStore {
       return JSON.stringify({ ...row, snapshot_json: JSON.stringify(snapshot) });
     });
     const { title, description, columns, rows, created_at, updated_at, version } = current;
-    return { subject: { kind: "dataset", id }, revision: String(version),
-      record: { title, description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows), created_at, updated_at, version, versions } };
+    // A move must include child writes which do not advance the parent's edit version.
+    const record = { title, description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows), created_at, updated_at, version, versions };
+    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    return { subject: { kind: "dataset", id }, revision, record };
   }
 
   /**
@@ -195,7 +198,7 @@ export class DatasetStore {
       const row = this.db.get("SELECT version, publication_pending_json FROM datasets WHERE id = ?", [id]);
       if (!row) return false;
       if (row.publication_pending_json) throw datasetErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
-      if (String(row.version) !== revision) throw datasetErrors.conflict("数据表刚被修改，请重新读取后再移动");
+      if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("数据表刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
       return this.db.run("DELETE FROM datasets WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;

@@ -37,7 +37,8 @@ function head(w: Workshop): string {
 function askRow(w: Workshop): string {
   const after = w.changed !== undefined ? renderBadge({ label: improve("ask-changed", { n: w.changed }), tone: "info" }) + button(improve("see-change"), { variant: "link", attrs: act("sk-side", "compare") }) : "";
   const failed = w.askFailure ? renderAlert({ title: improve("ask-failed"), body: w.askFailure, tone: "danger", role: "alert" })
-    : w.askAnswer !== undefined ? renderAlert({ title: improve("ask-answer-as-is"), body: w.askAnswer, tone: "info", className: "sk-ask-answer" }) : "";
+    : w.askAnswer ? renderAlert({ title: improve(w.askAnswer.truncated ? "revision-truncated" : "ask-answer-as-is"), body: w.askAnswer.text,
+      tone: w.askAnswer.truncated ? "warning" : "info", className: "sk-ask-answer" }) : "";
   return renderAskRow({ id: "sk-ask", label: improve("ask-label"), placeholder: improve("ask-placeholder"), value: w.ask, go: button(improve("ask-go"), { type: "submit", disabled: w.saving }),
     ...(w.asking ? { busy: renderStatusMark({ label: improve("ask-busy"), tone: "progress", state: "running" }) } : {}), ...(after ? { after } : {}),
     attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, readonly: w.saving } }) + failed;
@@ -57,7 +58,8 @@ function placeholders(w: Workshop, disabled: boolean): string {
 
 function editor(w: Workshop, limits: SkillWritingLimits): string {
   const disabled = Boolean(w.asking || w.saving);
-  return `<div class="sk-editor" data-au>${askRow(w)}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, limits, disabled, w.scope)}</div>`;
+  const warning = w.fieldsTruncated ? renderAlert({ title: improve("answer-truncated"), tone: "warning" }) : "";
+  return `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, limits, disabled, w.scope)}</div>`;
 }
 
 function verdictMark(cell: SkillTrialCell | undefined): string {
@@ -76,10 +78,13 @@ function grid(w: Workshop): string {
   const known = w.cases.find(item => item.case_id === tried.case_id);
   const stale = triedNow(w) ? "" : `<p class="sk-note">${icon("refresh")}<span>${esc(improve("replay-stale"))}</span></p>`;
   const failedNote = cells.some(cell => cell.failed) ? `<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p>` : "";
-  const judgeAnswer = tried.result.judge_answer === undefined ? "" : renderAlert({ title: improve("verdict-unknown"), body: tried.result.judge_answer, tone: "info", className: "sk-ask-answer" });
+  const judgeAnswer = tried.result.judge_answer === undefined ? "" : renderAlert({
+    title: improve(tried.result.judge_truncated ? "judge-truncated" : "verdict-unknown"), body: tried.result.judge_answer,
+    tone: tried.result.judge_truncated ? "warning" : "info", className: "sk-ask-answer" });
   const rows = consumers.map(consumer => ({ entry: entryWord(consumer), icon: consumer === "assistant" ? "message" as const : "package" as const, cells: sides.map((side): ReplayCell => {
     const cell = cells.find(item => item.consumer === consumer && item.side === side);
-    return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell), differences: cell?.differences ?? [],
+    return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell)
+      + (cell?.truncated ? renderBadge({ label: improve("answer-truncated"), tone: "warning" }) : ""), differences: cell?.differences ?? [],
       ...(cell && !cell.failed ? { action: button(improve("see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
   }) }));
   return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: improve("replay-of", { c: known?.title ?? improve("replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}${judgeAnswer}</div>`;
@@ -123,7 +128,8 @@ function comparePanel(w: Workshop): string {
     const cell = tried?.result.cells.find(item => item.consumer === chosen.consumer && item.side === chosen.side), known = tried && w.cases.find(item => item.case_id === tried.case_id);
     if (!cell || !known) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-out-none"))}</span></p></div>`;
     if (cell.failed) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("cell-failed-note"))}</span></p></div>`;
-    return `<div class="sk-compare">${pick}<p class="sk-what">${esc(improve("compare-out-what", { who: `${sideWord(w, chosen.side)} · ${entryWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
+    const warning = cell.truncated ? renderAlert({ title: improve("answer-truncated"), tone: "warning" }) : "";
+    return `<div class="sk-compare">${pick}${warning}<p class="sk-what">${esc(improve("compare-out-what", { who: `${sideWord(w, chosen.side)} · ${entryWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
   }
   if (!w.live) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(improve("compare-new"))}</span></p></div>`;
   return `<div class="sk-compare">${pick}<p class="sk-what">${esc(improve(w.kind === "copy" ? "compare-source-editing" : "compare-live-editing"))}</p>${

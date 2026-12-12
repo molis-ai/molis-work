@@ -270,6 +270,6 @@
  "batch-120-item-3": {"s": "部分合入", "prs": [2193], "note": "原53-1小件 BL-959 随 #2193 合入 main；对象关联回执主体未做"},
  "batch-127-item-1": {"s": "已合入", "prs": [3064], "note": "127.md：提示词合同与新包 horizontal/prompts 随 #3064 合入"},
  "batch-129-item-3": {"s": "已合入", "prs": [3057], "note": "129.md：MCP 客户端凭据进密钥库，安装回滚与 Home 快照恢复同 PR 改；S-mcp-client-credentials"},
- "batch-129-item-4": {"s": "部分合入", "prs": [3059, 3063], "note": "129-4a 宿主转发口与 129-4b macOS 已合入，整项还需核对 129-4c Linux。"},
+ "batch-129-item-4": {"s": "已合入", "prs": [3059, 3063, 3066], "note": "129.md 合入记录：4a 宿主转发口、4b macOS、4c Linux（每一档只认 bwrap，D-7）；Linux 真实 bwrap 用例 CI 实跑全过；剩余已知缺口登记在 S-extension-host-isolation"},
  "srv-8-item-1": {"s": "无需处理", "note": "决定 82 整项移入 REL-4-D（srv-8.md 47-49 已退役）"}
 }

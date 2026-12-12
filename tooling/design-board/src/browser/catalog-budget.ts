@@ -49,8 +49,10 @@ export function wireCatalogBudget(): void {
       }));
     };
     new ResizeObserver(read).observe(stage);
-    new MutationObserver(read).observe(document.documentElement, {
-      attributes: true, attributeFilter: ["data-resolved-theme", "data-skin", "data-theme"],
+    const watch = new MutationObserver(read);
+    watch.observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-resolved-theme", "data-ui-skin", "data-skin", "data-theme"],
     });
+    watch.observe(document.body, { attributes: true, attributeFilter: ["data-ui-skin"] });
   }
 }

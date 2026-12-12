@@ -3,7 +3,6 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "zh",
   "messages": {
-    "goals.intake.goal.verb": "新建目标",
     "goals.intake.breakdown.verb": "拆成步骤",
     "goals.actions.fragment-split.title": "拆成步骤",
     "goals.actions.fragment-split.description": "用模型将选中的内容拆为步骤，提交提案供本人确认",

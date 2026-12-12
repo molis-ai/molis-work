@@ -3,6 +3,9 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "ja",
   "messages": {
+    "pages.attach.insert.verb": "カーソル位置に挿入",
+    "pages.attach.replace.verb": "選択範囲を置き換え",
+    "pages.attach.quote.verb": "引用として挿入",
     "pages.intake.document.verb": "ドキュメントとして保存",
     "pages.folder.untitled": "無題のフォルダー",
     "pages.error.sync-artifact-pending": "関連する成果物の版の同期を待っています。",

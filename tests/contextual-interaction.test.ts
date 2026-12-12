@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -706,8 +707,12 @@ test("decision 97: the bar says a destination's button and its provider's name i
   };
   try {
     const english = await entry("en"), chinese = await entry("zh");
-    assert.deepEqual([english.title, english.provider_title], ["Save as a spark", "Lingguang"]);
-    assert.deepEqual([chinese.title, chinese.provider_title], ["记下灵光", "灵光"]);
+    // Whatever Lingguang's own dictionary says in each language; the bar adds nothing of its own.
+    const words = (locale: string) => (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const said = (locale: string) => [words(locale)[create.action.intake!.verb_text!.key], words(locale)[lingguang.title_text!.key]];
+    assert.deepEqual([english.title, english.provider_title], said("en"));
+    assert.deepEqual([chinese.title, chinese.provider_title], said("zh"));
+    assert.notDeepEqual(said("en"), said("zh"));
     assert.equal(english.key, chinese.key, "the words are not the identity: one entry, the same key in each language");
   } finally {
     server.close();

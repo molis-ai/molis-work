@@ -51,7 +51,7 @@ export const GOALS_TREE_INTAKE: ActionIntake = {
  * this one declaration. It takes no material, so no bar offers it; choosing it opens the create form on Goals' stage.
  */
 const GOALS_START_INTAKE: ActionIntake = {
-  intake_id: "goal", item_kind: "goal", title: "目标", verb: "新建目标", verb_text: { key: "goals.intake.goal.verb" }, describe: "明确要做成什么的一件事，可以跟踪、验收", accepts: [], examples: [],
+  intake_id: "goal", item_kind: "goal", title: "目标", verb: "新建目标", describe: "明确要做成什么的一件事，可以跟踪、验收", accepts: [], examples: [],
   start: { title: "推进一个目标", hint: "明确要做成什么，接着往下走。", title_text: { key: "goals.directory.start-title" }, hint_text: { key: "goals.directory.start-hint" },
     open: { view_id: "stage", panel: "create-dialog" } },
 };

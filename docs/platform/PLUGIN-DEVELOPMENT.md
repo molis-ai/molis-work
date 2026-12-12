@@ -96,6 +96,22 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。
 
+### 只用列表组件
+
+以文章阅读为例。列表和正文沿用页面自己的渲染结果。这里的两个 HTML 片段由现有渲染器安全生成，标签用当前语言的文案。
+
+```ts
+import { renderListDetailStage } from "@molis-ai/molis-work-plugin-sdk/ui"
+
+function renderReader(label: string, list: string, detail: string, reading: boolean) {
+  return renderListDetailStage({ label, list, detail, view: reading ? "detail" : "list" })
+}
+```
+
+这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
+
+### 按需提供导航
+
 如果人需要从别处直达「草稿」，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加目录表面。下面是一个文章插件的两个片段。换成插件自己的表面 ID 和稳定集合键。
 
 ```ts
@@ -116,6 +132,8 @@ host.openItem("workbench", article.id, article.title)
 ```
 
 `select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。内置、创作台生成与外装插件共用这条路径。目录、`artifacts.produces`、`push.kinds` 分别表达导航、成果和发布能力，彼此不推导。
+
+**走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
 
 [全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
 

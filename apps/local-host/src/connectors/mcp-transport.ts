@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { type OAuthClientProvider, type OAuthDiscoveryState, UnauthorizedError, auth } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { LocalMcpSetupInput } from "./action-schema.js";
 import { ConnectorMcpClient } from "./mcp-client.js";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -920,14 +921,8 @@ export function localMcpConnectionState(home: string, config: LocalMcpConfigurat
 // connector-local-mcp-plan.ts
 // ---------------------------------------------------------------------------
 
-export interface LocalMcpSetup {
-  /** A program already on this machine: the person installs it themselves; the Host installs nothing. */
-  source: { kind: "executable"; executable: string };
-  args: string[];
-  cwd: string;
-  environment_names: string[];
-}
-export interface LocalMcpSetupInput extends LocalMcpSetup { display_name: string; connection_id?: string }
+export type { LocalMcpSetupInput } from "./action-schema.js";
+export type LocalMcpSetup = Omit<LocalMcpSetupInput, "display_name" | "connection_id">;
 
 /** Preparation validates the exact plan without starting the selected program. */
 export function localMcpSetupPlan(home: string, input: LocalMcpSetupInput): ConnectorSetupPlan {

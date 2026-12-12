@@ -89,6 +89,34 @@ class ProgressTest(unittest.TestCase):
         self.assertIn('底座已合入', r[0]['note'])
         self.assertEqual(r[1]['prs'], ['11', '21'])
 
+    def test_only_named_slices_attach_to_the_parent_and_exact_ownership_wins(self):
+        parent = item('129', '4', '`129-4`')
+        parent['display'] = {'aliases': ['129-4b', '129-4c']}
+        batch = {'id': '129', 'items': [parent]}
+        pulls = [pr(30, 'lane/129-4c-linux', 'feat(129-4c): Linux'),
+                 pr(31, 'lane/129-4d-other', 'title'),
+                 pr(32, 'lane/129-4c-conflict', 'feat(129-4b): macOS')]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir()
+            path.write_text(json.dumps({parent['anchor']: {'s': '部分合入', 'prs': [20], 'note': '已合入第一段'}}))
+            record = progress_for(tmp, [batch], pulls, {20})[parent['anchor']]
+            self.assertEqual((record['s'], record['prs'], record['openPrs']), ('待评审', ['20', '30'], ['30']))
+            child = item('129', '4c', '`129-4c`')
+            batch['items'].append(child)
+            records = progress_for(tmp, [batch], pulls, {20})
+            self.assertEqual(records[parent['anchor']]['s'], '部分合入')
+            self.assertEqual(records[child['anchor']]['openPrs'], ['30'])
+
+    def test_open_pr_keeps_paused_or_unverified_progress_visible(self):
+        records = {
+            'batch-28-item-1': {'s': '暂停', 'note': '暂停实施'},
+            'batch-28-item-2': {'s': '已合入', 'prs': [10]},
+        }
+        pulls = [pr(20, 'lane/28-1', 'a'), pr(21, 'lane/28-2', 'b')]
+        rows = self.read('28', [('1', 'a'), ('2', 'b')], records, pulls=pulls)
+        self.assertEqual([(r['s'], r['openPrs']) for r in rows], [('暂停', ['20']), ('待核实', ['21'])])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -89,11 +89,24 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
     merged = {int(n) for n in merged_prs}
     anchors = {item['anchor'] for batch in batches for item in batch['items']}
     records = load_records(roadmap_dir, anchors)
-    open_by_key = defaultdict(list)
+    # Only explicitly named slices can stand in for their parent. A newly
+    # separated delivery always owns its exact id in preference to an alias.
+    owners = defaultdict(set)
+    aliases = defaultdict(set)
+    for batch in batches:
+        for item in batch['items']:
+            for key in keys_for(batch['id'], item):
+                owners[key].add(item['anchor'])
+            for key in item.get('display', {}).get('aliases', ()):
+                aliases[key.lower()].add(item['anchor'])
+    open_by_anchor = defaultdict(list)
     for pr in open_prs:
         keys = own_pr_keys(pr)
         if len(keys) == 1:
-            open_by_key[next(iter(keys))].append(pr)
+            key = next(iter(keys))
+            candidates = owners.get(key) or aliases.get(key, ())
+            if len(candidates) == 1:
+                open_by_anchor[next(iter(candidates))].append(pr)
     result = {}
     for batch in batches:
         batch_id, items = batch['id'], batch['items']
@@ -119,8 +132,8 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
                 status = evidence('无需处理', '交付已移交，去向见批次正文。', source)
             else:
                 status = evidence('待认领', '', source)
-            active = [pr for key in keys_for(batch_id, item) for pr in open_by_key.get(key, ())]
-            if active and status['s'] not in ('已合入', '无需处理'):
+            active = sorted(open_by_anchor[anchor], key=lambda pr: pr['number'])
+            if active and status['s'] in ('部分合入', '待认领'):
                 nums = [str(pr['number']) for pr in active]
                 who = '、'.join(dict.fromkeys(pr['login'] for pr in active if pr.get('login')))
                 scope = '、'.join(f"#{pr['number']} {pr['branch']}" for pr in active)
@@ -131,5 +144,7 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
                 nums = [str(pr['number']) for pr in active if str(pr['number']) not in status['prs']]
                 status = dict(status, note=(status['note'] + ' 另有对应的开放 PR。').strip(),
                               prs=status['prs'] + nums)
+            if active:
+                status['openPrs'] = [str(pr['number']) for pr in active]
             result[anchor] = status
     return result

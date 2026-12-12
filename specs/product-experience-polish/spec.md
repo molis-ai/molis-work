@@ -55,7 +55,7 @@
 
 ### 2.2 空间与布局架构规格（并入 `91-1` 底座，全表面在 `91B` 落地）
 
-以下断点和尺寸供页面按需复用。选择列表详情组件时遵循它的响应规则。树、画布、看板、差分和编辑器保留自己的操作方式，按 [§2.3](#workbench-directory) 验证窄窗和分屏下的任务能否完成。
+页面按窗格宽度响应。以下列表尺寸和切换方式用于选用了列表详情组件的页面。树、画布、看板、差分和编辑器保留自己的操作方式，按 [§2.3](#workbench-directory) 验证窄窗和分屏下的任务能否完成。
 
 1. **窗格级 `@container` 容器查询三档断点（彻底取代插件内视口 `@media`）**：
    - 在 `apps/workbench/src/styles/tab-workspace.ts` 的 `.tab-pane-body`、`.tab-workspace-exclusive` 及插件宿主根容器统一声明 `container: plugin-stage / inline-size`；视口 `@media` 仅保留给外壳顶/底栏与 `(pointer: coarse)` 触控精度。

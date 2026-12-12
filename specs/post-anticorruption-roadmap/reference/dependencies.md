@@ -544,8 +544,8 @@ flowchart LR
 | --- | --- | --- |
 | `91-0a`（新） | **已合入**（[#2221](https://github.com/molis-ai/molis-work/pull/2221)，`51bf5e1f02`，2026-11-22）：新增仓内 Skill `skills/molis-design-ui/` 与多代理接线；对齐 `DESIGN.md`／`taste.md`／`shell-page-exceptions` 等规范文档；`docs/design/` 59→9 归档与唯一 `docs/design/kit/` | [91](batches/91.md#batch-91-item-0a) |
 | `91-0b`（新） | **已合入**（[#2222](https://github.com/molis-ai/molis-work/pull/2222)，`57a6fad615` 及补清小修，2026-11-22）：落 4 套内置皮肤＋暗色 `on-accent` 修复、F1 Sans＋思源黑体三字重、纸感边框／6px 状态标签与 CSS 漂移清扫（含 40 批 `on-demand-help.ts` 与 `im-ui` 补齐）、交付原 `91-1` 全站体验共用底座（同步纳入 `<80 KB` 插件基础样式表）、重构 `/__ui/catalog` 93 节、统一全部 30 个设置页到 P5，并同步校准 `skills/molis-design-ui/` 与 `skills/molis-plugin-dev/`（`studio:replay`＋隔离 `smoke`）；`91B` 与 `91A` 对 `91-0b` 的前置已满足 | [91](batches/91.md#batch-91-item-0b) |
-| `91A`（`91-2`～`91-4`） | [91-2](batches/91.md#batch-91-item-2) 保留 `111-1`、`113-7`、`127-3` 与既有流式基础。随后 `91-3` 和 `91-4` 各按其余前置并行，Coding 保留对象行定位和共享样式清理。 |
-| `91B` | [91B-0](batches/91b.md#batch-91b-item-0) 保留 `91-0b`、`91-2`、`111-1` 和 `127-1`。目录与项目发布共用外壳，插件各按真实接口排队，见[分工](#deps-2026-11-22-list-detail-shared-styles)。 |
+| `91A`（`91-2`～`91-4`） | [91-2](batches/91.md#batch-91-item-2) 保留 `111-1`、`113-7`、`127-3` 与既有流式基础。随后 `91-3` 和 `91-4` 各按其余前置并行，Coding 保留对象行定位和共享样式清理。 | [91](batches/91.md#batch-91-item-2) |
+| `91B` | [91B-0](batches/91b.md#batch-91b-item-0) 保留 `91-0b`、`91-2`、`111-1` 和 `127-1`。目录与项目发布共用外壳，插件各按真实接口排队，见[分工](#deps-2026-11-22-list-detail-shared-styles)。 | [91B](batches/91b.md#batch-91b-item-0) |
 
 <a id="deps-2026-11-22-list-detail-shared-styles"></a>
 

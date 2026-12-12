@@ -609,5 +609,8 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   assert.equal(draft.source_text, input.body);
   store.update(draft.id, { questions: [{ title: "Reviewed question", type: "text" }] });
   assert.equal((await receive()).subject.id, draft.id);
+  assert.equal(store.received(input.request_id)?.id, draft.id);
+  store.update(draft.id, { questions: [] });
+  assert.equal((await receive()).subject.id, draft.id);
   assert.equal(calls, 1);
 });

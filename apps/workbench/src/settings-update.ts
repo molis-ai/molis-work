@@ -1,4 +1,4 @@
-import { t as uiText, escapeHtml, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderButton, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 
 /**
@@ -30,6 +30,7 @@ export function renderUpdateSettings(view: MolisWorkSettingsView): string {
     body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
+    <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
     ${runningSection()}${version}
   </section>`;
 }

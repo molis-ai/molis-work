@@ -281,10 +281,10 @@ test("PCSYNC stored originals must arrive intact before the version can be used"
   const receive = createArtifactSyncContent("space-alice", { home: other, authorize() {} });
   const encoded = await send.encodeAsync!(key, input);
   const target = artifactOriginalPath(other, "project", ref.sha256);
-  await assert.rejects(receive.decode(key, encoded.value, async r => r.digest === ref.sha256 ? Buffer.alloc(r.size) : encoded.blobs.find(b => b.digest === r.digest)!.bytes));
+  await assert.rejects(receive.decode(key, encoded.value, async r => r.digest === ref.sha256 ? Buffer.alloc(r.size) : encoded.blobs.find(b => b.digest === r.digest)!.bytes), { code: "artifacts.artifact.hash_mismatch" });
   assert.equal(existsSync(target), false);
   assert.deepEqual(await receive.decode(key, encoded.value, async r => encoded.blobs.find(b => b.digest === r.digest)!.bytes), input);
   assert.ok(readFileSync(target).equals(bytes));
   rmSync(artifactOriginalPath(home, "project", ref.sha256));
-  await assert.rejects(send.encodeAsync!(key, input));
+  await assert.rejects(send.encodeAsync!(key, input), { code: "ENOENT" });
 });

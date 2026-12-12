@@ -88,7 +88,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
           const kept = read(store => store.handoffDraft(id));
           if (kept) {
             if (!kept.questions.length) throw incomplete(kept);
-            return reference(kept);
+            return write(caller, store => reference(store.confirmHandoff(id)));
           }
           const inProgress = pending.get(key);
           if (!inProgress) {

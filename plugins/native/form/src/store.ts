@@ -192,6 +192,18 @@ export class FormStore {
     return row ? this.get(String(row.target_id)) : null;
   }
 
+  /** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
+  confirmHandoff(requestId: string): FormRecord {
+    return this.atomically(() => {
+      const prior = this.received(requestId);
+      if (prior) return prior;
+      const draft = this.handoffDraft(requestId);
+      if (!draft?.questions.length) throw formErrors.conflict("问卷已改变，请检查题目后再次交接");
+      this.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
+      return draft;
+    });
+  }
+
   keepHandoffDraft(requestId: string, title: string, sourceText: string, reply: string): FormRecord {
     return this.atomically(() => {
       const prior = this.handoffDraft(requestId);

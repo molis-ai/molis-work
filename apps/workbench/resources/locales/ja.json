@@ -7093,6 +7093,8 @@
     "workbench.runtime-panel.run-now": "今すぐ実行",
     "workbench.runtime-panel.skip": "スキップ",
     "workbench.runtime-panel.decide-failed": "処理できませんでした。再度お試しください",
+    "workbench.settings-running.open": "この端末の起動とバックグラウンド設定を開く",
+    "workbench.settings-running.leave": "未保存の入力があります。このページを離れて端末の設定を開きますか？",
     "workbench.settings-running.title": "動作",
     "workbench.settings-running.launch-at-login": "ログイン時に起動",
     "workbench.settings-running.launch-at-login-hint": "この端末にログインしたとき自動でMolis Workを開きます。",

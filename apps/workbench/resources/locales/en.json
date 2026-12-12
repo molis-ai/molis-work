@@ -7771,6 +7771,8 @@
     "workbench.runtime-panel.run-now": "Run now",
     "workbench.runtime-panel.skip": "Skip",
     "workbench.runtime-panel.decide-failed": "That did not go through. Try again.",
+    "workbench.settings-running.open": "Open desktop startup and background settings",
+    "workbench.settings-running.leave": "Some changes are unsaved. Leave this page and open desktop settings?",
     "workbench.settings-running.title": "Running",
     "workbench.settings-running.launch-at-login": "Open at login",
     "workbench.settings-running.launch-at-login-hint": "Open Molis Work when you log in to this computer.",

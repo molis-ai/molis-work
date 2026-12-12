@@ -7233,6 +7233,8 @@
     "workbench.runtime-panel.run-now": "现在做",
     "workbench.runtime-panel.skip": "跳过",
     "workbench.runtime-panel.decide-failed": "没处理成，请再试一次",
+    "workbench.settings-running.open": "打开本机运行设置",
+    "workbench.settings-running.leave": "还有未保存的输入。仍要离开并打开本机运行设置吗？",
     "workbench.settings-running.title": "运行",
     "workbench.settings-running.launch-at-login": "登录时启动",
     "workbench.settings-running.launch-at-login-hint": "登录这台电脑后自动打开 Molis Work。",

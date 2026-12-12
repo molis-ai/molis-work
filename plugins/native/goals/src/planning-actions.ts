@@ -1,4 +1,4 @@
-import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalsPlanningApi } from "./contract/goals.js";
 import { goalAction } from "./action-contract.js";
 import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
@@ -19,7 +19,7 @@ export const goalsPlanningActions = {
 export function createGoalsPlanningActionHandlers(ports: GoalsPlanningActionPorts, projectId: string): ActionHandlerBinding[] {
   const { planning } = ports;
   return [
-    { ...goalsPlanningActions.planningImpact, handle: (_caller, input) => planning.analyzeChange(projectId, (input as { changed_goal_ids: string[] }).changed_goal_ids) },
-    { ...goalsPlanningActions.planningGraph, handle: () => planning.validateBoardGraph(projectId) },
+    bindActionHandler(goalsPlanningActions.planningImpact, input => planning.analyzeChange(projectId, input.changed_goal_ids)),
+    bindActionHandler(goalsPlanningActions.planningGraph, () => planning.validateBoardGraph(projectId)),
   ];
 }

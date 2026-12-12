@@ -5,7 +5,7 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import type { BoardSnapshot, CreateGoalIntentResult, GoalEventDecisionResult, GoalEventDirectoryItem, GoalsCommandApi } from "./goals.js";
 import type { GoalTreeProposalCheckResult, GoalTreeProposalDecisionResult,
   GoalTreeProposalListResult, GoalTreeProposalRecord } from "./governance-collaboration.js";
-import { createInput, decideInput, goalIdField, splitInput } from "../action-schema.js";
+import { activeInput, createInput, decideInput, goalIdField, initializeInput, splitInput } from "../action-schema.js";
 import { affectsGoalSlices, goalAction } from "./goal-action-definition.js";
 import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, identifier, count, boolean, object, enumeration, decision, goalDirectoryItemSchema } from "./goal-event-action-schemas.js";
@@ -69,7 +69,7 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>, pe
 
 const initialize = goalAction<InitializeBoardOutput>()("goals.board.initialize", "初始化目标资料库",
   "在当前可信管理上下文中为本项目初始化尚不存在的目标资料库；不创建项目目录绑定，不覆盖已有资料库，重试保留原请求键", "local_write",
-  object({ idempotency_key: identifier }), object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
+  initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
 const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
   "提交新目标及父子或依赖关系的待确认提案；提交不会创建正式目标。五项及以上变化须提供整份 narrative 和逐项 explanation。用户通过 Web 或管理入口审批后落地", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
@@ -150,7 +150,7 @@ export const goalEntryActions = {
   treeReview,
   active: goalAction<ReturnType<GoalsCommandApi["setActiveGoal"]>>()("goals.active.set", "设为当前目标",
     "选择当前未完成且不在归档/回收站的目标；不启动工作，不改变完成状态", "local_write",
-    object({ goal_id: goalIdField, reason: text, idempotency_key: identifier }, ["goal_id", "idempotency_key"]), object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
+    activeInput, object({ active_goal_id: text, observed_event_cursor: count, replayed: boolean })),
   /** The board in the snapshot no longer carries a name. */
   snapshot: goalAction<BoardSnapshot>()("goals.snapshot.read", "读取项目目标完整快照",
     "读取当前项目的目标资料：全部目标、关系和结构提案；不含事件正文，需要时用 goals.events.list 或 goals.history.list 读取", "query", object({}), boardSnapshotSchema),

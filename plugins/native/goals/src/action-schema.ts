@@ -1,6 +1,7 @@
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
 import { goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernActions, goalEventDecisionPurposes, goalEventWorkStatuses, goalIntentSourceKinds } from "./contract/goals.js";
+import { goalRelationEndpoints } from "./contract/goal-policy-action-schemas.js";
 import { text, identifier, count, boolean, object, enumeration, eventType, binding, scope, option, change, effect, citedSubjects, artifactSource } from "./contract/goal-event-action-schemas.js";
 
 export const goalIdField = { ...identifier, title: "目标" } as const;
@@ -49,3 +50,25 @@ export const agreeInput = object({ ...base, expected_config_version: count, expe
 export const closeInput = object({ ...base, kind: enumeration(goalEventClosureKinds), result: text, reason: text, expected_config_version: count, expected_agreement_version: count },
   [...required, "kind"]);
 export const resumeInput = object({ ...base, reason: text }, required);
+
+const limit = { type: "integer", minimum: 1, maximum: 100 } as const;
+export const eventsInput = object({ goal_id: identifier, after_cursor: count, limit }, ["goal_id"]);
+export const latestEventsInput = object({ goal_id: identifier, before_cursor: count, limit }, ["goal_id"]);
+export const historyInput = object({ goal_id: identifier, before_cursor: text, limit }, ["goal_id"]);
+export type GoalDocumentHistoryQuery = Omit<InferActionInput<typeof historyInput>, "goal_id">;
+
+export const initializeInput = object({ idempotency_key: identifier });
+export type InitializeBoardInput = { project_id: string; actor_id: string } & InferActionInput<typeof initializeInput>;
+export const activeInput = object({ goal_id: goalIdField, reason: text, idempotency_key: identifier }, ["goal_id", "idempotency_key"]);
+export type SetActiveGoalInput = Omit<InferActionInput<typeof activeInput>, "idempotency_key">;
+const write = { goal_id: identifier, reason: text, idempotency_key: identifier } as const;
+export const archiveInput = object({ ...write, archived: boolean }, ["goal_id", "idempotency_key", "archived"]);
+export type ArchiveGoalInput = Omit<InferActionInput<typeof archiveInput>, "idempotency_key">;
+export const trashInput = object({ ...write, trashed: boolean }, ["goal_id", "idempotency_key", "trashed"]);
+export type TrashGoalInput = Omit<InferActionInput<typeof trashInput>, "idempotency_key">;
+
+export const addRelationInput = object({ ...goalRelationEndpoints, state: enumeration(["proposed", "active"]), reason: text, idempotency_key: identifier },
+  ["from_goal_id", "to_goal_id", "type", "idempotency_key"]);
+export type AddGoalRelationInput = Omit<InferActionInput<typeof addRelationInput>, "idempotency_key">;
+export const deactivateRelationInput = object({ relation_id: identifier, reason: text, idempotency_key: identifier }, ["relation_id", "idempotency_key"]);
+export type DeactivateGoalRelationInput = Omit<InferActionInput<typeof deactivateRelationInput>, "idempotency_key">;

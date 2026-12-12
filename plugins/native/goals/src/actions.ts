@@ -1,15 +1,14 @@
 import { searchEntriesPage, pageCaller, subjectContextPage, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
-import { goalEntryActions, goalPluginActions, type GoalReadActionInput } from "./contract/goal-actions.js";
+import { goalEntryActions, goalPluginActions } from "./contract/goal-actions.js";
 export type { GoalCreateActionInput } from "./contract/goal-actions.js";
 export type { GoalReadActionInput } from "./contract/goal-actions.js";
-import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ArtifactLinkSubjectsInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventMutationResult, type GoalEventHistoryPage, type GoalEventHistoryQuery, type GoalEventListPage, type GoalEventListQuery, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
-import { goalAction as action, goalActor, personAsked } from "./action-contract.js";
+import { type GoalsQueryApi, type GoalEventAcknowledgementsApi, type GoalEventMutationResult, type GoalEventHistoryPage, type GoalEventListPage, type GoalEventTimelinePage, type GoalWorkEventRecord } from "./contract/goals.js";
+import { bindPreparedGoalAction, goalAction as action, goalActor, personAsked } from "./action-contract.js";
 import { goalsFragmentOffersAction, prepareGoalsFragmentOffers } from "./fragment-offers.js";
-import type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalsEventActions, createGoalsEventActionHandlers } from "./event-command-actions.js";
 import { goalsAcknowledgeActions, createGoalsAcknowledgeActionHandlers } from "./acknowledge-actions.js";
 import { goalDecisionAction, createGoalDecisionActionHandler } from "./decision-action.js";
@@ -22,7 +21,7 @@ import { nextHint, type GoalEventApplication } from "./goal-event-application.js
 import { text, identifier, count, boolean, object, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { listGoalDocumentHistory } from "./event-document-model.js";
 import { readGoalHistory, type GoalHistoryQueryPorts, type GoalHistoryReadResult } from "./history-query.js";
-import type { GoalDocumentHistoryQuery, GoalHistoryTimelinePage } from "./event-history-map.js";
+import type { GoalHistoryTimelinePage } from "./event-history-map.js";
 import { goalDocumentAction, createGoalDocumentActionHandler, readGoalDocument, type GoalAcceptanceViews } from "./document-action.js";
 import { goalsStageAction, createGoalsStageActionHandler } from "./stage-action.js";
 import { buildGoalsDocumentCollection, readGoalsMembership } from "./document-collection.js";
@@ -41,9 +40,8 @@ import { goalsCollectionAction, createGoalsCollectionActionHandler } from "./col
 import type { GoalsDocumentReadPorts } from "./document-read-ports.js";
 import type { GoalsPresentationBatchReader } from "./module/presentation-read.js";
 
-import { noteInput } from "./action-schema.js";
+import { eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 export type { GoalListActionInput, GoalNoteActionInput } from "./action-schema.js";
-const limit = { type: "integer", minimum: 1, maximum: 100 } as const;
 
 export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
 /** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
@@ -105,15 +103,15 @@ export const goalsActions = {
   states: goalsStatesAction,
   directoryItem: goalEntryActions.directoryItem,
   events: action<GoalEventListPage>()("goals.events.list", "读取目标事件", "按记录顺序读取事件原文；after_cursor 为上次事件分页游标", "query",
-    object({ goal_id: identifier, after_cursor: count, limit }, ["goal_id"]), goalEventPageSchema),
+    eventsInput, goalEventPageSchema),
   latestEvents: action<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "从新到旧读取事件原文；before_cursor 为上次倒序分页游标", "query",
-    object({ goal_id: identifier, before_cursor: count, limit }, ["goal_id"]), goalEventPageSchema),
+    latestEventsInput, goalEventPageSchema),
   timeline: action<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "从新到旧读取当前事件的紧凑索引；使用事件数字游标，不含 Goals 日志里的建立、更新、确认和关系记录（完整历史见 goals.history.list）", "query",
-    object({ goal_id: identifier, before_cursor: count, limit }, ["goal_id"]), goalTimelineSchema),
+    latestEventsInput, goalTimelineSchema),
   event: action<GoalWorkEventRecord>()("goals.events.read", "读取目标事件正文", "读取指定目标下的原始事件，包括完整报告字段、类型版本和审计作者", "query",
     object({ goal_id: identifier, event_id: identifier }), goalEventSchema),
   history: action<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "合并当前事件与 Goals 日志里的建立、更新、确认和关系记录；使用返回的字符串游标继续读取", "query",
-    object({ goal_id: identifier, before_cursor: text, limit }, ["goal_id"]), goalHistoryPageSchema),
+    historyInput, goalHistoryPageSchema),
   historyItem: action<GoalHistoryReadResult | null>()("goals.history.read", "读取目标历史正文", "读取完整历史列表中的条目及可展示正文；标明来自事件还是 Goals 日志，不存在时返回 null", "query",
     object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
   create: goalEntryActions.create,
@@ -164,13 +162,13 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
         content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input, caller);
     }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
-    { ...goalsActions.linkSubjects, handle: (_caller, input) => ({ objects: (input as ArtifactLinkSubjectsInput).ids.flatMap(id => {
+    bindActionHandler(goalsActions.linkSubjects, input => ({ objects: input.ids.flatMap(id => {
       const goal = namedGoal(id);
       return goal ? [{ id, title: goal.title, open: { surface: "goals", id } }] : [];
-    }) }) },
-    { ...goalsActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareGoalsFragmentOffers(input as FragmentOffersInput, { cursor: goalId => {
+    }) })),
+    bindActionHandler(goalsActions.fragmentOffers, input => ({ offers: prepareGoalsFragmentOffers(input, { cursor: goalId => {
       try { return goalExists(goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
-    } }) }) },
+    } }) })),
     bindActionHandler(goalsActions.resumeSummary, (input, caller) => goalsResumeSummary(
       events.directoryItems(projectId),
       goalId => {
@@ -208,8 +206,8 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     createGoalsStageActionHandler({ membership: () => readGoalsMembership(collection, projectId),
       collection: (membership, capturePresentation) => buildGoalsDocumentCollection(collection, projectId, membership, capturePresentation),
       document: (goalId, acceptance) => readGoalDocument(projectId, { goal: readGoal, events, history }, goalId, acceptance) }),
-    { ...goalsActions.snapshot, handle: () => history.snapshot() },
-    { ...goalsActions.contract, handle: (_caller, input) => readContract((input as GoalReadActionInput).goal_id) },
+    bindActionHandler(goalsActions.snapshot, () => history.snapshot()),
+    bindActionHandler(goalsActions.contract, input => readContract(input.goal_id)),
     createGoalDocumentActionHandler(projectId, { goal: readGoal, events, history }),
     ...createGoalsEventActionHandlers(events, projectId),
     ...createGoalsAcknowledgeActionHandlers(acknowledgements, projectId),
@@ -221,18 +219,18 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     bindActionHandler(goalsActions.progressReceipt, (query, caller) =>
       events.readProgressReceipt(projectId, query.goal_id, goalActor(caller).actor_id, query.idempotency_key)),
     bindActionHandler(goalsActions.list, input => events.listGoals({ ...input, project_id: projectId })),
-    { ...goalsActions.state, handle: (_caller, input) => events.readState(projectId, (input as GoalReadActionInput).goal_id) },
+    bindActionHandler(goalsActions.state, input => events.readState(projectId, input.goal_id)),
     createGoalsStatesHandler(events, projectId),
-    { ...goalsActions.directoryItem, handle: (_caller, input) => events.readDirectoryItem(projectId, (input as GoalReadActionInput).goal_id) },
-    { ...goalsActions.events, handle: (_caller, input) => { const { goal_id, ...query } = input as GoalReadActionInput & GoalEventListQuery; return events.listEvents(projectId, goal_id, query); } },
-    { ...goalsActions.latestEvents, handle: (_caller, input) => { const { goal_id, ...query } = input as GoalReadActionInput & GoalEventHistoryQuery; return events.listLatestEvents(projectId, goal_id, query); } },
-    { ...goalsActions.timeline, handle: (_caller, input) => { const { goal_id, ...query } = input as GoalReadActionInput & GoalEventHistoryQuery; return events.listLatestTimeline(projectId, goal_id, query); } },
-    { ...goalsActions.event, handle: (_caller, input) => { const query = input as GoalReadActionInput & { event_id: string }; return events.readEvent(projectId, query.goal_id, query.event_id); } },
-    { ...goalsActions.history, handle: (_caller, input) => { const { goal_id, ...query } = input as GoalReadActionInput & GoalDocumentHistoryQuery;
-      return listGoalDocumentHistory({ projectId, goalId: goal_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(), query }); } },
-    { ...goalsActions.historyItem, handle: (_caller, input, acceptance?: GoalAcceptanceViews) => { const query = input as GoalReadActionInput & { item_id: string };
-      return readGoalHistory({ projectId, goalId: query.goal_id, itemId: query.item_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(),
-        acceptance: acceptance?.get(query.goal_id) ?? null }); } },
+    bindActionHandler(goalsActions.directoryItem, input => events.readDirectoryItem(projectId, input.goal_id)),
+    bindActionHandler(goalsActions.events, ({ goal_id, ...query }) => events.listEvents(projectId, goal_id, query)),
+    bindActionHandler(goalsActions.latestEvents, ({ goal_id, ...query }) => events.listLatestEvents(projectId, goal_id, query)),
+    bindActionHandler(goalsActions.timeline, ({ goal_id, ...query }) => events.listLatestTimeline(projectId, goal_id, query)),
+    bindActionHandler(goalsActions.event, input => events.readEvent(projectId, input.goal_id, input.event_id)),
+    bindActionHandler(goalsActions.history, ({ goal_id, ...query }) =>
+      listGoalDocumentHistory({ projectId, goalId: goal_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(), query })),
+    bindPreparedGoalAction(goalsActions.historyItem, (query, _caller, acceptance?: GoalAcceptanceViews) =>
+      readGoalHistory({ projectId, goalId: query.goal_id, itemId: query.item_id, ports: events, snapshot: history.snapshot(), events: history.journalEvents(),
+        acceptance: acceptance?.get(query.goal_id) ?? null })),
     bindActionHandler(goalsActions.create, (payload, caller) => {
       // The creation channel is a fact about who asked: only the person may name one (directly, or through the action of the plugin that owns
       // the channel they called); any other caller is a Runtime.

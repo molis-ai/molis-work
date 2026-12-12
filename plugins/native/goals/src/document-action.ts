@@ -1,7 +1,7 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalRecord } from "./contract/goals.js";
-import { goalAction } from "./action-contract.js";
+import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, identifier, count, object, boolean, enumeration, goalStateSchema, goalHistoryPageSchema, eventType } from "./contract/goal-actions.js";
 import { goalRelationSchema } from "./configuration-actions.js";
@@ -39,5 +39,5 @@ export function readGoalDocument(projectId: string, ports: GoalDocumentPorts, go
 }
 
 export function createGoalDocumentActionHandler(projectId: string, ports: GoalDocumentPorts): ActionHandlerBinding {
-  return { ...goalDocumentAction, handle: (_caller, input, views?: GoalAcceptanceViews) => readGoalDocument(projectId, ports, (input as { goal_id: string }).goal_id, views) };
+  return bindPreparedGoalAction(goalDocumentAction, (input, _caller, views?: GoalAcceptanceViews) => readGoalDocument(projectId, ports, input.goal_id, views));
 }

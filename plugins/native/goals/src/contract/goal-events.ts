@@ -1,5 +1,5 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { configureInput, GoalCreateActionInput, GoalListActionInput, reportInput } from "../action-schema.js";
+import type { configureInput, eventsInput, GoalCreateActionInput, GoalListActionInput, latestEventsInput, reportInput } from "../action-schema.js";
 import type { AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceCriterion } from "./goals.js";
 import type { GoalAcceptanceReading, GoalEventActor } from "./goal-event-state.js";
@@ -279,10 +279,7 @@ export interface GoalEventDirectoryPage {
   observed_event_cursor: number;
 }
 
-export interface GoalEventListQuery {
-  after_cursor?: number;
-  limit?: number;
-}
+export type GoalEventListQuery = Omit<InferActionInput<typeof eventsInput>, "goal_id">;
 
 export interface GoalEventListPage {
   events: GoalWorkEventRecord[];
@@ -290,10 +287,7 @@ export interface GoalEventListPage {
   observed_event_cursor: number;
 }
 
-export interface GoalEventHistoryQuery {
-  before_cursor?: number;
-  limit?: number;
-}
+export type GoalEventHistoryQuery = Omit<InferActionInput<typeof latestEventsInput>, "goal_id">;
 
 export interface GoalEventHistoryPage {
   events: GoalWorkEventRecord[];

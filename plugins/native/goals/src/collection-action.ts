@@ -1,4 +1,4 @@
-import type { ActionHandlerBinding, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalAction } from "./action-contract.js";
 import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, count, boolean, object, enumeration } from "./contract/goal-actions.js";
@@ -27,5 +27,5 @@ export const goalsCollectionAction = goalAction<GoalsDocumentCollectionView>()(
   object({ snapshot: boardSnapshotSchema, active_goal_id: nullable(text), goals: items, archived_goals: items, trashed_goals: items,
     counts: object(Object.fromEntries(GOALS_PRESENTATION_STATES.map(status => [status, count]))), input_bindings: inputs, events }));
 export function createGoalsCollectionActionHandler(projectId: string, ports: GoalsDocumentReadPorts): ActionHandlerBinding {
-  return { ...goalsCollectionAction, handle: () => buildGoalsDocumentCollection(ports, projectId) };
+  return bindActionHandler(goalsCollectionAction, () => buildGoalsDocumentCollection(ports, projectId));
 }

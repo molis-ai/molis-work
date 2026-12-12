@@ -3,7 +3,7 @@ import type { PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-wo
 import { goalsFailure, goalsRoute } from "./failure.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
-import type { EventWriteCommon } from "../action-schema.js";
+import type { EventWriteCommon, GoalDocumentHistoryQuery } from "../action-schema.js";
 import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
 import { goalErrors } from "../module/errors.js";
@@ -107,7 +107,7 @@ const EVENT_WRITERS = {
 type EventWriteAction = keyof typeof EVENT_WRITERS;
 const EVENT_WRITE_ACTIONS = Object.keys(EVENT_WRITERS) as EventWriteAction[];
 
-function readTimelineQuery(context: GoalsRouteContext): { before_cursor?: string; limit?: number } {
+function readTimelineQuery(context: GoalsRouteContext): GoalDocumentHistoryQuery {
   const before = context.query.before_cursor;
   const limit = Number(context.query.limit);
   return {

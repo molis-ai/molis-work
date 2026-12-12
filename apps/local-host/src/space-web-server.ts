@@ -399,18 +399,19 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
+    const onTeamRevoked=teamId&&initialLease ? () => {
+      try { assertAccountCurrent(); } catch { return; }
+      void handleRevocation(initialLease,space).catch(()=>{ /* The durable fence is retried on account recovery. */ });
+    } : undefined;
     const teamRealtime=teamId&&initialLease&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
       const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
       if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
-    },readOnly,undefined,()=>{
-      try { assertAccountCurrent(); } catch { return; }
-      void refreshTeam(initialLease,true).catch(()=>undefined);
-    }):undefined;
+    },readOnly,undefined,onTeamRevoked):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,readOnly,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind!=='local'){

@@ -12,6 +12,8 @@ import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-w
 import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { withImCache } from "../apps/local-host/dist/cloud-im-cache.js";
+import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
 import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
@@ -73,6 +75,38 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     replica.acknowledge(sent.key, sent.operationId, 1);
     await edit.handle(caller, {...input, guidance_id: entry.guidance_id, action: "edit", idempotency_key: "next", content: "甲共享乙原文丙"});
   } finally { project.close(); }
+  // One replica learns about removal via IM, the account cache is fenced by Host cleanup first.
+  const room = {id:"team-room",projectId,tenantId:teamId,title:"Shared title",lastSequence:0};
+  for (const home of [personalHome,teamHome]) {
+    withImCache(home, cache=>{
+      cache.bind(projectId,room);
+      if(home===personalHome) cache.enqueue(room.id,"personal","messages",{body:"my other draft",clientId:"personal"},"my other draft");
+      cache.enqueue(room.id,"delivered","messages",{body:"sent",clientId:"delivered"},"sent");
+      cache.ack(room.id,"delivered");
+    });
+  }
+  let policy=true,offline=true;
+  const lease={userId,authOrigin:issuer,applicationId:app,signal:new AbortController().signal,
+    assertCurrent(){},async accessToken(){return "test";}};
+  const client=new CloudImClient(teamHome,"https://sync.invalid",lease,teamId);
+  const link=client.cache(cache=>cache.link(projectId))!;
+  const send=t.mock.method(globalThis,"fetch",async ()=>{
+    if(policy)return Response.json({error:"TEAM_POLICY_DENIED"},{status:403});
+    if(offline)throw new Error("offline");
+    return Response.json({error:"TEAM_MEMBERSHIP_REVOKED"},{status:403});
+  });
+  await assert.rejects(client.submit(link,"messages","blocked",{body:"blocked"},"blocked"));
+  assert.deepEqual(client.cache(cache=>cache.pending(room.id)),[]);
+  policy=false;
+  const own="  本人待发\n文字🌿  ";
+  await assert.rejects(client.submit(link,"messages","mine",{body:own,quoteId:"foreign quote",subjects:["attachment"]},own));
+  offline=false;
+  await assert.rejects(client.pull(link));
+  assert.equal(send.mock.callCount(),3);
+  assert.deepEqual(client.cache(cache=>cache.pending(room.id)),[]);
+  assert.deepEqual(client.cache(cache=>cache.drafts(room.id)),[]);
+  client.close();
+  send.mock.restore();
   const authorize = () => {};
   const input = {personalHome, teamHome, userId, assertCurrent: authorize};
   assert.throws(() => markTeamRevoked({...input, userId: "other"}), /SPACE_OWNERSHIP_MISMATCH/);
@@ -94,5 +128,5 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     assert.equal(source.teamId, team.teamId); assert.equal(source.userId, userId);
     return file.slice(separator + 2);
   });
-  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "甲乙丙", "my offline title", "+!?"].sort());
+  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
 });

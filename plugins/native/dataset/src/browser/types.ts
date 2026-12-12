@@ -47,8 +47,6 @@ export interface Elements {
   readonly versionsEl: HTMLElement;
   readonly versionNote: HTMLInputElement;
   readonly confirmBox: HTMLDialogElement | null;
-  readonly pendingNote: HTMLElement;
-  readonly artifactBar: HTMLElement | null;
   readonly generateAi: HTMLButtonElement;
   readonly aiReason: HTMLElement;
   readonly importInput: HTMLInputElement | null;

@@ -10,9 +10,11 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type A
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
@@ -78,7 +80,7 @@ test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every 
   assert.throws(() => store.listPage({ cursor: "bad" }), { code: "dataset.invalid" });
 });
 
-test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV and Artifact share original storage", async t => {
+test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CSV follow the table, fixed versions stay independent", async t => {
   const f = await fixture(t);
   const { invoke } = f;
   const catalog = await f.bound.discover();
@@ -108,16 +110,20 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   const snapshot = (await invoke("snapshot", { id: dataset.id, note: "Original snapshot" })).version;
   assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
   await invoke("update", { id: dataset.id, rows: [] });
-  assert.equal((await invoke("rollback", { id: dataset.id, version_id: snapshot.id })).dataset.rows.length, 2);
+  const restored = (await invoke("rollback", { id: dataset.id, version_id: snapshot.id })).dataset;
+  assert.equal(restored.rows.length, 2);
   const promoted = await invoke("promote", { id: dataset.id });
-  assert.equal(promoted.artifact.artifact_id, "dataset-" + dataset.id); assert.equal(promoted.dataset.artifact_version, 1);
+  assert.equal(promoted.ordinal, 1);
+  assert.deepEqual(promoted.dataset, restored);
+  assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id).fixed_ordinal, 1);
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
     // A pinned dataset belongs to the Home's person; the actor who pinned it is its producer.
-    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.deepEqual((artifact.payload as any).rows, datasetContent(imported).rows);
+    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner");
+    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", promoted.artifact.version_uuid, null]);
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
-  try { foreign = elsewhere.create({ title: "Private" }).id; assert.equal(store.get(dataset.id).artifact_version, 1); } finally { store.close(); elsewhere.close(); }
+  try { foreign = elsewhere.create({ title: "Private" }).id; assert.deepEqual(store.get(dataset.id), restored); } finally { store.close(); elsewhere.close(); }
   for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never), { code: "dataset.not_found" });
   const another = await fixture(t);
   assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
@@ -170,35 +176,35 @@ test("决定 70: a save that read an earlier version merges cell by cell: anothe
   assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
   assert.deepEqual((await invoke("versions", { id: read.id })).items[0].snapshot.rows, datasetContent(written).rows);
   const promoted = await invoke("promote", { id: read.id });
-  await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => {
-    const payload = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!.payload as { rows: object[] };
-    assert.deepEqual(payload.rows, datasetContent(late).rows);
+  const bytes = openAssetBlobStore(f.home).bytesSync(promoted.artifact.version_uuid);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), {
+    title: "合并", description: "", columns: [{ name: "名称", type: "text" }, { name: "数量", type: "number" }],
+    rows: [["只此一行", "1"], ["新行", "7"]],
   });
 });
 
-test("BSH-03 Dataset refuses the joined row write and the next pin uses the edited draft", async t => {
+test("BSH-03 Dataset refuses a failed version write and the next pin uses the edited draft", async t => {
   const { bound, home, host, ref } = await fixture(t);
   const { dataset } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = dataset.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).dataset;
   await bound.invoke(actions.promote, { id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, DATASET_PLUGIN_ID);
   try {
-    db.exec("CREATE UNIQUE INDEX fail_publication ON datasets ((1)) WHERE artifact_version > 0");
+    db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
     await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).dataset, dataset);
-    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "dataset-" + id)), null);
+    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(DATASET_PLUGIN_ID, "dataset", id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
-  assert.equal(pinned.artifact.version, 1);
+  assert.equal(pinned.ordinal, 1);
   assert.equal(pinned.dataset.title, "Later edit");
-  assert.equal(pinned.dataset.publication_pending, undefined);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
-  assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);
+  assert.deepEqual(await bound.invoke(actions.artifactPin, { subject_id: id }), { artifact: pinned.artifact, recovered: true });
 });
 
 test("Dataset deletion rolls version removal back when the SQL boundary refuses an undeclared trigger", async t => {

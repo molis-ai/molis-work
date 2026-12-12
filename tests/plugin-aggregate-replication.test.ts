@@ -100,7 +100,7 @@ test('Lingguang restores completed conversation turns, ordering and workflow ide
   a.discard([spark.id]);f.send(ra,rb);assert.equal(b.get(spark.id).status,'discarded');assert.equal(rb.next(),null);
 });
 
-function storedPublication(file: string, table: "datasets" | "presentations", id: string, value: { revision: number } | { artifact: string }): void {
+function storedPublication(file: string, table: "presentations", id: string, value: { revision: number } | { artifact: string }): void {
   const db = new DatabaseSync(file);
   try {
     if ("revision" in value) {
@@ -252,13 +252,16 @@ test('Owner rollback rolls back child and root sync journal entries together',t=
   assert.equal(ra.next(),null);assert.notEqual(a.get(form.id).title,'never commit');
 });
 
-test('Dataset historical publication status is preserved as history, never resumed on the target',t=>{
-  const f=fixture(t),a=f.open(openDatasetStore,0),b=f.open(openDatasetStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
-  const d=a.create({}),file=partitionLibraryFile(f.homes[0]!,'project', DATASET_PLUGIN_ID);
-  storedPublication(file, 'datasets', d.id, { revision: d.version });const saved=a.saveVersion(d.id,'发布时快照');
-  storedPublication(file, 'datasets', d.id, { artifact: 'dataset-'+d.id });f.send(ra,rb);
-  assert.deepEqual(b.versionPage(d.id, {}).items[0],saved);assert.equal(b.get(d.id).publication_pending,undefined);
-  b.rollback(d.id,saved.id);assert.equal(b.get(d.id).publication_pending,undefined);
+test('Dataset snapshots can travel and roll back without waiting for the fixed-version collection', t => {
+  const f = fixture(t), a = f.open(openDatasetStore, 0), b = f.open(openDatasetStore, 1);
+  const table = a.create({ title: "初稿" });
+  const saved = a.saveVersion(table.id, "快照");
+  a.update(table.id, { title: "修改稿" });
+  f.ready(false);
+  f.send(a.replica(f.context), b.replica(f.context));
+  assert.equal(b.get(table.id).title, "修改稿");
+  assert.deepEqual(b.versionPage(table.id, {}).items, [saved]);
+  assert.equal(b.rollback(table.id, saved.id).title, "初稿");
 });
 
 test('Form rejects a tampered captured answer and a child ID owned by another form atomically',t=>{

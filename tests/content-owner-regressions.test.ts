@@ -50,10 +50,11 @@ test("W2-18-DATASET-SCHEMA-01 B-D2: a headerless CSV is refused without touching
   const { dataset } = await f.bound.invoke(datasetActions.create, { title: "Existing" });
   // A CSV with no header is still refused, and the refusal leaves the nonempty table and its public reads untouched.
   const before = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: 'Name,Note\r\nAlice,"first\nsecond, ""quoted"""' })).dataset;
+  const { columns, rows, ...summary } = before;
   for (const csv of ["", "\ufeff"]) {
     await assert.rejects(f.bound.invoke(datasetActions.import, { id: dataset.id, csv }), { code: "dataset.invalid" });
     assert.deepEqual((await f.bound.invoke(datasetActions.get, { id: dataset.id })).dataset, before);
-    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).items, [(({ columns, rows, ...rest }) => ({ ...rest, column_count: columns.length, row_count: rows.length }))(before)]);
+    assert.deepEqual((await f.bound.invoke(datasetActions.list, {})).items, [{ ...summary, column_count: columns.length, row_count: rows.length, fixed_ordinal: 0 }]);
   }
   for (const header of ["A".repeat(81), "🟢".repeat(81)]) {
     const imported = (await f.bound.invoke(datasetActions.import, { id: dataset.id, csv: header + '\r\n"left\nright, ""quote"""' })).dataset;

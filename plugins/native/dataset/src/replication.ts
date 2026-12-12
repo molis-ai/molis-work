@@ -1,7 +1,6 @@
 import { DATASET_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
-import { DATASET_PLUGIN_ID } from "./contract.js";
-import { syncError } from "./sync-errors.js";
+import { syncError } from './sync-errors.js';
 import type { SyncAggregateDefinition, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 

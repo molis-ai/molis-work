@@ -1,8 +1,7 @@
-import { PPT_PLUGIN_ID } from "./contract.js";
+import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { syncError } from "./sync-errors.js";
-import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND } from "./contract.js";
+import { syncError } from './sync-errors.js';
 import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 

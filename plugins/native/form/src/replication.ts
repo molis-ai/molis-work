@@ -1,7 +1,6 @@
 import { FORM_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
-import { syncError } from "./sync-errors.js";
-import { FORM_PLUGIN_ID } from "./contract.js";
+import { syncError } from './sync-errors.js';
 import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 

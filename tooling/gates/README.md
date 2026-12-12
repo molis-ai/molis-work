@@ -127,9 +127,11 @@ catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
   translation entry, two owners for one folder, a declaration without `text_prefix` or a declared file that is missing all
   fail. Across owners only the platform's public `common.*` may be read.
 - Dynamic keys are reported, not failed: a static scan is not proof of what runs.
-- The desktop shell's words (`workbench.native-*`) are checked by the Rust compiler, not here: `apps/desktop/src-tauri/build.rs` makes one
-  constant per word, and on macOS a word no shell code reads fails `cargo clippy -D warnings` (`node scripts/gates/native-checks.mjs rust`).
-  Words only other platforms' fallbacks show live under `workbench.native-other-platform.*` and are compiled off macOS only.
+- The desktop shell's words (`workbench.native-*`) are checked by its build, not here. `apps/desktop/src-tauri/build.rs` reads the tray,
+  wheel and folder-dialog words by fixed field name and makes one constant for every word of its other families; it stops on a
+  `workbench.native-*` key that is neither, and on macOS a constant no shell code reads fails `cargo clippy -D warnings`
+  (`node scripts/gates/native-checks.mjs rust`, which CI runs when these words change). Words only other platforms' fallbacks show live
+  under `workbench.native-other-platform.*` and are compiled off macOS only.
 
 See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查). Tests:
 `tests/translation-check.test.ts`.
@@ -190,7 +192,8 @@ every warning an error. Locally: `node scripts/gates/native-checks.mjs rust|swif
 
 A missing tool exits 2, not 0. Each rule is broken once in `tests/native-checks.test.mjs`. In CI, Rust and Swift run in the
 macOS `native-checks` job and shell and Python in the `checks` job, both only when a selection that succeeded says such inputs
-changed (`NATIVE_RUN_WHEN` in `scripts/ci-test-selection.mjs`; a failed or unknown selection runs them).
+changed (`NATIVE_RUN_WHEN` in `scripts/ci-test-selection.mjs`; a failed or unknown selection runs them). A Workbench language file
+counts only when its `workbench.native-*` words differ from the base: the desktop build compiles those, not the page's words.
 
 ## Rules that are no longer machine-checked
 

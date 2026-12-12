@@ -62,6 +62,31 @@ fn tray_words() {
         .cloned()
         .collect::<Vec<_>>();
     word_keys.sort();
+    // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
+    // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
+    let boot_fields = ["boot-loading", "boot-failed"];
+    let fixed: [(&str, &[&str]); 4] = [
+        ("workbench.native-tray.", &fields),
+        ("workbench.native-tray.", &boot_fields),
+        ("workbench.native-wheel.", &wheel_fields),
+        ("workbench.native-dialog.", &dialog_fields),
+    ];
+    for key in default_pack["messages"]
+        .as_object()
+        .expect("default locale messages")
+        .keys()
+        .filter(|key| key.starts_with("workbench.native-"))
+    {
+        let read = word_families.iter().any(|family| key.starts_with(family))
+            || fixed.iter().any(|(prefix, names)| {
+                key.strip_prefix(prefix)
+                    .is_some_and(|field| names.contains(&field))
+            });
+        assert!(
+            read,
+            "{key}: a desktop word the shell never reads; read it or delete it in every language"
+        );
+    }
     let mut word_rows = Vec::new();
     let mut tray = Vec::new();
     let mut views = Vec::new();
@@ -137,7 +162,7 @@ fn tray_words() {
             "dialogs": dialogs,
         }));
         views.push(serde_json::json!({ "tag": tag, "html_lang": descriptor["html_lang"], "direction": descriptor["direction"],
-            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", "boot-loading"), "failed": read_key("workbench.native-tray", "boot-failed") }));
+            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", boot_fields[0]), "failed": read_key("workbench.native-tray", boot_fields[1]) }));
     }
     let boot_tray =
         serde_json::json!({ "default": catalog["default"], "locales": tray }).to_string();

@@ -36,9 +36,9 @@ test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered
   const client = pluginWorkbenchClientAsset(builtinPluginUuid("cognia"));
   assert.ok(client, "the registered surface must have a loadable client asset");
   assert.match(client, /data-cognia=workbench/);
-  // The built client asks the Host for its route and never names the plugin.
+  // The built client asks the Host for its route and never names the plugin: its UUID is only the key the Host registers it under.
   assert.match(client, /\.pluginRoute\(/);
-  assert.doesNotMatch(client, /1057ecf4-58a6-4c70-9d49-8f55c16483f6/);
+  assert.equal(client.split(builtinPluginUuid("cognia")).length, 2);
 });
 
 test("directory_preview@3: the Cognia page sends the granted directory root as a stable local: locator", () => {

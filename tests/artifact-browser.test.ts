@@ -348,7 +348,7 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   assert.match(page, /Original report/);
   assert.match(page, /Later report/);
   assert.doesNotMatch(page, /<script>attack\(\)<\/script>|foreign-project/);
-  const english = pluginDocument(await (await get(documentPath, "en")).text(), "goals");
+  const english = pluginDocument(await (await get(documentPath, "en")).text(), builtinPluginUuid("goals"));
   assert.match(english, /<h3>Deliverable<\/h3>/);
   assert.match(english, /Fixed version 1/);
   const opened = await surface(exactPath(first.version_uuid));

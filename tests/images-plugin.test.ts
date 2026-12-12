@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { imagesManifest, IMAGES_CLIENT_FACTORY_SCRIPT, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
+import { imagesManifest, IMAGES_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-images";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
@@ -27,7 +27,6 @@ test("图片插件通过Manifest进入导航和市场（分区插件），客户
     assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
     assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
   });
-  assert.equal(imagesUiContribution.descriptor.navigation_id, "images");
   assert.doesNotThrow(() => new Function(`return (${IMAGES_CLIENT_FACTORY_SCRIPT});`));
 });
 

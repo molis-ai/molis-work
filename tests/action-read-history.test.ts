@@ -59,7 +59,9 @@ test("Coding state propagates workspace permission and availability failures", a
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production
   // Host is wired: here the catalog's read of them fails. The catalog lists the project with every plugin the app ships: a partition it
   // does not list starts no plugin (UPP-21).
-  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership" | "disabledPartitionPlugins" | "listProjects" | "listPartitions"> = {
+  const catalog: Pick<MolisWorkProjectCatalog, "assertCurrentSchema" | "catalogDataStamp" | "projectDirectories" | "projectPluginMembership" | "disabledPartitionPlugins" | "listProjects" | "listPartitions"> = {
+    assertCurrentSchema: () => {},
+    catalogDataStamp: () => null,
     listProjects: () => [],
     listPartitions: () => [{ project_id: DEMO_PROJECT_ID }] as ReturnType<MolisWorkProjectCatalog["listPartitions"]>,
     projectDirectories: () => { reads++; throw failure; },

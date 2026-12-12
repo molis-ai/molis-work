@@ -32,7 +32,7 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
     producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
     content: { kind: 'inline', payload: { text: version === 1 ? text : 'A later complete plan' } },
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
-  publish(1);
+  const { version_uuid } = publish(1).artifact;
   const check = () => {}, lease = { userId: 'alice', applicationId: 'work', authOrigin: 'https://auth.example.test',
     signal: new AbortController().signal, assertCurrent: check, accessToken: async () => 'alice' };
   const clients = await Promise.all(homes.map(home => createPersonalSync(home, space, lease, withMolisWorkProjectCatalog, check)));
@@ -52,13 +52,13 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   assert.ok(!received.plugins.includes('artifacts'));
   const target = new LocalProjectDatabase(received.project.database_path); t.after(() => target.close());
   const restored = openProjectVersionStores(target);
-  assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { artifact_id: id, version: 1 }).payload, { text });
+  assert.deepEqual(restored.processItems.query.getArtifactVersion(project.project_id, { version_uuid }).payload, { text });
   assert.deepEqual(restored.artifacts.query.listArtifacts(project.project_id), []);
   // Coding's own facts stay with Coding: its library in the target partition was never made.
   assert.equal(existsSync(partitionPluginScope(homes[1], project.project_id, codingManifest.plugin_uuid, 'coding-target').libraryPath('coding')), false);
   assert.ok((await cloud.bucket.list()).objects.length > 0, 'the full process body, not a preview, traversed R2');
   publish(2);
-  app.processItems.commands.archiveVersion({ project_id: project.project_id, artifact_id: id, version: 1, actor_id: 'plugin:coding' });
+  app.processItems.commands.archiveVersion({ project_id: project.project_id, version_uuid, actor_id: 'plugin:coding' });
   await clients[0].run(); await clients[1].run();
   assert.deepEqual(restored.processItems.query.listArtifactVersions(project.project_id, id), app.processItems.query.listArtifactVersions(project.project_id, id));
   const count = (await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;

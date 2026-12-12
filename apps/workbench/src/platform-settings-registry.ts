@@ -110,7 +110,7 @@ const SECTIONS = [
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: PAGE_TITLE.runtimes, query: "client client_custom q filter",
     row: { label: ROW_LABEL.runtimes, icon: "terminal", group: ROW_GROUP.runtimes, order: 55 } },
-  // authorizations (with the local folders in it): settings-authorizations.ts reads plugin.
+  // settings-authorizations.ts lists local directory grants in the Folders group.
   { id: "authorizations", title: PAGE_TITLE.authorizations, query: "view plugin",
     row: { label: ROW_LABEL.authorizations, icon: "lock", group: ROW_GROUP.authorizations, order: 60 } },
   // Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.

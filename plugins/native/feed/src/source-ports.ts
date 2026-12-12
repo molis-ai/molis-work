@@ -54,15 +54,6 @@ export interface FeedSourceSyncResult {
   replayed: boolean;
 }
 
-export interface UpdateFeedSourceInput {
-  name?: string;
-  description?: string;
-  scope?: string;
-  feed_url?: string;
-}
-
-export interface AddFeedAccountSourceInput { service: string; integration_id?: string; name: string }
-
 export type ConfigureFeedSourceScheduleInput =
   | { mode: "manual" }
   | { mode: "interval"; enabled: boolean; interval_minutes: number };

@@ -1,6 +1,6 @@
 import { datasetDisplayTitle } from "./display-title.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_PLUGIN_ID, type DatasetRecord } from "./contract.js";
 import { fixedDatasetContent, fixedDatasetCsv, type DatasetStore } from "./store.js";
 import { datasetErrors } from "./error.js";
@@ -34,13 +34,12 @@ export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetS
     bindFileEntriesHandler(datasetSearchActions.files, () => withStore(store => store.list().map(dataset => ({
       subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, folder: [],
       media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
-    { ...datasetSearchActions.fileContent, handle: (_caller, input) => withStore(store => {
-      const subject = (input as FileContentInput).subject;
+    bindActionHandler(datasetSearchActions.fileContent, ({ subject }) => withStore(store => {
       let dataset: DatasetRecord;
       try { dataset = store.get(subject.id); }
       catch { throw datasetErrors.not_found("数据表已删除"); }
       return fileContentOf({ subject, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, media_type: "text/csv", text: fixedDatasetCsv(fixedDatasetContent(dataset)) });
-    }) },
+    })),
     bindActionHandler(datasetSearchActions.subject, (input, caller) => withStore(store => {
       let dataset: DatasetRecord;
       try { dataset = store.get(input.subject_id); }

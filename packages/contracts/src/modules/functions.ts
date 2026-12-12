@@ -37,7 +37,7 @@ export interface NoulCriteria {
 /** R8: D6 A3-31 defines stable score endpoints, distinct from person-authored descriptions. */
 export type ScoreEndpoint = { readonly endpoint: "low" | "high" };
 export type ScoreCriteria = readonly (string | ScoreEndpoint)[];
-export const SCORE_LEVEL_SCHEMA = { anyOf: [{ type: "string" }, { type: "object", properties: { endpoint: { enum: ["low", "high"] } }, required: ["endpoint"], additionalProperties: false }] };
+export const SCORE_LEVEL_SCHEMA = { anyOf: [{ type: "string" }, { type: "object", properties: { endpoint: { enum: ["low", "high"] } }, required: ["endpoint"], additionalProperties: false }] } as const;
 export function isScoreEndpoint(value: unknown): value is ScoreEndpoint {
   return typeof value === "object" && value !== null && "endpoint" in value && (value.endpoint === "low" || value.endpoint === "high");
 }
@@ -97,19 +97,6 @@ export type JudgmentRuleDefinition =
   | { readonly primitive: "score"; readonly criteria: ScoreCriteria };
 
 export type JudgmentRuleRecord = JudgmentRuleRecordBase & JudgmentRuleDefinition;
-
-export interface JudgmentRuleDraftPatch {
-  readonly name?: string;
-  readonly function_key?: string;
-  readonly instructions?: string;
-  readonly criteria?: JudgmentRuleCriteria;
-  readonly scene_id?: string | null;
-  readonly scene_version?: number | null;
-  readonly scene_provider_id?: string | null;
-  readonly subject_kinds?: readonly string[];
-  readonly scene_map?: JudgmentRuleSceneMap;
-  readonly action_map?: JudgmentRuleActionMap;
-}
 
 export type JudgmentRuleActionMap = Readonly<Record<string, import("../platform/actions.js").ActionReference & { readonly provider_id: string }>>;
 

@@ -3,7 +3,7 @@ import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/mol
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
@@ -94,7 +94,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const { read, write, fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, FORM_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
-    if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+    callerProject(caller);
     if (!fixed) throw formErrors.unavailable("当前环境不能发出成果");
     await caller.beforeEffect();
     const form = read(store => store.get(id));

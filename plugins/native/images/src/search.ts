@@ -1,5 +1,5 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, callerProject, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
 import { IMAGES_PLUGIN_ID, type GeneratedImage, type ImageJob } from "./contract.js";
 import { imageExtensions, pictureId } from "./portable-record.js";
@@ -28,22 +28,21 @@ const pictureInfo = (job: ImageJob, image: GeneratedImage) => ({
 const summaryOf = (job: ImageJob) => searchText([job.model, job.connection_name, job.size || job.aspect_ratio].filter(Boolean).join(" · "), 400);
 
 export function createImagesSearchHandlers(service: () => ImagesService): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   return [
-    bindSearchEntriesHandler(imagesSearchActions.entries, caller => service().listJobs(project(caller)).map(job => ({
+    bindSearchEntriesHandler(imagesSearchActions.entries, caller => service().listJobs(callerProject(caller)).map(job => ({
       subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), summary: summaryOf(job), updated_at: job.finished_at ?? job.created_at,
       content: "context" as const, open: { surface: IMAGES_PLUGIN_ID, id: job.id } }))),
-    bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(project(caller)).flatMap(job => job.images.map(image => ({
+    bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(callerProject(caller)).flatMap(job => job.images.map(image => ({
       subject: { kind: "generated_image", id: pictureId(job, image) }, ...pictureInfo(job, image),
       folder: [job.model || "生成的图片"], media_type: image.mime_type, size: image.byte_length, updated_at: job.finished_at ?? job.created_at,
       open: { surface: IMAGES_PLUGIN_ID, id: job.id } })))),
     bindActionHandler(imagesSearchActions.fileContent, ({ subject }, caller) => {
-      const { job, image, bytes, mime } = service().picture(project(caller), subject.id);
+      const { job, image, bytes, mime } = service().picture(callerProject(caller), subject.id);
       return fileContentOf({ subject, ...pictureInfo(job, image), media_type: mime, bytes });
     }),
     bindActionHandler(imagesSearchActions.subject, (input, caller) => {
       let job: ImageJob;
-      try { job = service().getJob(project(caller), input.subject_id); }
+      try { job = service().getJob(callerProject(caller), input.subject_id); }
       catch (error) {
         if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("生成记录已删除");
         throw error;

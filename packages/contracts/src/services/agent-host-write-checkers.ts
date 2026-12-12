@@ -1,5 +1,6 @@
 // The checks a person keeps for after a write in one authorized workspace of a project, and the two actions that read and
 // save them (specs/prologue-adoption §6.0p.2). Read through `services/agent-host`.
+import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 
 /**
@@ -83,15 +84,15 @@ export const agentWriteCheckerActions = {
     capability_id: "agent.write_checkers.list", operation: "query",
     action: { title: "写后检查器", description: "列出当前项目每个已授权工作区的写后检查器与版本：写入文件后，由人配置的检查命令", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", properties: {} },
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: { type: "object", required: ["lists"], properties: { lists: { type: "array", items: list } } } },
   } as ActionDefinition<Record<string, never>, { lists: AgentWriteCheckerList[] }>,
   save: {
     capability_id: "agent.write_checkers.save", operation: "command",
     action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；单机保存按最新状态直接生效，可选 expected_version 仅作观察信息", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: { type: "object", required: ["workspace_id", "checkers"], properties: {
-        workspace_id: workspaceId, expected_version: { type: "integer", minimum: 0 }, checkers: { type: "array", maxItems: 20, items: checker } } },
+      input_schema: inputSchemaFor<AgentWriteCheckerSave>()({ type: "object", required: ["workspace_id", "checkers"], properties: {
+        workspace_id: workspaceId, expected_version: { type: "integer", minimum: 0 }, checkers: { type: "array", maxItems: 20, items: checker } } }),
       output_schema: list },
   } as ActionDefinition<AgentWriteCheckerSave, AgentWriteCheckerList>,
 } as const;

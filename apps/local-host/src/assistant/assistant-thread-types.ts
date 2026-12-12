@@ -1,4 +1,4 @@
-import type { AssistantReplyTarget, AssistantThreadContext, AssistantThreadDraft } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roundTextMaterial } from "./assistant-material-parts.js";
 
@@ -12,11 +12,6 @@ export interface AssistantThreadRound {
   context: AssistantThreadContext;
   reader: ActionReference;
   writer: ActionReference;
-}
-export interface StartThreadReply {
-  target: Omit<AssistantReplyTarget, "title">;
-  message_id: string;
-  draft?: AssistantThreadDraft;
 }
 export interface ThreadReplyStatus {
   work_id: string;

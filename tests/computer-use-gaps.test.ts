@@ -13,7 +13,8 @@ import { pageText } from "./fixtures/page-text.js";
 
 import { AgentHost, surfaceRules } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
   ASSISTANT_RULES_PROVIDER,
@@ -43,6 +44,7 @@ import {
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 
 installHostUiText();
 /** The Host whose action service carries the person's decisions (B9): one for this file, in a temporary Home. */
@@ -173,12 +175,35 @@ test("no project selected still lists and decides the personal round's confirm",
   }
 });
 
+test("a web host that just started lists the records no project owns", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-records-host-"));
+  const server = createSingleHomeTestWebServer({ homeDirectory: home, controlToken: "cu-records-host-control-token-0123456789" });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, source = encodeURIComponent(COMPUTER_RECORD_SOURCE_ID);
+  const read = async (path: string) => {
+    const response = await fetch(`${origin}/api/side/files/${path}`, { headers: { origin, "x-molis-work-control-token": "cu-records-host-control-token-0123456789" } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return await response.json() as { page: { entries: Array<{ subject: { id: string } }> }; content: { data: string } };
+  };
+  try {
+    const loose = new ComputerRecords(home).start({ session_id: "s-0", run_id: null, project_id: null, goal: "没选项目的操作" });
+    assert.deepEqual((await read(`entries?source=${source}`)).page.entries.map(entry => entry.subject.id), [loose.id]);
+    assert.match((await read(`content?source=${source}&kind=computer_record&id=${loose.id}`)).content.data, /没选项目的操作/);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("operation records are listed for the project that owns them, including no project selected", async () => {
   assert.equal(COMPUTER_RECORD_SOURCE_ID, `${ASSISTANT_RULES_PROVIDER}|computer.records.entries|1`);
   const home = mkdtempSync(path.join(tmpdir(), "cu-records-"));
+  const actions = new ActionService();
+  actions.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "助理", kind: "system" }, ...computerRecordFileSource(home) });
+  const person = bindActionClient(actions, () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleUnscopedComputerFiles(request, response, url, home).then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
+    void handleUnscopedComputerFiles(request, response, url, person).then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -5,7 +5,7 @@ import { comparePageKeys, pageFields, pageResult, pageWindow, finishPage } from 
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { randomUUID } from "node:crypto";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -127,7 +127,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   const { fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
-    if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+    callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("当前环境不能发出成果");
     await caller.beforeEffect();
     const presentation = ports.read(store => store.get(id));

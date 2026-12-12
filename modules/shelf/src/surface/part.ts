@@ -124,7 +124,7 @@ export function createShelfPart(): PluginDefinition {
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers({ ...ports, extract }), ...bindShelfPreferences(context, store, ports.remember)];
-    return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
+    return { dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");

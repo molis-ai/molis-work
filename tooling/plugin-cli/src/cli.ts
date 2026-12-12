@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,7 +15,7 @@ import { BUNDLED_PACK_OPTIONS_FILE, bundleContentProject } from "./pack-bundled.
  * directory or a package and installs it in one step. Those marked `host` run only through the Molis Work app's `molis-work plugin`.
  */
 const COMMANDS: readonly { line: string; host?: true }[] = [
-  { line: "create <directory> [--name <name>] [--kind app|integration]" },
+  { line: "create <directory> [--name <name>] [--source <id>]" },
   { line: "pack <directory> [<output.json>]" },
   { line: "dev <directory> [--state <directory>] [--locale <language>]", host: true },
   { line: "install <directory | package.json> [<project-id>]", host: true },
@@ -102,7 +102,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     return 0;
   }
   const [command, ...rest] = args;
-  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name", "kind"])
+  const read = command === "create" ? readArgs(rest, { min: 1, max: 1 }, ["name", "source"])
     : command === "pack" ? readArgs(rest, { min: 1, max: 2 }, [])
       : command === "dev" ? readArgs(rest, { min: 1, max: 1 }, ["state", "locale"])
         : command === "install" ? readArgs(rest, { min: 1, max: 2 }, [])
@@ -115,14 +115,11 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   if (command === "create") {
     try {
       const name = read.options.get("name");
-      const kind = read.options.get("kind");
-      if (kind !== undefined && kind !== "app" && kind !== "integration") {
-        throw cliErrors.command_failed(`--kind 只支持 app 或 integration，收到：${kind}`);
-      }
+      const source = read.options.get("source");
       const result = await createPluginProject({
         directory: first,
+        ...(source === undefined ? {} : { source }),
         ...(name === undefined ? {} : { name }),
-        ...(kind === undefined ? {} : { kind }),
       });
       say(output, "stdout", { created: true, ...result });
       return 0;
@@ -140,7 +137,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       // The websites it says it uses in the side panel browser, for the author to check what people will read; a language short of a word
       // does not stop anything, and shows the default's word until someone adds it.
       const sites = browserSiteDeclarations(manifest);
-      const localeNotes = manifest.kind === "content" ? [] : await validatePluginLocaleFiles(join(first, PLUGIN_PACKAGE_FILES.manifest), manifest);
+      const localeNotes = declaresOnly(manifest) ? [] : await validatePluginLocaleFiles(join(first, PLUGIN_PACKAGE_FILES.manifest), manifest);
       say(output, "stdout", { packed: true, plugin_id: manifest.plugin_uuid, output: out, ...(manifest.methods?.length ? { skills: manifest.methods.length } : {}),
         ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines } : {}),
         ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });

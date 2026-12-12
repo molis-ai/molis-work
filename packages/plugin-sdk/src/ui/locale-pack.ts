@@ -25,7 +25,7 @@ export interface LocalePackOptions {
   /** Which file, for the problems. */
   readonly file?: string;
   /**
-   * Content-pack prose can include literal tag examples. The manifest determines the kind.
+   * Content-pack prose can include literal tag examples. Only a manifest without code entrypoints permits this.
    */
   readonly contentPack?: boolean;
 }

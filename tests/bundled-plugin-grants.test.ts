@@ -30,11 +30,11 @@ const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_uuid: PLUGIN_ID, name: `Bundled grants fixture ${version}`, kind: "app",
+    plugin_uuid: PLUGIN_ID, name: `Bundled grants fixture ${version}`,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
-  return { manifest, async start() { return { kind: "app", views: [], actions: [{ ...USE_EXTRA, handle: () => "used" }] }; }, async stop() {} };
+  return { manifest, async start() { return { views: [], actions: [{ ...USE_EXTRA, handle: () => "used" }] }; }, async stop() {} };
 }
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */

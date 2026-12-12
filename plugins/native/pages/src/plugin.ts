@@ -75,7 +75,7 @@ export function createPagesPlugin(): PluginDefinition {
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    return { kind: "app", views: [pagesUiContribution],
+    return { views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
   } };

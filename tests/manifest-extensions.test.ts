@@ -69,7 +69,6 @@ function makeManifest(overrides: Partial<PluginManifest> = {}): PluginManifest {
   return {
     plugin_uuid: PLUGIN_UUID,
     name: "Spreadsheet Lab",
-    kind: "app",
     publisher: { publisher_id: "test-publisher" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [],
@@ -1376,7 +1375,7 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   await writeFile(join(srcDir, "assets/btn.svg"), CLEAN_SVG, "utf8");
   await writeFile(join(srcDir, "prompts/role.md"), "You are a helpful plugin agent.\n", "utf8");
   await writeFile(join(srcDir, "skills/helper/SKILL.md"), "---\nname: helper\ndescription: Helper skill\n---\nHelp cleanly.\n", "utf8");
-  await writeFile(join(srcDir, "src/index.ts"), `export default { kind: "app", actions: {}, views: [] };\n`, "utf8");
+  await writeFile(join(srcDir, "src/index.ts"), `export default { actions: {}, views: [] };\n`, "utf8");
   const manifest = makeManifest({
     name: "SVG Pack Test",
     agent: {
@@ -1596,7 +1595,6 @@ test("host-02 & ai-03: externally installed plugins dynamically surface slot=set
 export default {
   start() {
     return {
-      kind: "app",
       views: [{
         descriptor: ${JSON.stringify(descriptor)},
         render: ({ model }) => '<section data-ext-settings="1" data-mode="' + String(model?.data?.mode ?? "") + '"><h1>' + String(model?.data?.badge ?? "") + '</h1></section>',

@@ -308,7 +308,6 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   const start = job.definition.start;
   job.definition.start = async context => {
     const contribution = await start(context);
-    if (contribution.kind !== "app") throw new Error("the job probe contributes an app");
     return { ...contribution, actions: [...contribution.actions!, { ...own, handle: async () => JSON.stringify(await context.services!.directory!.read(request)) }] };
   };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [job.definition] } }, { chooseDirectory: async () => ({ status: "picked", path: vaultOf(f.home) }) });

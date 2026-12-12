@@ -37,7 +37,7 @@ export default {
       return fixtureSubjects.subjectContext({ subject, title: reader.title, content: reader.content, revision: "1",
         open: { surface: subject_id === reader.invalidOpenId ? "foreign-stage" : "workbench", id: subject_id } }, input);
     } });
-    return { kind: "app", views: [{ descriptor, render: () => "" }], actions };
+    return { views: [{ descriptor, render: () => "" }], actions };
   },
 };
 `;

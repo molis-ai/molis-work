@@ -104,7 +104,7 @@ test("W5-01-IMGPORT-02: actual plugin actions refuse serial and undeclared image
     const original = definition.start;
     return { ...definition, manifest: { ...definition.manifest, actions: [...definition.manifest.actions!, serial, undeclared] },
       async start(context) {
-        const contribution = await original(context); assert.equal(contribution.kind, "app");
+        const contribution = await original(context);
         return { ...contribution, actions: [...contribution.actions!, ...[serial, undeclared].map(action => ({ ...action, handle: () => {
           const port = context.services!.imageGeneration!, target = { slot_id: "probe", base_url: "http://127.0.0.1:1/v1" };
           return port.generate({ ...target, expected_revision: "unused", protocol: "openai-images", model: "fixture", prompt: "must not dispatch" });

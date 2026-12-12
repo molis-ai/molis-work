@@ -39,10 +39,9 @@ const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length"
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 
-export function integrationDeclarationProblems(manifest: { kind?: unknown; plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
+export function integrationDeclarationProblems(manifest: { plugin_uuid?: unknown; ui?: { locales?: unknown }; connection_services?: unknown; integrations?: unknown; source_presentations?: unknown }): string[] {
   const { connection_services: services, integrations, source_presentations: presentations } = manifest;
   if (services === undefined && integrations === undefined && presentations === undefined) return [];
-  if (manifest.kind !== "integration") return ["只有 Integration Plugin 能声明 connection_services 和 integrations"];
   const problems: string[] = [];
   const word = (input: unknown, optionalEmpty = false) => {
     if (typeof input === "string") return optionalEmpty || text(input);

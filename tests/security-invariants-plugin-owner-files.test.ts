@@ -190,7 +190,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const makeManifest = (pluginId: string, author: string, partitionDb: PluginDatabaseDeclaration): PluginManifest => ({
     plugin_uuid: pluginId,
     name: pluginId,
-    kind: "app",
     publisher: { publisher_id: author },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
@@ -364,7 +363,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
 
   const homeSandboxFilesManifest: PluginManifest = {
     plugin_uuid: homeSandboxFilesId, name: "Home Sandbox Files",
-    kind: "app", publisher: { publisher_id: "third-party" },
+    publisher: { publisher_id: "third-party" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
       { permission: "storage:private", reason: "storage" },

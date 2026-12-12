@@ -413,7 +413,7 @@ export interface SourceAccountCall {
 }
 
 function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): void {
-  if (!scope.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
+  if (!scope.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个插件通过账号发请求的权限没有开启，可以在插件设置里打开",
     { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
 }
 

@@ -2,11 +2,10 @@ import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
-  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubAccountPresentation } from "./account-presentation.js";
 
 export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoamiResult } from "./provider.js";
@@ -15,7 +14,6 @@ export { readResearchLibrary, type ResearchLibraryEntry } from "./research-libra
 export const githubIntegrationManifest = {
   plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277",
   name: "GitHub",
-  kind: "integration",
   publisher: {
     publisher_id: "io.adeptify",
   },
@@ -71,15 +69,22 @@ export function createGithubIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
-  const definition: PluginDefinition = definePollingIntegrationPlugin({
-    manifest: githubIntegrationManifest,
-    createProvider(context, binding) {
-      context.requireGrant("network:github.com");
-      context.requireGrant("secret:github");
-      return input.providerFor(binding);
+  const manifest = githubIntegrationManifest;
+  const definition = definePlugin({
+    manifest,
+    async start(context) {
+      return {
+        sources: { github: pollingSource({
+          manifest, now: input.now,
+          createProvider(binding) {
+            context.requireGrant("network:github.com");
+            context.requireGrant("secret:github");
+            return input.providerFor(binding);
+          },
+          presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
+        }) },
+      };
     },
-    presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
-    now: input.now,
   });
   return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

@@ -21,7 +21,7 @@ function viewProbe(name: string, views = true, options: { readonly tells?: boole
     action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -31,7 +31,7 @@ function viewProbe(name: string, views = true, options: { readonly tells?: boole
     contexts.push(context);
     // Before the activation runs nothing moves, and nothing is refused either (PG061-01).
     try { context.services!.ui.invalidate(); atStart.push("quiet"); } catch (error) { atStart.push(error); }
-    return { kind: "app", views: views ? [{ descriptor: view, render: () => "<p>列表</p>" }] : [],
+    return { views: views ? [{ descriptor: view, render: () => "<p>列表</p>" }] : [],
       actions: [{ ...touch, async handle(caller) {
         await caller.beforeEffect();
         if (options.tells !== false) context.services!.ui.invalidate();
@@ -200,7 +200,6 @@ test("X1-04 a direct page command skips its sender and a separate command during
   const start = direct.definition.start;
   direct.definition.start = async context => {
     const contribution = await start(context);
-    if (contribution.kind !== "app") throw new Error("missing fixture app");
     return { ...contribution, actions: [{ ...direct.definition.manifest.actions![0]!, async handle(call) {
       await call.beforeEffect(); await nested(); return "touched";
     } }] };
@@ -244,8 +243,7 @@ test("X1-06 a declared refresh query publishes only changed output, using its re
   let changed = false, revision = "one";
   probe.definition.start = async context => {
     const contribution = await original(context);
-    assert.equal(contribution.kind, "app");
-    if (contribution.kind !== "app") throw new Error("missing fixture app");
+    assert.ok(contribution);
     return { ...contribution, actions: [...contribution.actions ?? [], { ...action, handle: async () => ({
       changed, revision, refreshed_at: "2026-12-05T00:00:00Z", invalidated_topics: ["home"],
     }) }] };

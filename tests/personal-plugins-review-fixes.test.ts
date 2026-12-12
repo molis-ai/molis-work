@@ -378,13 +378,12 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
       const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.project_plugin_id));
       for (const entry of shipped) {
         if (packed.has(entry.project_plugin_id)) continue;
-        assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
+        assert.equal(entry.manifest.entrypoints.length > 0, true, `${entry.project_plugin_id} 缺少静态装配`);
         const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
         assert.ok(platform, `${entry.project_plugin_id} 未启动分区实例`);
         assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
         const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
-        assert.equal(contribution?.kind, "app");
-        if (contribution?.kind !== "app") throw new Error(`${entry.project_plugin_id} 未返回 app 贡献`);
+        assert.ok(contribution);
         for (const view of entry.manifest.ui.views ?? []) {
           assert.ok(contribution.views?.some(actual => actual.descriptor.contribution_id === view.contribution_id),
             `${entry.project_plugin_id} 缺少声明的页面 ${view.view_id}`);

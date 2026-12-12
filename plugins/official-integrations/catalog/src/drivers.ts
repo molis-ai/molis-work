@@ -55,7 +55,7 @@ const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ 
  */
 export const drivers: IntegrationDrivers = Object.freeze({
   integrations: ports => [
-    ...rssDrivers.integrations(ports),
+    ...rssDrivers.integrations(),
     ...githubDrivers.integrations(ports),
     ...gmailDrivers.integrations(ports),
     ...catalogIntegrations(ports),

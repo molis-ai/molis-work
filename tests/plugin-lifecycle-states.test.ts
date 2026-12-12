@@ -195,7 +195,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
   const publishes = options.publishes ?? [];
   return {
     manifest: {
-      plugin_uuid: ID, name: ID, summary: "Revision " + version, kind: "app",
+      plugin_uuid: ID, name: ID, summary: "Revision " + version,
       publisher: { publisher_id: "molis" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -207,7 +207,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
     async start() {
       options.starts?.push(version);
       if (options.failStart) throw new Error(version + " cannot start");
-      return { kind: "app", views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] }, render: () => "<p></p>" }] };
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] }, render: () => "<p></p>" }] };
     },
     async stop() {},
   } as PluginDefinition;
@@ -232,7 +232,7 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
   const viewless = (version: string): PluginDefinition => {
     const definition = probe(version, { sandbox: true });
     return { ...definition, manifest: { ...definition.manifest, name: "Viewless " + version, ui: { contributions: [] } },
-      start: async () => ({ kind: "app" }) };
+      start: async () => ({}) };
   };
   const started = await supervisor.start([{ definition: viewless("1.0.0"), grants: [] }]);
   assert.deepEqual(started.failed, []);

@@ -35,7 +35,7 @@ export function installChat(page: LingguangPage): void {
       });
     }
     window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
-      message_id: crypto.randomUUID(), purpose, source: { surface: "lingguang", title: uiText.text("lingguang.page.title") },
+      message_id: crypto.randomUUID(), purpose, source: { surface: host.pluginId, title: uiText.text("lingguang.page.title") },
       object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at + ":" + (open.status || "inbox") },
       text, materials,
     } }));

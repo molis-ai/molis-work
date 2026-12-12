@@ -26,14 +26,14 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
 
 type CallRow = { capability_id: string; ok: boolean };
 const clientId = "runtime:taken-out-plugin";
-const entry = (projectPluginId: string) => {
-  const found = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === projectPluginId);
-  assert.ok(found, projectPluginId);
+const entry = (packageName: string) => {
+  const found = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid(packageName));
+  assert.ok(found, packageName);
   return found;
 };
-const view = (projectPluginId: string): Pick<ActionView, "provider"> => {
-  const pluginId = entry(projectPluginId).manifest.plugin_uuid;
-  return { provider: { provider_id: pluginId, plugin_id: pluginId, title: projectPluginId, kind: "plugin" } };
+const view = (packageName: string): Pick<ActionView, "provider"> => {
+  const pluginId = entry(packageName).manifest.plugin_uuid;
+  return { provider: { provider_id: pluginId, plugin_id: pluginId, title: packageName, kind: "plugin" } };
 };
 // Shelf is a platform part (44B): no catalog entry, the same id in every project.
 const SHELF_VIEW: Pick<ActionView, "provider"> = { provider: { provider_id: "system.shelf", plugin_id: "system.shelf", title: "shelf", kind: "plugin" } };
@@ -55,20 +55,6 @@ async function toolNames(mcp: LocalMcpServer): Promise<string[]> {
 const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}`;
 // `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
 const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
-
-test("A5 C-10 a friendly page path cannot add a second membership for the same plugin", async t => {
-  const home = await openTestHome(t), project = await home.createProject("One identity", [builtinPluginUuid("todo")]);
-  const judge = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
-  const available = async () => (await judge(callerIn(project.project_id), view("todo"))).available;
-  assert.equal(await available(), true);
-  await hide(home, project, builtinPluginUuid("todo"));
-  await assert.rejects(home.web.post(projectPlugins(project.project_id), {
-    plugin_id: "todo", expected_revision: await projectPluginRevision(home.web, project.project_id),
-  }), error => (error as { status: number }).status >= 400);
-  assert.equal(await available(), false);
-  await unhide(home, project, builtinPluginUuid("todo"));
-  assert.equal(await available(), true);
-});
 
 test("RAC-580 S-72 Shelf, a platform part, stays in reach whatever the project took out; the reach list holds no name of it", async t => {
   const home = await openTestHome(t, { catalogPolicy: false });

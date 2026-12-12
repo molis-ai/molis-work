@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -164,7 +165,7 @@ test("AC-23: a card that ran or went stale says how it stands; a stale one only 
   const unknown = assistantCardHtml(card("unknown"), say);
   assert.match(unknown, /data-ix-action="dismiss"/);
   assert.doesNotMatch(unknown, /data-ix-action="(run|redo)"/);
-  const page = assistantCardHtml({ ...card("ready"), from: { surface: "todo", title: "待办" }, source_object: { kind: "todo_item", id: "t1", title: "报销" } }, say);
+  const page = assistantCardHtml({ ...card("ready"), from: { surface: builtinPluginUuid("todo"), title: "待办" }, source_object: { kind: "todo_item", id: "t1", title: "报销" } }, say);
   assert.match(page, /来自「待办」页面 · 选中自《报销》/, "a page's card says where it came from");
 });
 
@@ -224,7 +225,7 @@ test("FSS-36: Assistant next steps carry fixed words separately from original ti
 
 test("AC-23, SLOT-01: the outcome slot under the latest round derives from the work: open what it made, at most two, or send the same words again", () => {
   assert.deepEqual(assistantOutcomeSteps(view("failed"), say), [{ id: "retry", label: "用同样的话再试一次", source: "整理周报" }]);
-  const made = (id: string, title: string): AssistantWorkView["objects"][number] => ({ relation: "result", open: { surface: "pages", id }, state: "current", subject: { kind: "page", id }, title,
+  const made = (id: string, title: string): AssistantWorkView["objects"][number] => ({ relation: "result", open: { surface: builtinPluginUuid("pages"), id }, state: "current", subject: { kind: "page", id }, title,
     recorded_revision: null, current_revision: null, recorded_at: "2026-10-13T00:00:00.000Z" });
   const steps = assistantOutcomeSteps(view("completed", { objects: [made("a", "周报"), made("b", "纪要"), made("c", "附件")] }), say);
   assert.deepEqual(steps.map(step => [step.id, step.label, step.primary]), [["open:page:a", "打开「周报」", undefined], ["open:page:b", "打开「纪要」", false]]);
@@ -232,7 +233,7 @@ test("AC-23, SLOT-01: the outcome slot under the latest round derives from the w
 });
 
 test("SLOT-01: the outcome slot follows whatever waits on the person; the row still shows three and folds the rest", () => {
-  const made = (id: string): AssistantWorkView["objects"][number] => ({ relation: "result", open: { surface: "pages", id }, state: "current", subject: { kind: "page", id }, title: id,
+  const made = (id: string): AssistantWorkView["objects"][number] => ({ relation: "result", open: { surface: builtinPluginUuid("pages"), id }, state: "current", subject: { kind: "page", id }, title: id,
     recorded_revision: null, current_revision: null, recorded_at: "2026-10-13T00:00:00.000Z" });
   const ids = (html: string) => [...html.matchAll(/data-ix-step-id="([^"]*)"/g)].map(match => match[1]);
   const done = view("completed", { cards: [card("ready")], objects: [made("a"), made("b"), made("c")] });
@@ -259,7 +260,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
 const RESULT = { summary: "接入方案已准备", title: "知识库", link: { label: "继续接入", href: "/settings/connections?setup=request-1" } };
 const ranCard = (id: string, status: AssistantCard["status"], at: string, extra: Partial<AssistantCard> = {}): AssistantCard =>
   ({ ...card(status), card_id: id, updated_at: at, ...(status === "done" ? { presentation: RESULT } : {}), ...extra });
-const roundMade: AssistantWorkView["objects"][number] = { relation: "result", open: { surface: "pages", id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报",
+const roundMade: AssistantWorkView["objects"][number] = { relation: "result", open: { surface: builtinPluginUuid("pages"), id: "a" }, state: "current", subject: { kind: "page", id: "a" }, title: "周报",
   recorded_revision: null, current_revision: null, recorded_at: "2026-10-13T00:00:00.000Z" };
 /** A work whose latest round began at 01:00 and is now `phase`, with these cards and one result of its own. */
 const afterCards = (cards: AssistantCard[], phase = "completed"): AssistantWorkView => {

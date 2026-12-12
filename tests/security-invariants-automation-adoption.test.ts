@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -76,7 +77,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   // A page cannot place a card for it: the page's card is checked against what the Assistant may use, and asking to run as the person is ignored.
   const page = await fetch(fixture.origin + base(project) + "/api/assistant/cards", { method: "POST",
     headers: { "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken },
-    body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: "pages", title: "Pages" }, work_id: offered.work_id,
+    body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: builtinPluginUuid("pages"), title: "Pages" }, work_id: offered.work_id,
       card: { title: "开启", summary: "页面放的开启卡", reference: adoptRef, input, runs_as: "person" } }) });
   assert.ok(page.status >= 400, `a page card for the adoption is refused (${page.status})`);
   const after = await fixture.web.get<AssistantWorkView>(`${base(project)}/api/assistant/works/${offered.work_id}`);

@@ -1,3 +1,4 @@
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -17,16 +18,16 @@ const root = path.resolve(import.meta.dirname, "..");
 const packOf = (file: string) => shippedPack(file);
 
 test("WLN-11 objectLink writes every workbench address: a place, an object by reference, and a result template with its placeholders as written", () => {
-  assert.equal(objectLink("p 1", { surface: "pages", id: "d/1", title: "季度 计划" }), "/projects/p%201/?openPlugin=pages&openItem=d%2F1&openTitle=%E5%AD%A3%E5%BA%A6%20%E8%AE%A1%E5%88%92");
-  assert.equal(objectLink("p1", { surface: "inbox" }), "/projects/p1/?openPlugin=inbox", "a surface alone");
-  assert.equal(objectLink("p1", { surface: "pages", id: "" }), "/projects/p1/?openPlugin=pages", "an empty item names the surface");
-  assert.equal(objectLink("p1", { surface: "feed", params: { feedRule: "r&1" } }), "/projects/p1/?openPlugin=feed&feedRule=r%261", "what the surface itself reads");
+  assert.equal(objectLink("p 1", { surface: builtinPluginUuid("pages"), id: "d/1", title: "季度 计划" }), `/projects/p%201/?openPlugin=${builtinPluginUuid("pages")}&openItem=d%2F1&openTitle=%E5%AD%A3%E5%BA%A6%20%E8%AE%A1%E5%88%92`);
+  assert.equal(objectLink("p1", { surface: builtinPluginUuid("inbox") }), `/projects/p1/?openPlugin=${builtinPluginUuid("inbox")}`, "a surface alone");
+  assert.equal(objectLink("p1", { surface: builtinPluginUuid("pages"), id: "" }), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`, "an empty item names the surface");
+  assert.equal(objectLink("p1", { surface: builtinPluginUuid("feed"), params: { feedRule: "r&1" } }), `/projects/p1/?openPlugin=${builtinPluginUuid("feed")}&feedRule=r%261`, "what the surface itself reads");
   assert.equal(objectLink("p1", { kind: "todo_item", id: "t 1" }), "/projects/p1/?openObject=todo_item&openItem=t%201", "an object known only by reference: the page asks objects.open@1");
-  assert.equal(objectLinkAt("", { surface: "shelf", id: "i1" }), "/?openPlugin=shelf&openItem=i1", "under no prefix");
-  const shelf = objectLinkTemplate({ surface: "shelf", id: "{/item/item_id}", title: "{/item/name}" });
-  assert.equal(shelf, "/projects/{project_id}/?openPlugin=shelf&openItem={/item/item_id}&openTitle={/item/name}");
-  const goals = objectLinkTemplate({ surface: "goals", fragment: "{/proposal/proposal_id}" });
-  assert.equal(goals, "/projects/{project_id}/?openPlugin=goals#{/proposal/proposal_id}");
+  assert.equal(objectLinkAt("", { surface: SHELF_PLUGIN_ID, id: "i1" }), `/?openPlugin=${SHELF_PLUGIN_ID}&openItem=i1`, "under no prefix");
+  const shelf = objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" });
+  assert.equal(shelf, `/projects/{project_id}/?openPlugin=${SHELF_PLUGIN_ID}&openItem={/item/item_id}&openTitle={/item/name}`);
+  const goals = objectLinkTemplate({ surface: builtinPluginUuid("goals"), fragment: "{/proposal/proposal_id}" });
+  assert.equal(goals, `/projects/{project_id}/?openPlugin=${builtinPluginUuid("goals")}#{/proposal/proposal_id}`);
   for (const href_template of [shelf, goals]) assert.equal(validActionResultView({ summary: "ok", link: { label: "打开", href_template } }), true, href_template);
 });
 
@@ -68,9 +69,9 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   t.after(installTextForTest({ locale: "zh", packs: [packOf("apps/workbench/resources/locales/zh.json")] }));
   assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", "read", ["user", "agent", "workflow", "mcp"]]);
   const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "…", truncated: false };
-  const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: "pages", id: "n1" } }));
+  const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: builtinPluginUuid("pages"), id: "n1" } }));
   assert.deepEqual(await openObject(CALLER, paged.client, { subject: note.subject }),
-    { subject: note.subject, title: "季度计划", target: { kind: "item", surface: "pages", id: "n1", title: "季度计划", label: "打开" } });
+    { subject: note.subject, title: "季度计划", target: { kind: "item", surface: builtinPluginUuid("pages"), id: "n1", title: "季度计划", label: "打开" } });
   assert.deepEqual(paged.calls, [["note.context.read", { subject_id: "n1" }]], "one read, by the reader of that kind");
 
   const bare = clientOf([reader("note")], () => ({ ...note, title: "  " }));
@@ -84,7 +85,7 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   assert.deepEqual([none.calls, off.calls], [[], []], "nothing is read where no reader answers this caller");
   const refused = clientOf([reader("note")], () => { throw new ActionError("actions.forbidden", "没有读取这个对象的权限"); });
   await assert.rejects(openObject(CALLER, refused.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
-  const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: "pages", id: "n2" } }));
+  const other = clientOf([reader("note")], () => ({ ...note, subject: { kind: "note", id: "n2" }, open: { surface: builtinPluginUuid("pages"), id: "n2" } }));
   await assert.rejects(openObject(CALLER, other.client, { subject: note.subject }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_mismatch");
   const first = reader("note"), second = { provider_id: testPluginUuid("io.example.other"), title: "other", kind: "plugin" as const };
   const two = clientOf([{ ...first, provider: { ...first.provider, official: true } }, { ...first, provider: second }], () => note);

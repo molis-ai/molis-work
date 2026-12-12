@@ -174,9 +174,10 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
   const local = newLocalHost();
   t.after(() => local.close());
   let eventsBroken = true;
+  const materialPluginId = "645f2ca1-68c9-4397-903d-d65a639e8f4b";
   const events = defineWorkEventsAction("fixture.material.events", ["note"], "事项", []);
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "645f2ca1-68c9-4397-903d-d65a639e8f4b", kind: "plugin", title: "Material" }, definitions: [events],
-    handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: "notes", title: "Notes", icon: "note" }, events: [] }; } }] });
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: materialPluginId, kind: "plugin", title: "Material" }, definitions: [events],
+    handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: materialPluginId, title: "Notes", icon: "note" }, events: [] }; } }] });
   // What the work is about is no longer a Goal by name (contract-design §2.2): its note says what the note is attached to, so the look asks the source each time.
   const notes = defineSubjectContextAction("fixture.material.read", "note", "读取笔记", []);
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [notes],

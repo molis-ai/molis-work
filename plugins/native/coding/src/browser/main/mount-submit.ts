@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient } from "../commands.js";
 import { errorMessage } from "../dom.js";
@@ -20,7 +21,7 @@ function mountCommands(page: Page) {
   refs.commandsUi = commandsClient({
     lifetime, translate: readText, q: page.q, input: () => input, status: s.ports.status, commands: () => codingCommands(page), current: () => s.current,
     sessions: () => s.state.sessions.map(session => ({ ...session, state_label: s.SESSION_STATE[session.state] || "" })),
-    openSession: (id, title) => { host.openItem("coding", id, title || ""); return select(page, id); },
+    openSession: (id, title) => { host.openItem(CODING_PLUGIN_ID, id, title || ""); return select(page, id); },
   });
   lifetime.listen(input, "input", () => turns.querySelectorAll<HTMLButtonElement>("[data-coding-prompt]").forEach(button => { button.disabled = Boolean(input.value.trim()); }));
 }

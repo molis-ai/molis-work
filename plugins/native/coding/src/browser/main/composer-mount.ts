@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../session-title.js";
@@ -218,7 +219,7 @@ export function mountCodingComposer(page: Page, id: string) {
       const others = s.state.sessions.filter(item => item.session_id !== s.current).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, OTHERS)
         .map(item => ({ id: item.session_id, label: sessionTitle(item) || readText("coding.session.untitled"), detail: readText("coding.receiver.detail") }));
       return { label: sessionTitle(session) || readText("coding.session.untitled"), icon: "code", detail: readText("coding.receiver.detail"), others,
-        choose: (other: string) => { const item = s.state.sessions.find(one => one.session_id === other); if (!item) return; page.host.openItem("coding", other, sessionTitle(item)); void select(page, other); } };
+        choose: (other: string) => { const item = s.state.sessions.find(one => one.session_id === other); if (!item) return; page.host.openItem(CODING_PLUGIN_ID, other, sessionTitle(item)); void select(page, other); } };
     },
     delivery: () => deliveries(page),
     stop: () => stopRound(page),

@@ -199,7 +199,8 @@ m_plugin_availability_test("SYS-15-F4 availability reads owned settings, cannot 
 // assert only the result.
 
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
-const carried = { project_plugin_id: "todo", bundled: true, personal: true };
+const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+const carried = { manifest: todo.manifest, bundled: true, personal: true };
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
   const probe = homeProbe("carriesregistration", "1.0.0", "project");
@@ -221,7 +222,6 @@ m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list tha
 });
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {
-  const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "todo")!;
   const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
   const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
   const { host, request, personal } = await m_registration_not_trust_serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });

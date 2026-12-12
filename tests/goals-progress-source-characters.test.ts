@@ -170,7 +170,6 @@ for (const { name, source } of [
   { name: "a line ID", source: broken({ version_uuid: "artifact-1" }) },
   { name: "an uppercase UUID", source: broken({ version_uuid: PLUGIN_UUID.toUpperCase() }) },
   { name: "a plugin_id in capitals", source: broken({ origin: { plugin_id: PLUGIN_UUID.toUpperCase(), item_id: "item-1" } }) },
-  { name: "a plugin_id that is a short name, not a UUID", source: broken({ origin: { plugin_id: "coding", item_id: "item-1" } }) },
   { name: "a plugin_id with text around the UUID", source: broken({ origin: { plugin_id: `x${PLUGIN_UUID}`, item_id: "item-1" } }) },
 ]) {
   test(`RAC-1963 a source with ${name} is still refused`, () => {

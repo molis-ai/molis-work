@@ -4,14 +4,14 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMPORTED_DOCUMENT_READ_TYPES } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
+import { PAGES_PLUGIN_ID, PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION } from "./contract.js";
 import { PAGES_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pagesSkills } from "./skills.js";
 import { PAGES_DATABASE } from "./database.js";
 import { pagesSyncDeclaration } from './sync-declaration.js';
 import { PAGES_SUBJECT_KIND, pagesPresentation } from "./presentation.js";
 
-export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID };
+export { PAGES_PLUGIN_ID };
 
 const PAGES_BODY_BYTES = 1_000_000;
 /** An import carries the uploaded files themselves (base64), up to a hundred of them. */

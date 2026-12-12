@@ -61,7 +61,7 @@ export const renderFeedWorkbenchFragment = (view: MolisWorkWebView) => {
 
 /** The workbench sheet and the sheets the plugins bring themselves (PG-070): the rules a page with every plugin frame loaded has. */
 export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => renderMolisWorkWorkbenchStylesheet()
-  + [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map((entry) => pluginOnDemandStylesheet(entry.project_plugin_id) ?? "").join("");
+  + [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map((entry) => pluginOnDemandStylesheet(entry.manifest.plugin_uuid) ?? "").join("");
 
 /** Existing fixtures supply the owner-read collection; production obtains it through the declared stage action. */
 export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", cli: Record<string, boolean> = {}): string {

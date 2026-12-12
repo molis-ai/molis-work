@@ -5,12 +5,12 @@
  * functions over small structural types, with no DOM library, so the unit tests import them through the package entry.
  */
 import { UI_RETURN_CARRY_LIMITS as CARRY } from "@molis-ai/molis-work-contracts/platform/ui";
-import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { objectLinkAt, WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 
 export const RETURN_TRIP_RULES = {
   keys: { trips: "molis-work:return-trips", window: "molis-work:return-window", handoff: "molis-work:return-window-handoff" },
   openMs: 24 * 60 * 60 * 1000, settledMs: 60 * 60 * 1000, perProject: 8, handoffMs: 10 * 1000,
-  surface: /^[a-z][a-z0-9-]{0,100}$/u, step: new RegExp(`^[A-Za-z0-9._:-]{1,${CARRY.step}}$`, "u"), id: /^[A-Za-z0-9-]{1,64}$/u,
+  surface: WORK_SURFACE, step: new RegExp(`^[A-Za-z0-9._:-]{1,${CARRY.step}}$`, "u"), id: /^[A-Za-z0-9-]{1,64}$/u,
   service: /^[a-z0-9][a-z0-9._-]{0,127}$/u, slot: /^[a-z][a-z0-9-]{0,63}$/u, record: /^[A-Za-z0-9._:-]{1,200}$/u,
   draftKey: CARRY.draft_key, objectId: CARRY.object_id, objectKind: CARRY.object_kind, text: 300, cover: 2000,
 } as const;

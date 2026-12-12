@@ -48,12 +48,12 @@ export interface MolisWorkWebView {
   route_prefix: string;
   demo: boolean;
   /**
-   * The answers of the plugins' declared stage reads (`stage_data`), by project plugin id, read per request as the person (T-133). A
+   * The answers of the plugins' declared stage reads (`stage_data`), by plugin UUID, read per request as the person (T-133). A
    * plugin that is not shown, declares none, or is not there to answer has no key; its stage is drawn without `data`.
    */
   stage_data?: Readonly<Record<string, unknown>>;
   /**
-   * The request parameters each shown plugin's stage names in its `stage_data.input`, by project plugin id (T-116): those its own
+   * The request parameters each shown plugin's stage names in its `stage_data.input`, by plugin UUID (T-116): those its own
    * `page_routes` declare and the request carried, as strings, and nothing else of the request. A stage that names none has no key.
    */
   stage_request?: Readonly<Record<string, Readonly<Record<string, string>>>>;

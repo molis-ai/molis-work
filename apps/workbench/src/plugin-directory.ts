@@ -117,13 +117,12 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
  * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
-  const seen = new Set<string>(), owners = new Set<string>();
+  const seen = new Set<string>();
   const entries: PluginDirectoryEntry[] = [];
   for (const entry of directory) {
-    const id = key(entry.id), pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
-    if (!id || !pluginId || !name || seen.has(id) || owners.has(pluginId)) continue;
-    seen.add(id);
-    owners.add(pluginId);
+    const pluginId = key(entry.plugin_id), name = line(entry.name), summary = line(entry.summary);
+    if (!pluginId || !name || seen.has(pluginId)) continue;
+    seen.add(pluginId);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
     const search_row = sanitizeUiRecordRow(entry.ui.search_row);
@@ -133,7 +132,7 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+    entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
       ...(file_handlers ? { file_handlers } : {}), chosen,
       ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
       ui: {
@@ -190,11 +189,6 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
-  /**
-   * The plugin's UUID (`plugin_uuid`), for a plugin's entry; the platform's own places have none. A link made where the key is not known
-   * (a row read across projects) names the plugin by it, and the page opens the entry it belongs to.
-   */
-  readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** Sanitized packaged SVG icon URI rendered ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
@@ -272,8 +266,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         return { icon: "package" as PluginIconName };
       })();
       return {
-        id: entry.id,
-        uuid: entry.plugin_id,
+        id: entry.plugin_id,
         ...resolvedIcon,
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
@@ -287,8 +280,8 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
-        ...place(entry.id),
-        ...side(entry.id),
+        ...place(entry.plugin_id),
+        ...side(entry.plugin_id),
       };
     }),
   ];
@@ -311,7 +304,7 @@ export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_ro
 
 /** Resolve an offered surface from this page. An exact identity takes precedence over an alias. */
 export function directorySurface(entries: readonly ClientDirectoryEntry[], surface: string): string {
-  const exact = entries.find(entry => entry.id === surface || entry.uuid === surface);
+  const exact = entries.find(entry => entry.id === surface);
   if (exact) return exact.id;
   // R8, directory data: the shell owns its root and settings panels even without a plugin entry.
   if (surface === "root" || surface === "settings" || surface === "project-settings") return surface;

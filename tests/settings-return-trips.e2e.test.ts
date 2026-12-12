@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
 // page is Schedule's, opened with no text model; its client host is caught as the page gets it, so the test calls `host.returns`
@@ -17,12 +18,12 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, readWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-const SURFACE = "schedule";
+const SURFACE = builtinPluginUuid("schedule");
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
 const CATCH_HOST = `window.molisWorkbenchPluginFactories=new Proxy({}, {
-  set(target,key,value){target[key]=[${JSON.stringify(SURFACE)},"shelf"].includes(key)?host=>{window.pageHost=host;return value(host)}:value;return true}
+  set(target,key,value){target[key]=[${JSON.stringify(SURFACE)},${JSON.stringify(SHELF_PLUGIN_ID)}].includes(key)?host=>{window.pageHost=host;return value(host)}:value;return true}
 });`;
-const SHELF_TAB = "plugin:shelf/side";
+const SHELF_TAB = `plugin:${SHELF_PLUGIN_ID}/side`;
 const CARRY = { draft_key: "composer:task-1", step: "send" };
 
 type Frame = Awaited<ReturnType<typeof pluginFrameBrowser>>;
@@ -49,7 +50,7 @@ async function open(t: TestContext, layout: "single" | "split") {
   // `pane` is the first pane's Schedule iframe, `other` is the second's.
   const main = await pluginFrameBrowser(t, browser, SURFACE);
   const pane = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
-  const side = await pluginFrameBrowser(t, browser, "shelf", `[data-side-body=${JSON.stringify(SHELF_TAB)}] iframe`);
+  const side = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, `[data-side-body=${JSON.stringify(SHELF_TAB)}] iframe`);
   const other = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
   await pluginFrameInitScript(t, browser, CATCH_HOST);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
@@ -231,7 +232,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   if (!browser) return;
   // A setup the person runs from a card: its result names the authorization and gives 继续接入.
   const offered = await browser.evaluate<{ work_id: string; card: { card_id: string } }>(`fetch('/projects/${browser.projectId}/api/assistant/cards', {
-    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'pages', title: 'Pages' },
+    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: '${builtinPluginUuid("pages")}', title: 'Pages' },
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
@@ -346,7 +347,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   };
   const own = await browser.evaluate<string>(`document.querySelector('#side-panel iframe[data-pane-owner="side"]').dataset.paneOwner`);
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
-    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "4bf2ba62-9fbf-4992-afb8-a439d8224336", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
+    from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: SURFACE, surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
   // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
   // Flush both postMessages behind a FIFO sentinel message + animation frame before removing the forged frame.
   await browser.evaluate(`new Promise(resolve => {
@@ -377,7 +378,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
   const browser = await sendBrowser(t, false);
   if (!browser) return;
   const offered = await browser.evaluate<{ work_id: string; card: { card_id: string } }>(`fetch('/projects/${browser.projectId}/api/assistant/cards', {
-    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: 'pages', title: 'Pages' },
+    method: 'POST', headers: molisWorkControlHeaders(), body: JSON.stringify({ message_id: crypto.randomUUID(), source: { surface: '${builtinPluginUuid("pages")}', title: 'Pages' },
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);

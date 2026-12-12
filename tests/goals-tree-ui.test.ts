@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
@@ -22,12 +23,12 @@ const view = (goals: GoalsTreeItem[], relations: GoalRelationRecord[] = []): Goa
 test("Goals root directory contribution keeps its count, selection and navigation actions", () => {
   const active = renderer.renderGoalRootEntry(3, true);
   assert.match(active, /class="desktop-module-item is-current"/);
-  assert.match(active, /data-work-surface-open="goals" aria-current="page"/);
+  assert.match(active, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("goals")}" aria-current="page"`));
   assert.doesNotMatch(active, /data-directory-open/);
   assert.match(active, /<strong>Goals<\/strong><small>3 个目标<\/small>/);
   const inactive = renderer.renderGoalRootEntry(0, false);
   assert.doesNotMatch(inactive, /is-current|aria-current|data-directory-open/);
-  assert.match(inactive, /data-work-surface-open="goals"/);
+  assert.match(inactive, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("goals")}"`));
   assert.match(inactive, /<small>0 个目标<\/small>/);
 });
 

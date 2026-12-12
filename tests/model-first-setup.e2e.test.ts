@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -26,12 +27,12 @@ test("no model → settings → template → a failing check saves nothing → a
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
-  const child = await pluginFrameBrowser(t, browser, "cognia");
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   // The page that asks is Cognia: with no text model it offers the link to the settings and keeps its model actions off.
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=cognia` }, sessionId));
-  await waitFor("document.body.dataset.desktopSurface === 'cognia'");
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("cognia")}'`);
   await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
   const cogniaState = () => child.evaluate<{ link: boolean; ai: boolean[] }>(`({ link: !document.querySelector('[data-cognia-action=model-settings]').hidden,
     ai: ['synthesize', 'query'].map(action => document.querySelector('[data-cognia-action="' + action + '"]').disabled) })`);
@@ -176,10 +177,10 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
-  const child = await pluginFrameBrowser(t, browser, "cognia", undefined, '[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="cognia"]');
-  const paneView = await pluginFrameBrowser(t, browser, "cognia", undefined, '[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="cognia"]');
+  const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
+  const paneView = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=cognia` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
   await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
   await click("[data-layout-open]");
   await click("[data-layout-split=right]");

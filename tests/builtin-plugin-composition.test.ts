@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withPageText } from "./fixtures/page-text.js";
@@ -18,8 +19,7 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', operati
     output_schema: { type: 'string' } } };
 function futurePlugin(): HostSurfaceRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
-  return { project_plugin_id: 'future',
-    manifest: { plugin_uuid: id, name: 'Future',
+  return { manifest: { plugin_uuid: id, name: 'Future',
       publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -36,15 +36,15 @@ function futurePlugin(): HostSurfaceRegistration {
 }
 
 test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
-  const entry = futurePlugin(), second: HostSurfaceRegistration = { ...entry, project_plugin_id: 'other', manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
+  const entry = futurePlugin(), second: HostSurfaceRegistration = { ...entry, manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);
   assert.equal(host.mount({ slot: WORKBENCH_UI_SLOTS.main, contribution: { contribution_id: '760f271d-1119-4e07-ad4c-bf38070f77d8.panel', surface: 'panel', model: { title: 'Mounted from one entry' } } }).html,
     '<article>Mounted from one entry</article>');
-  assert.equal(pluginOnDemandStylesheet('future', packs), '.future{color:red}', 'its frame links them in a sheet of its own');
-  assert.equal(pluginOnDemandStylesheet('other', packs), '.other{color:blue}');
-  const surfaceClient = pluginSurfaceClients(packs).find(client => client.id === 'future');
+  assert.equal(pluginOnDemandStylesheet(entry.manifest.plugin_uuid, packs), '.future{color:red}', 'its frame links them in a sheet of its own');
+  assert.equal(pluginOnDemandStylesheet(second.manifest.plugin_uuid, packs), '.other{color:blue}');
+  const surfaceClient = pluginSurfaceClients(packs).find(client => client.id === entry.manifest.plugin_uuid);
   assert.equal(surfaceClient?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
   const mounted: unknown[] = [];
   runInNewContext(`(${surfaceClient!.factory})({ mountPluginClient, projectId: () => 'project-1' })`, {
@@ -64,14 +64,14 @@ test('RAC-635 a built-in contribution is registered under the plugin its Manifes
   for (const descriptor of ui) assert.equal(descriptor.plugin_id, owners.get(descriptor.contribution_id), descriptor.contribution_id);
   assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.goals.proposal')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
   // A contribution that names an owner of its own is refused, naming the plugin and the contribution; it is not overwritten with the Manifest's.
-  const withOwner = (plugin_id: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id === 'todo' && entry.workbench
+  const withOwner = (plugin_id: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo") && entry.workbench
     ? { ...entry, workbench: { ...entry.workbench, contributions: entry.workbench.contributions.map(item => ({ ...item, descriptor: { ...item.descriptor, plugin_id } })) } } : entry);
-  const first = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'todo')?.workbench?.contributions[0]?.descriptor.contribution_id;
+  const first = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))?.workbench?.contributions[0]?.descriptor.contribution_id;
   assert.ok(first);
   for (const claimed of ['bda5c243-89d0-4fdd-97a6-ef3ea0e941f1', 'e09bb1cc-e709-492a-a1f8-b27ed89514c8']) {
-    assert.throws(() => pluginWorkbenchPacks(withOwner(claimed)), (error: Error) => error.message.includes('todo') && error.message.includes(first) && error.message.includes('plugin_id'), claimed);
+    assert.throws(() => pluginWorkbenchPacks(withOwner(claimed)), (error: Error) => error.message.includes(builtinPluginUuid("todo")) && error.message.includes(first) && error.message.includes('plugin_id'), claimed);
   }
-  const pack = pluginWorkbenchPacks().find(candidate => candidate.project_plugin_id === 'todo');
+  const pack = pluginWorkbenchPacks().find(candidate => candidate.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(pack?.contributions.length);
   for (const item of pack.contributions) assert.equal(item.descriptor.plugin_id, 'e09bb1cc-e709-492a-a1f8-b27ed89514c8');
   // SC-3 (PG-082): the Goal terminal pane is the workbench's own surface (apps/workbench/src/terminal/pane.ts), no longer a Work contribution.
@@ -79,8 +79,8 @@ test('RAC-635 a built-in contribution is registered under the plugin its Manifes
 });
 
 test('BL-host-surface-stage-owner the shipped packs carry the platform framed surfaces; a catalog passed in is composed as given', () => {
-  const ids = (packs: readonly { project_plugin_id: string }[]) => new Set(packs.map(pack => pack.project_plugin_id));
-  const framed = HOST_FRAMED_SURFACES.filter(entry => entry.workbench).map(entry => entry.project_plugin_id);
+  const ids = (packs: readonly { plugin_uuid: string }[]) => new Set(packs.map(pack => pack.plugin_uuid));
+  const framed = HOST_FRAMED_SURFACES.filter(entry => entry.workbench).map(entry => entry.manifest.plugin_uuid);
   assert.ok(framed.length, 'the platform ships a framed surface with a workbench pack');
   const shipped = ids(pluginWorkbenchPacks());
   for (const id of framed) assert.ok(shipped.has(id), `${id} is composed with the shipped packs`);
@@ -127,22 +127,22 @@ test('RAC-635 no plugin source writes a plugin_id into a contribution declaratio
 
 test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow nothing from Coding', () => {
   const clients = new Map(pluginSurfaceClients().map(client => [client.id, client]));
-  for (const id of ['coding', 'git', 'diff']) {
+  for (const id of ['coding', 'git', 'diff'].map(builtinPluginUuid)) {
     assert.equal(clients.get(id)?.bundle, id, `${id} is its own bundle`);
     assert.ok(pluginWorkbenchClientAsset(id), `the Host serves ${id}.js`);
   }
-  for (const id of ['git', 'diff']) assert.notEqual(clients.get(id)?.factory, clients.get('coding')?.factory, `${id} has a client of its own`);
+  for (const id of ['git', 'diff'].map(builtinPluginUuid)) assert.notEqual(clients.get(id)?.factory, clients.get(builtinPluginUuid('coding'))?.factory, `${id} has a client of its own`);
   for (const client of clients.values()) assert.equal(client.bundle, client.id, client.id);
   // C-10 frame isolation: no plugin preloads another plugin's client bundle into its own srcdoc frame.
-  assert.deepEqual(clients.get('coding')?.assets, []);
+  assert.deepEqual(clients.get(builtinPluginUuid('coding'))?.assets, []);
   for (const client of clients.values()) assert.deepEqual(client.assets, [], `${client.id} loads no foreign plugin bundle`);
 });
 
 test('RAC-541 C-10 every plugin renders in its own isolated frame without cross-plugin client injection', () => {
-  const gitUuid = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'git')!.manifest.plugin_uuid;
-  assert.ok(pluginWorkbenchPacks().find(pack => pack.project_plugin_id === 'git')?.clientFactory, 'git ships its own client bundle');
-  assert.doesNotMatch(pluginWorkbenchClientAsset('coding') ?? '', new RegExp(`clients: \\{ "${gitUuid}":`, 's'), 'Coding no longer receives spliced Git client factory');
-  assert.doesNotMatch(pluginWorkbenchClientAsset('coding') ?? '', /"files": ports =>/);
+  const gitUuid = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("git"))!.manifest.plugin_uuid;
+  assert.ok(pluginWorkbenchPacks().find(pack => pack.plugin_uuid === builtinPluginUuid("git"))?.clientFactory, 'git ships its own client bundle');
+  assert.doesNotMatch(pluginWorkbenchClientAsset(builtinPluginUuid("coding")) ?? '', new RegExp(`clients: \\{ "${gitUuid}":`, 's'), 'Coding no longer receives spliced Git client factory');
+  assert.doesNotMatch(pluginWorkbenchClientAsset(builtinPluginUuid("coding")) ?? '', /"files": ports =>/);
 });
 
 test('113-B1 installed and studio plugins declaring manifest.ui search_row, record_row, and style_features flow through the runtime directory identically to built-ins', () => {
@@ -165,9 +165,9 @@ test('113-B1 installed and studio plugins declaring manifest.ui search_row, reco
   assert.deepEqual(manifest.ui.record_row, { selector: '[data-vendor-row]', id_dataset: 'vendorRow' });
   assert.deepEqual(manifest.ui.style_features, ['detail-reading'], 'unknown or duplicate style_features are dropped gently');
   const projected = projectDirectoryWords(manifest);
-  const sanitized = sanitizePluginDirectory([{ id: 'vendor-tracker', plugin_id: manifest.plugin_uuid, chosen: false, ...projected }]);
+  const sanitized = sanitizePluginDirectory([{ plugin_id: manifest.plugin_uuid, chosen: false, ...projected }]);
   const clientDir = clientPluginDirectory(sanitized, ['vendor-tracker']);
-  const entry = clientDir.find(item => item.id === 'vendor-tracker');
+  const entry = clientDir.find(item => item.id === manifest.plugin_uuid);
   assert.deepEqual(entry?.search_row, { selector: '[data-vendor-item]', id_dataset: 'vendorItem' });
   assert.deepEqual(entry?.record_row, { selector: '[data-vendor-row]', id_dataset: 'vendorRow' });
   assert.deepEqual(entry?.style_features, ['detail-reading']);
@@ -203,7 +203,6 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
     assert.equal(parsed.ui.search_row, undefined, `parsePluginManifest drops unsafe search_row: ${bad.selector}/${bad.id_dataset}`);
     assert.equal(parsed.ui.record_row, undefined, `parsePluginManifest drops unsafe record_row: ${bad.selector}/${bad.id_dataset}`);
     const sanitized = sanitizePluginDirectory([{
-      id: 'vendor-tracker',
       plugin_id: parsed.plugin_uuid,
       name: 'Vendor Tracker',
       chosen: false,
@@ -214,7 +213,6 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
   }
   const homeHtml = withPageText('en', [], () => renderHomePluginPage(
     {
-      project_plugin_id: 'vendor-tracker',
       manifest: {
         name: 'Vendor Tracker',
         plugin_uuid: '3f59907d-56b0-42b7-b84c-8f052c44d38c',
@@ -238,9 +236,10 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
   assert.deepEqual(cfg.pack.styleFeatures, ['detail-reading'], 'renderHomePluginPage forwards sanitized style_features for installed Home plugins');
 });
 
-test('W5-02 / 113-B3 built-in catalog is sorted deterministically by plugin key with no catalog_order field', () => {
-  const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.project_plugin_id);
-  assert.equal(new Set(keys).size, keys.length, 'no two registrations share a project key');
-  assert.deepEqual(keys, [...keys].sort(), 'the derived catalog is sorted deterministically');
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal('catalog_order' in entry, false, `${entry.project_plugin_id} carries no retired catalog_order`);
+test('W5-02 / 113-B3 built-in catalog is sorted deterministically by package name with no catalog_order field', () => {
+  const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid);
+  assert.equal(new Set(keys).size, keys.length, 'no two registrations share a UUID');
+  const packages = BUILTIN_PLUGIN_CATALOG.map(entry => entry.package_name);
+  assert.deepEqual(packages, [...packages].sort(), 'the derived catalog is sorted deterministically');
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal('catalog_order' in entry, false, `${entry.manifest.plugin_uuid} carries no retired catalog_order`);
 });

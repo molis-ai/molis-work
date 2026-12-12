@@ -53,7 +53,7 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
   const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   icons.set("characters", "user");
   const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
-  return [...surfaces, ...directory].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
+  return [...surfaces, ...directory.map(({ plugin_id: id, name }) => ({ id, name }))].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 
 /**

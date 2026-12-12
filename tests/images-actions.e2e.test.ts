@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -23,7 +24,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
-  const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, "images");
+  const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   const baseUrl = `${provider.origin}/v1`;
   const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
   const replacement = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "备用图像账号", token: "fixture-only-replacement-key" }));
@@ -38,12 +39,12 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   };
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-work-surface-open=images]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") {
-    await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${builtinPluginUuid("images")}`)}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("images")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("images")) {
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   }
-  await browser.waitFor("document.body.dataset.desktopSurface === 'images'");
+  await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("images")}'`);
   // The frame's server-rendered document shows before its client has started: wait for the client (its request globals) before
   // calling the plugin's API from inside it.
   await clientReady();
@@ -119,11 +120,11 @@ test("the image service picker fills its form from model-provider templates in J
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, origin, projectId, sessionId, navigate } = browser;
-  const { clientReady, click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "images");
+  const { clientReady, click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   await command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=images]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${builtinPluginUuid("images")}`)}` }, sessionId));
+  await browser.waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]')`);
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("images")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   await clientReady();
   await click("[data-images-new]");
   await click("[data-images-connection-empty] [data-images-connections]");

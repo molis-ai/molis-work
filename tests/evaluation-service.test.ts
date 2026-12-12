@@ -1,4 +1,5 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ import { observationActions, type ObservationQueryOutput, type ObservationFactIn
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
-import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
 import {
   ObservationLayer,
@@ -163,10 +164,10 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
 test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolution, stage sequence, invocation linkage and prohibits self-certifying success", async (t) => {
   const fx = createEvaluationFixture(t);
 
-  await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, {
     facts: [
       {
-        fact: "pages.draft_created",
+        fact: `${PAGES_PLUGIN_ID}.draft_created`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:00:00.000Z",
         work: { work_ref: "work-ec01" },
@@ -174,7 +175,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
         evidence: [{ role: "body", ref: { kind: "content", media_type: "text/markdown", text: "初稿：核心问题拆解" } }],
       },
       {
-        fact: "pages.revised",
+        fact: `${PAGES_PLUGIN_ID}.revised`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:05:00.000Z",
         work: { work_ref: "work-ec01" },
@@ -183,10 +184,10 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
       },
     ],
   });
-  await fx.service.invoke(pluginCaller("goals", "p1"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(GOALS_PLUGIN_ID, "p1"), observationActions.report, {
     facts: [
       {
-        fact: "goals.linked_deliverable",
+        fact: `${GOALS_PLUGIN_ID}.linked_deliverable`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:06:00.000Z",
         work: { work_ref: "work-ec01" },
@@ -212,7 +213,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
         stage: "execution",
         description: "按序完成初稿、修订与目标挂接",
         source: "deterministic",
-        rule: { check: "stage_sequence", facts: ["pages.draft_created", "pages.revised", "goals.linked_deliverable"] },
+        rule: { check: "stage_sequence", facts: [`${PAGES_PLUGIN_ID}.draft_created`, `${PAGES_PLUGIN_ID}.revised`, `${GOALS_PLUGIN_ID}.linked_deliverable`] },
       },
       {
         expectation_id: "exp-versions",
@@ -226,7 +227,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
         stage: "delivery",
         description: "修订稿包含行动方案",
         source: "deterministic",
-        rule: { check: "evidence_text", fact: "pages.revised", evidence_role: "body", contains_all: ["行动方案"] },
+        rule: { check: "evidence_text", fact: `${PAGES_PLUGIN_ID}.revised`, evidence_role: "body", contains_all: ["行动方案"] },
       },
     ],
   };
@@ -331,12 +332,12 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
 
   // 3. Interleaved work isolation (EC-09): primary and secondary tasks run concurrently without cross-talk.
   await fx.service.invoke(
-    { ...pluginCaller("pages", "p1"), call_id: "call-primary" },
+    { ...pluginCaller(PAGES_PLUGIN_ID, "p1"), call_id: "call-primary" },
     observationActions.report,
     {
       facts: [
         {
-          fact: "pages.edited",
+          fact: `${PAGES_PLUGIN_ID}.edited`,
           outcome: "succeeded",
           work: { work_ref: "work-primary" },
           subjects: [{ kind: "page", id: "doc-primary", version: 1 }],
@@ -345,12 +346,12 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
     },
   );
   await fx.service.invoke(
-    { ...pluginCaller("todo", "p1"), call_id: "call-secondary" },
+    { ...pluginCaller(TODO_PLUGIN_ID, "p1"), call_id: "call-secondary" },
     observationActions.report,
     {
       facts: [
         {
-          fact: "todo.created",
+          fact: `${TODO_PLUGIN_ID}.created`,
           outcome: "succeeded",
           work: { work_ref: "work-secondary" },
           subjects: [{ kind: "todo", id: "todo-secondary", version: 1 }],
@@ -470,10 +471,10 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
 test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unheld expired records become unknown, plus 6-stage compare & metrics split", async (t) => {
   const fx = createEvaluationFixture(t);
 
-  await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, {
     facts: [
       {
-        fact: "pages.summary_saved",
+        fact: `${PAGES_PLUGIN_ID}.summary_saved`,
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:00:00.000Z",
         work: { work_ref: "held-work" },
@@ -481,7 +482,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "含里程碑风险清单的完整摘要" } }],
       },
       {
-        fact: "pages.summary_saved",
+        fact: `${PAGES_PLUGIN_ID}.summary_saved`,
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:05:00.000Z",
         work: { work_ref: "unheld-work" },
@@ -511,7 +512,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         stage: "delivery",
         description: "留存证据在清理后仍可读并命中要点",
         source: "deterministic",
-        rule: { check: "evidence_text", fact: "pages.summary_saved", evidence_role: "output", contains_all: ["里程碑风险清单"] },
+        rule: { check: "evidence_text", fact: `${PAGES_PLUGIN_ID}.summary_saved`, evidence_role: "output", contains_all: ["里程碑风险清单"] },
       },
     ],
   });
@@ -534,7 +535,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         stage: "delivery",
         description: "清理后缺失应报 unknown",
         source: "deterministic",
-        rule: { check: "evidence_text", fact: "pages.summary_saved", evidence_role: "output", contains_all: ["旧摘要"] },
+        rule: { check: "evidence_text", fact: `${PAGES_PLUGIN_ID}.summary_saved`, evidence_role: "output", contains_all: ["旧摘要"] },
       },
     ],
   });
@@ -570,7 +571,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         stage: "delivery",
         description: "窗口截止前不提前判赢",
         source: "deterministic",
-        rule: { check: "record_count", fact: "pages.summary_saved", min_count: 1 },
+        rule: { check: "record_count", fact: `${PAGES_PLUGIN_ID}.summary_saved`, min_count: 1 },
       },
     ],
   });
@@ -579,10 +580,10 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(cutoffRun.unknown_reasons.includes("window_incomplete"), true);
 
   // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 with another Skill added (a Skill keeps only its latest version, decision 70).
-  await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p2"), observationActions.report, {
     facts: [
       {
-        fact: "pages.summary_saved",
+        fact: `${PAGES_PLUGIN_ID}.summary_saved`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:30:00.000Z",
         work: { work_ref: "compare-v1" },
@@ -601,7 +602,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
     work_mode: "assistant",
     project_id: "p2",
     initial_intent: "产出带量化指标与下一步负责人的总结",
-    query: { project_id: "p2", fact: "pages.summary_saved" },
+    query: { project_id: "p2", fact: `${PAGES_PLUGIN_ID}.summary_saved` },
     expectations: [
       {
         expectation_id: "exp-skill-loaded",
@@ -632,10 +633,10 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.deepEqual(baselineRun.failed_stages, ["skill"]);
 
   fx.setPlatformVersion("0.30.1");
-  await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p2"), observationActions.report, {
     facts: [
       {
-        fact: "pages.summary_saved",
+        fact: `${PAGES_PLUGIN_ID}.summary_saved`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:45:00.000Z",
         work: { work_ref: "compare-v2" },
@@ -726,7 +727,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
   const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
   assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
-  const project = await testHome.createProject("评测宿主集成项目", [builtinPluginUuid("todo")]);
+  const project = await testHome.createProject("评测宿主集成项目", [TODO_PLUGIN_ID]);
   const projectCaller = person({
     project_id: project.project_id,
     permissions: TODO_ACTION_PERMISSIONS,
@@ -878,17 +879,17 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
   assert.deepEqual(hardViolatedRun.failed_stages, ["delivery"]);
 
   // 2. Multi-record sample where one record's evidence is missing (`truncated`) while another remains available -> `unknown` for missing required term, `failed` for forbidden term.
-  await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p2"), observationActions.report, {
     facts: [
       {
-        fact: "pages.multi_snap",
+        fact: `${PAGES_PLUGIN_ID}.multi_snap`,
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:00:00.000Z",
         work: { work_ref: "work-partial-missing" },
         evidence: [{ role: "body", ref: { kind: "missing", reason: "truncated" } }],
       },
       {
-        fact: "pages.multi_snap",
+        fact: `${PAGES_PLUGIN_ID}.multi_snap`,
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:50:00.000Z",
         work: { work_ref: "work-partial-missing" },
@@ -913,7 +914,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         stage: "delivery",
         description: "核对关键风险推演",
         source: "deterministic",
-        rule: { check: "evidence_text", fact: "pages.multi_snap", evidence_role: "body", contains_all: ["关键风险推演"] },
+        rule: { check: "evidence_text", fact: `${PAGES_PLUGIN_ID}.multi_snap`, evidence_role: "body", contains_all: ["关键风险推演"] },
       },
       {
         expectation_id: "exp-eval-partial",
@@ -951,7 +952,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         stage: "delivery",
         description: "禁用词在现存快照中已命中",
         source: "deterministic",
-        rule: { check: "evidence_text", fact: "pages.multi_snap", evidence_role: "body", forbids_any: ["简短补充"] },
+        rule: { check: "evidence_text", fact: `${PAGES_PLUGIN_ID}.multi_snap`, evidence_role: "body", forbids_any: ["简短补充"] },
       },
     ],
   });
@@ -963,10 +964,10 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
   assert.deepEqual(forbiddenHitRun.failed_stages, ["delivery"]);
 
   // 3. `pinned_record_ids` filters out unpinned records, and `required_evidence: true` without concrete evidence yields `unknown: ["evidence_missing"]`.
-  await fx.service.invoke(pluginCaller("todo", "p2"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(TODO_PLUGIN_ID, "p2"), observationActions.report, {
     facts: [
-      { fact: "todo.bare", outcome: "succeeded", work: { work_ref: "work-pin-req" } },
-      { fact: "todo.bare", outcome: "failed", work: { work_ref: "work-pin-req" } },
+      { fact: `${TODO_PLUGIN_ID}.bare`, outcome: "succeeded", work: { work_ref: "work-pin-req" } },
+      { fact: `${TODO_PLUGIN_ID}.bare`, outcome: "failed", work: { work_ref: "work-pin-req" } },
     ],
   });
   fx.layer.flush();
@@ -992,7 +993,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         stage: "execution",
         description: "未固定的失败记录不应计入",
         source: "deterministic",
-        rule: { check: "record_count", fact: "todo.bare", outcomes: ["failed"], min_count: 0, max_count: 0 },
+        rule: { check: "record_count", fact: `${TODO_PLUGIN_ID}.bare`, outcomes: ["failed"], min_count: 0, max_count: 0 },
       },
       {
         expectation_id: "exp-needs-evidence",
@@ -1000,7 +1001,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         description: "要求具备可核对证据但记录无快照",
         source: "deterministic",
         required_evidence: true,
-        rule: { check: "record_count", fact: "todo.bare", outcomes: ["succeeded"], min_count: 1 },
+        rule: { check: "record_count", fact: `${TODO_PLUGIN_ID}.bare`, outcomes: ["succeeded"], min_count: 1 },
       },
     ],
   });
@@ -1015,10 +1016,10 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
 
 test("OCL-08 PWA-55: a coverage gap in scope makes the run unknown even when every expectation passes", async (t) => {
   const fx = createEvaluationFixture(t);
-  await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, {
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, {
     facts: [
-      { fact: "pages.gap_sample", outcome: "succeeded", occurred_at: "2026-09-01T08:00:00.000Z", work: { work_ref: "work-gap" } },
-      { fact: "pages.gap_sample", outcome: "succeeded", occurred_at: "2026-11-15T09:00:00.000Z", work: { work_ref: "work-gap" } },
+      { fact: `${PAGES_PLUGIN_ID}.gap_sample`, outcome: "succeeded", occurred_at: "2026-09-01T08:00:00.000Z", work: { work_ref: "work-gap" } },
+      { fact: `${PAGES_PLUGIN_ID}.gap_sample`, outcome: "succeeded", occurred_at: "2026-11-15T09:00:00.000Z", work: { work_ref: "work-gap" } },
     ],
   });
   fx.layer.flush();
@@ -1066,7 +1067,7 @@ test("OCL-08 PWA-55: empty matches do not pass absence or self-certifying checks
     work_mode: "manual_plugin",
     project_id: "p1",
     initial_intent: "空匹配的缺证据与禁自证检查必须判 unknown",
-    query: { project_id: "p1", fact: "pages.none_such_fact" },
+    query: { project_id: "p1", fact: `${PAGES_PLUGIN_ID}.none_such_fact` },
     expectations: [
       {
         expectation_id: "exp-absence",
@@ -1097,14 +1098,14 @@ test("PWA-51 OCL-14: evaluation reads a work larger than the 500-record page ins
   const fx = createEvaluationFixture(t);
   for (let batch = 0; batch < 6; batch += 1) {
     const facts = Array.from({ length: 100 }, (_, index) => ({
-      fact: "pages.bulk_record",
+      fact: `${PAGES_PLUGIN_ID}.bulk_record`,
       outcome: "succeeded" as const,
       occurred_at: new Date(Date.parse("2026-11-15T08:00:00.000Z") + (batch * 100 + index) * 1000).toISOString(),
       work: { work_ref: "work-bulk" },
       detail: { ordinal: batch * 100 + index },
       evidence: [{ role: "output", ref: { kind: "content" as const, media_type: "text/plain", text: `row ${batch * 100 + index}` } }],
     }));
-    await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, { facts });
+    await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, { facts });
   }
   fx.layer.flush();
 
@@ -1123,7 +1124,7 @@ test("PWA-51 OCL-14: evaluation reads a work larger than the 500-record page ins
         stage: "execution",
         description: "完整读取 600 条记录",
         source: "deterministic",
-        rule: { check: "record_count", fact: "pages.bulk_record", min_count: 600 },
+        rule: { check: "record_count", fact: `${PAGES_PLUGIN_ID}.bulk_record`, min_count: 600 },
       },
     ],
   });
@@ -1139,12 +1140,12 @@ test("PWA-51 OCL-14: evaluation reads a work larger than the 500-record page ins
 
 test("PWA-53 OCL-13: a simulated run excludes real records by default", async (t) => {
   const fx = createEvaluationFixture(t);
-  await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, {
-    facts: [{ fact: "pages.real_work", outcome: "succeeded", work: { work_ref: "work-sim" } }],
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, {
+    facts: [{ fact: `${PAGES_PLUGIN_ID}.real_work`, outcome: "succeeded", work: { work_ref: "work-sim" } }],
   });
   await withObservationSource("trial", async () => {
-    await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, {
-      facts: [{ fact: "pages.trial_work", outcome: "succeeded", work: { work_ref: "work-sim" } }],
+    await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, {
+      facts: [{ fact: `${PAGES_PLUGIN_ID}.trial_work`, outcome: "succeeded", work: { work_ref: "work-sim" } }],
     });
   });
   fx.layer.flush();
@@ -1302,7 +1303,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   assert.deepEqual(run.expectation_results[0]?.unknown_reasons, ["awaiting_human_review"]);
   assert.equal(run.expectation_results[1]?.automated_verdict, "failed");
 
-  await fx.service.invoke(pluginCaller("pages"), observationActions.report, { facts: [{ fact: "pages.summary",
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID), observationActions.report, { facts: [{ fact: `${PAGES_PLUGIN_ID}.summary`,
     outcome: "succeeded", work: { work_ref: "missing-reply" },
     evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "量化指标" } }] }] });
   fx.layer.flush();
@@ -1326,16 +1327,16 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
   const fx = createEvaluationFixture(t);
   const work = { work_ref: "work-unit-1" };
   const report = (facts: readonly ObservationFactInput[]) =>
-    fx.service.invoke(pluginCaller("pages"), observationActions.report, { facts });
+    fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID), observationActions.report, { facts });
   await report([
-    { fact: "pages.save", outcome: "succeeded", stage: "completed", work },
-    { fact: "pages.save", outcome: "succeeded", stage: "completed", work },
-    { fact: "pages.choices", outcome: "succeeded", stage: "presented", work },
+    { fact: `${PAGES_PLUGIN_ID}.save`, outcome: "succeeded", stage: "completed", work },
+    { fact: `${PAGES_PLUGIN_ID}.save`, outcome: "succeeded", stage: "completed", work },
+    { fact: `${PAGES_PLUGIN_ID}.choices`, outcome: "succeeded", stage: "presented", work },
   ]);
   fx.layer.flush();
   const sample = workEvaluationSample("work-units", { project_id: "p1", work_ref: work.work_ref }, {
     expectations: [{ expectation_id: "save", source: "deterministic", stage: "execution", description: "已保存",
-      rule: { check: "record_count", fact: "pages.save", min_count: 1 } }],
+      rule: { check: "record_count", fact: `${PAGES_PLUGIN_ID}.save`, min_count: 1 } }],
   });
   await fx.user.invoke(evaluationActions.samplesPut, sample);
   const execute = () => fx.user.invoke(evaluationActions.runsExecute, { sample_id: sample.sample_id });
@@ -1351,7 +1352,7 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
   try {
     const counts = JSON.parse(String(db.prepare("SELECT outcome_counts FROM evaluation_runs WHERE run_id=?").get(first.run_id)!.outcome_counts));
     assert.deepEqual(counts, { succeeded: 3 }, "v1 stores only the original outcome counts");
-    assert.deepEqual([...new Set(first.expectation_results[0]!.evidence_refs.map(ref => ref.fact))], ["pages.save"]);
+    assert.deepEqual([...new Set(first.expectation_results[0]!.evidence_refs.map(ref => ref.fact))], [`${PAGES_PLUGIN_ID}.save`]);
     const summary = await summarize();
     assert.deepEqual([summary.denominator, summary.funnel_totals.executed, summary.funnel_totals.completed, summary.funnel_totals.excluded_execution_runs], [2, 1, 1, 0]);
     assert.equal(summary.funnel_totals.presented, 2);
@@ -1361,7 +1362,7 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
     assert.deepEqual([reread.automated_verdict, reread.effective_verdict, reread.human_reviews.length], ["passed", "failed", 1]);
 
     // A new record in the identical project/work, even at the identical timestamp, did not belong to either attempt.
-    await report([{ fact: "pages.save", outcome: "succeeded", stage: "completed", work: { work_ref: "other-work" } }]);
+    await report([{ fact: `${PAGES_PLUGIN_ID}.save`, outcome: "succeeded", stage: "completed", work: { work_ref: "other-work" } }]);
     await history.invoke(evaluationActions.samplesRemove, { sample_id: sample.sample_id });
     const later = (await fx.user.invoke(observationActions.recordsQuery, { use: "evaluation", project_id: "p1", work_ref: "other-work" }) as ObservationQueryOutput).records;
     await history.invoke(evaluationActions.samplesPut, { ...sample, pinned_record_ids: later.map(record => record.record_id), query: { project_id: "p1" } });
@@ -1384,7 +1385,7 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
     await fx.user.invoke(observationActions.settingsSet, { uses: { evaluation: false } });
     await assert.rejects(summarize, (error: unknown) => (error as { code?: string }).code === "observation.use_disabled");
     await fx.user.invoke(observationActions.settingsSet, { uses: { evaluation: true } });
-    fx.layer.purgePlugin({ plugin_id: "pages", install_ids: ["pages-install"], provider_ids: ["pages"], project_id: "p1" });
+    fx.layer.purgePlugin({ plugin_id: PAGES_PLUGIN_ID, install_ids: [`${PAGES_PLUGIN_ID}-install`], provider_ids: [PAGES_PLUGIN_ID], project_id: "p1" });
     const purged = await summarize();
     assert.deepEqual([purged.funnel_totals.completed, purged.funnel_totals.excluded_execution_runs, purged.verdict_counts.failed], [0, 2, 1]);
   } finally { reopened.close(); db.close(); }
@@ -1392,9 +1393,9 @@ test("QRF-04 PWA-54 OCL-17: v1 history attributes only observed owner work acros
 
 test("MR19-03 plugin delivery accepts only the plugin's output, including unrestricted queries and frozen samples", async t => {
   const fx = createEvaluationFixture(t);
-  const fact = "pages.summary_saved";
+  const fact = `${PAGES_PLUGIN_ID}.summary_saved`;
   const query = { project_id: "p1", work_ref: "plugin-delivery" };
-  await fx.service.invoke(pluginCaller("pages", "p1"), observationActions.report, { facts: [{
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID, "p1"), observationActions.report, { facts: [{
     fact, outcome: "succeeded", work: { work_ref: query.work_ref }, evidence: [
       { role: "input", ref: { kind: "content", media_type: "text/plain", text: "requested marker" } },
       { role: "output", ref: { kind: "content", media_type: "text/plain", text: "partial result" } },
@@ -1828,7 +1829,7 @@ test("QRF-02: a live hold on one pinned record cannot cover the second record's 
 
 test("QRF-01: a same-action retry is attributed to the frozen target and its owner's changed revision", async t => {
   const fixture = await openTestHome(t, { host: { evaluation: true } });
-  const project = await fixture.createProject("核对目标写入", [builtinPluginUuid("todo")]);
+  const project = await fixture.createProject("核对目标写入", [TODO_PLUGIN_ID]);
   const project_id = project.project_id;
   const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });
   const client = fixture.host.actionClient(project.reference);
@@ -1884,8 +1885,8 @@ test("QRF-01 QRF-05: required owner versions, delayed stages and pause intervals
   const work = { work_ref: "late" };
   agent.record({ fact: "agent.reply", outcome: "succeeded", work, occurred_at: "2026-11-10T10:00:00Z" });
   agent.record({ fact: "agent.instructions", outcome: "succeeded", work, occurred_at: "2026-11-10T09:00:00Z" });
-  await fx.service.invoke(pluginCaller("pages"), observationActions.report, { facts: [
-    { fact: "pages.unlinked", outcome: "succeeded", work, occurred_at: "2026-11-10T09:30:00Z" },
+  await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID), observationActions.report, { facts: [
+    { fact: `${PAGES_PLUGIN_ID}.unlinked`, outcome: "succeeded", work, occurred_at: "2026-11-10T09:30:00Z" },
   ] });
   const sequence = (facts: string[]) => [{ expectation_id: "order", stage: "execution" as const, source: "deterministic" as const,
     description: "准备在交付之前", rule: { check: "stage_sequence" as const, facts } }];
@@ -1896,7 +1897,7 @@ test("QRF-01 QRF-05: required owner versions, delayed stages and pause intervals
   await fx.user.invoke(evaluationActions.samplesPut, sample);
   assert.equal((await run("closed")).effective_verdict, "passed");
   await fx.user.invoke(evaluationActions.samplesPut, { ...sample, sample_id: "cross",
-    expectations: sequence(["agent.instructions", "pages.unlinked"]) });
+    expectations: sequence(["agent.instructions", `${PAGES_PLUGIN_ID}.unlinked`]) });
   assert.equal((await run("cross")).effective_verdict, "unknown");
   await fx.user.invoke(evaluationActions.samplesPut, { ...sample, sample_id: "reverse",
     expectations: sequence(["agent.reply", "agent.instructions"]) });

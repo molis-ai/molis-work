@@ -10,9 +10,7 @@ import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type Manifest
  * create buttons read it the way they read any Manifest.
  */
 export interface PluginDirectoryEntry {
-  /** Human-facing route segment of the surface. */
-  readonly id: string;
-  /** Manifest UUID used for membership and ownership. */
+  /** Manifest identity for navigation, membership and ownership. */
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;

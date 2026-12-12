@@ -18,7 +18,7 @@ import { renderAppearanceNotice } from "./settings-appearance.js";
 import { pluginFrameDeclarations, scriptJson, type PluginDirectory } from "./plugin-directory.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
-import { INSTALLED_PLUGIN_BUNDLE, renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
+import { renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
 
 
 /**
@@ -69,14 +69,14 @@ const uiHost = createWorkbenchUiHost();
 
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
   const directory = pluginDirectoryFor(input.directory);
-  const view = sideEntries(input.enabled, directory).find(entry => entry.project_plugin_id === input.projectPluginId && entry.view_id === input.viewId);
+  const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
   if (!view) return renderSideEnableDocument(input, directory);
   const model: SideViewModel = { project_id: input.projectId, route_prefix: input.routePrefix, view_id: view.view_id, primitives: { escape: escapeHtml, text: input.translate } };
   const source = input.resolve?.(view, model);
   if (input.resolve && !source) return null;
-  const registered = pluginSurfaceClients().find(entry => entry.id === view.project_plugin_id && entry.plugin_id === view.plugin_id);
+  const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
   const surfaceClient = source?.projection
-    ? { id: view.project_plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: INSTALLED_PLUGIN_BUNDLE, assets: [], projection: source.projection }
+    ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, assets: [], projection: source.projection }
     : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle, assets: registered.assets };
   if (!surfaceClient) return null;
   let html = source?.html ?? renderInstalledPluginBody(view.plugin_id);
@@ -87,7 +87,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     if (!surface) return null;
     html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { contribution_id: view.contribution_id, surface: surface.surface_id, model } }).html;
   }
-  const framed = renderPluginFrameSurface(html, view.project_plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
+  const framed = renderPluginFrameSurface(html, view.plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
     view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient } };
   const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
@@ -144,8 +144,8 @@ ${FEEDBACK_CLIENT_SCRIPT}
 function renderSideEnableDocument(input: SideViewDocumentInput, directory: PluginDirectory): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
   // A built-in that has never been enabled here has no running directory entry yet.
-  const entry = directory.find(entry => entry.id === input.projectPluginId)
-    ?? pluginDirectoryFor().find(entry => entry.id === input.projectPluginId);
+  const entry = directory.find(entry => entry.plugin_id === input.projectPluginId)
+    ?? pluginDirectoryFor().find(entry => entry.plugin_id === input.projectPluginId);
   if (!entry || input.enabled.includes(entry.plugin_id)
     || !entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys)) return null;
   const view = sideEntries([entry.plugin_id], [entry]).find(side => side.view_id === input.viewId);
@@ -155,7 +155,7 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
     lang: input.lang,
     title: `${view.title} · Molis Work`,
     head_html: `<script>${input.themeBootstrapScript}</script>${input.headHtml}<link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(input.appearance)}<style>${SIDE_VIEW_STYLES}${SIDE_ENABLE_STYLES}</style>`,
-    body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.id },
+    body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.plugin_id },
     body_html: `${renderIconSprite()}<main class="side-view side-enable" data-side-view-root><p>${escapeHtml(input.translate("workbench.side-view.enable-personal", { name: view.title }))}</p>
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
       <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>

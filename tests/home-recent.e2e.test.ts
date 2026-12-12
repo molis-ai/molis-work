@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { writeFile } from "node:fs/promises";
@@ -48,8 +49,8 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   }
   await b.setViewport(1440, 950);
   await b.click('[data-home-recent] [data-home-control]');
-  await b.waitFor("Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]'))", 20_000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=\"coding\"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame=\"coding\"]')?.getClientRects().length)"), true);
+  await b.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]'))`, 20_000);
+  assert.equal(await b.evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.hidden === false || Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]')?.getClientRects().length)`), true);
 });
 
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {

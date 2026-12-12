@@ -15,7 +15,7 @@
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：
   1. **宿主不替插件写成果**：插件成果与过程项只能经插件自己的 `services.artifacts` 按其 Manifest 声明写入；宿主代码仅能为宿主自有产出（如资产包恢复、`system.materials` 快照）调 `registerVersion`，绝不替 `Pages` 等任何插件代写版本或成果类型。
   2. **平台不持有插件内部组装对象**：`apps/`、`packages/`、`horizontal/`、`modules/`、`server/` 读插件事实只能调该插件登记在动作目录里的公开动作，绝不通过注册返回值或私有引用持有插件内部协调器、查询器或表读取器（如旧 `coordinator`、`goalsQuery`）。
-  3. **工作台共享样式零插件私名（`UXP-19`）**：`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 中严禁残留 `.goal-*`、`.inbox-*`、`.coding-*`、`[data-work-surface="jelly"]` 等具体插件选择器（通用 HTML `.form-actions`/`.form-error`/`.form-disclosure` 除外）。
+  3. **工作台共享样式零插件私名（`UXP-19`）**：`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 中严禁残留 `.goal-*`、`.inbox-*`、`.coding-*`、`[data-work-surface="<plugin_uuid>"]` 等具体插件选择器（通用 HTML `.form-actions`/`.form-error`/`.form-disclosure` 除外）。
   4. **工作台是唯一整页外壳**：插件只能在工作台槽位内提供内容，不得自行产出 `<!doctype html>` 整页或劫持浏览器新开标签页（所有合法整页入口必须在 `specs/shell-page-exceptions/spec.md` 有登记）。
 - **权限、连接器与异常态 100% 零特权（平权看异常态，决定 92 ①②）**：
   - 平权不只核正常挂载，必须同步核验异常与停用态：崩溃重开重试、停用后从全部发现/搜索/模型与 MCP 工具面隐去并统一返回 `actions.plugin_disabled`、以及外装连接器自带安装期钉死的 OAuth / 远端 MCP 授权（升级重问，凭据仍留宿主密钥库代发）均须与自带插件同权；插件自有权限不得混挂进平台服务表。

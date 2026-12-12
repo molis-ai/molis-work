@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineFragmentOffersAction, defineSubjectContextAction, defineSubjectOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,7 +28,7 @@ const directory = (extra: ActionView[] = []): ActionView[] => [
   ...extra,
 ];
 const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
-  context_id: "ctx-1", plugin_id: "shelf", activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
+  context_id: "ctx-1", plugin_id: SHELF_PLUGIN_ID, activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], place: "side", ...over,
 });
 const landing = (over: Partial<SurfaceLanding> = {}): SurfaceLanding => ({

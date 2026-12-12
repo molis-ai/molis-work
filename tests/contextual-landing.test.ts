@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineFragmentOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +8,7 @@ import { createContextualJudgmentService, readJudgeRequest, readLanding } from "
 
 /** W1-3 (context-program §18): where the thing in hand is, where it can be put, and what the Host reads of both. */
 const focusBody = (over: Record<string, unknown> = {}) => ({
-  context_id: "ctx-1", plugin_id: "shelf", activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
+  context_id: "ctx-1", plugin_id: SHELF_PLUGIN_ID, activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], ...over,
 });
 const landingBody = (over: Record<string, unknown> = {}) => ({
@@ -60,7 +60,7 @@ test("W1-03: a landing that is not a plain claim of the right shape is refused b
 });
 
 const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
-  context_id: "ctx-1", plugin_id: "shelf", activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
+  context_id: "ctx-1", plugin_id: SHELF_PLUGIN_ID, activity: "selecting", granularity: "block", object: { kind: "shelf_item", id: "i1", title: "访谈" },
   targets: [{ kind: "block", role: "paragraph", text: "8 位受访者停在了导入数据这一步。" }], ...over,
 });
 const landing = (over: Partial<SurfaceLanding> = {}): SurfaceLanding => ({

@@ -1,3 +1,4 @@
+import { IMAGES_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, renderChoice, renderCollapsible, renderPluginStageShell, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -13,7 +14,6 @@ export interface ImagesUiModel {
 export const imagesUiDescriptor: UiContributionDeclaration = {
   contribution_id: IMAGES_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "images",
   label: "图片",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -33,7 +33,7 @@ export const imagesUiContribution: UiContribution<ImagesUiModel> = {
 
 export function renderImagesWorkbench({ }: ImagesUiModel): string {
   return renderPluginStageShell({
-    surface: "images", label: uiText.text("images.page.title"), dataset: "images",
+    surface: IMAGES_PLUGIN_ID, label: uiText.text("images.page.title"), dataset: "images",
     body: `
       <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-images="directory">
         <header class="plugin-stage-chrome">

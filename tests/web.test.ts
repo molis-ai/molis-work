@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -62,7 +63,7 @@ function readGoalTreeBrowserLayout(): Promise<GoalTreeBrowserLayout | null> {
     <html data-native-desktop="true"><head><meta charset="utf-8"><style>${WORKBENCH_STYLES}</style></head>
     <body data-board-view="current" data-desktop-shell="true">
       <div class="app"><main class="workspace" style="--tree-width: 519px; width: 1178px; height: 760px">
-        <aside class="tree-pane" data-desktop-directory="goals">
+        <aside class="tree-pane" data-desktop-directory="${builtinPluginUuid("goals")}">
           <section class="desktop-directory-panel desktop-tree-directory">
             <div class="tree-scroll"><ul class="mw-tree">
             <li class="tree-item is-collapsed" id="parent-item">

@@ -28,7 +28,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
 
 /**
  * What each shown plugin's stage is given of the request (T-116): the parameters its `stage_data.input` names, taken from the match of the
- * page route that plugin's own Manifest declares, by project plugin id. Another plugin's route, an unmatched path and a match with a refused
+ * page route that plugin's own Manifest declares, by plugin UUID. Another plugin's route, an unmatched path and a match with a refused
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
 export function declaredStageRequests(shown: readonly string[], match: (DeclaredPageRouteMatch & Pick<StageEntry, "manifest">) | null): Record<string, Readonly<Record<string, string>>> {

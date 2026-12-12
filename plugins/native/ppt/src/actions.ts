@@ -10,7 +10,7 @@ import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
 import { PPT_DRAFT_OUTLINE } from "./prompts.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
 import type { PptStore, PptStores } from "./store.js";
@@ -156,7 +156,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       // A version the editor cannot take leaves no empty 演示稿 behind.
       try { store.update(created.id, Object.fromEntries(["description", "color_primary", "color_background", "color_text", "slides"].filter(field => payload[field] !== undefined).map(field => [field, payload[field]]))); }
       catch (error) { store.delete(created.id); throw error; }
-      return { surface: PPT_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
+      return { surface: PPT_PLUGIN_ID, id: created.id, title: created.title };
     })),
     // A deck moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
     // Slides are compared without the store's stamps, on the deck and on the version alike.

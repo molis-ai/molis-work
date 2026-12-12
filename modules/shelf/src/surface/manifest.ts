@@ -1,5 +1,5 @@
+import { SHELF_PLUGIN_ID } from "../contract.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferences, shelfSettings } from "./device-preferences.js";
 import { SHELF_UI_CONTRIBUTION_ID } from "./ui.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID } from "./settings-ui.js";
@@ -7,10 +7,7 @@ import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_OWNER_FILES, SHELF_DOCUMENT_PATH } from "./owner-files.js";
-/** Shelf is a platform part the Host mounts itself (44B, decision 66; 113-4): its id is the platform's, which no package may install. */
-export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
-/** The key the workbench and the Host name the Shelf surface by. */
-export const SHELF_PROJECT_PLUGIN_ID = "shelf";
+export { SHELF_PLUGIN_ID };
 
 /** The platform part the Host mounts once (`ShelfPart`), never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {

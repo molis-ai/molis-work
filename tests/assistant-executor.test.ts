@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { truncateForModel } from "@molis-ai/molis-work-service-agent-host";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
@@ -377,7 +378,7 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   const request = `  写一个加法函数 🟢\n${"细节🟢\n".repeat(3_900)}  `;
   const selection = "选中的一段 🟢\n".repeat(9_000), material = "材料正文 🟢\n".repeat(9_000), name = `很长的文件名🟢${"名".repeat(300)}.txt`;
   const sent = await service.send({ executor: plugin, scope: project, text: request, request_id: randomUUID(), materials: [{ material_id: "m1", kind: "text", title: name, text: material, explicit: true }],
-    context: { source: { surface: "pages", title: "文档" }, selection: { text: selection }, captured_at: "2026-12-09T00:00:00.000Z" } }, caller);
+    context: { source: { surface: builtinPluginUuid("pages"), title: "文档" }, selection: { text: selection }, captured_at: "2026-12-09T00:00:00.000Z" } }, caller);
   assert.equal(store.get("web-user", sent.work.work_id).title, request.trim(), "no automatic title yet: the request as written, only its outer blanks gone");
   assert.deepEqual(asked, [request], "the text model is asked with the whole request");
   const task = exec.started.at(-1)!.task;

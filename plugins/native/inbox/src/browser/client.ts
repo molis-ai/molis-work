@@ -2,12 +2,12 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
-import { INBOX_ORIGIN_SLOT } from "../identity.js";
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { affectedEntryKeys, patchInboxEntries, replaceInboxStage } from "./refresh.js";
 
 const uiText = globalThis.t;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "showToast" | "invokeAction" | "onRefresh">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 interface ComposeDraft { entry_keys: string[]; title: string; instructions: string; request_id: string }
 
 /** Inbox draws only its own surface. Every late result is fenced by its mount and current selection. */
@@ -48,7 +48,7 @@ export function inboxClient(host: InboxHost): void {
     void mount.ready.catch(() => { /* The existing source control remains available independently. */ });
   };
   const collapse = () => { releaseOrigin(); if (selected) change(); selected = ""; expand(false); all("[data-inbox-row]").forEach(row => { row.classList.remove("is-selected"); row.setAttribute("aria-selected", "false"); }); all("[data-inbox-detail],[data-inbox-detail-empty]").forEach(node => node.hidden = true); };
-  const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem("pages", id, title || uiText.text("inbox.client.research-draft")); };
+  const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
   const resultRow = (result: InboxPagesResult, titles: ReadonlyMap<string, string>) => {
     const row = document.createElement("div"), text = document.createElement("span"), button = document.createElement("button"); row.className = "inbox-compose-result"; row.dataset.inboxComposeRequest = result.request_id;
     text.textContent = (result.title || uiText.text("inbox.client.research-draft")) + " · " + uiText.text(result.document_id ? "inbox.client.generated" : result.status === "failed" ? "inbox.client.generation-failed-retry-available" : "inbox.client.working") + (result.error ? " · " + result.error : "");
@@ -58,7 +58,7 @@ export function inboxClient(host: InboxHost): void {
       const title = titles.get(id); if (title === undefined) continue;
       const back = document.createElement("button"); back.type = "button"; back.className = "mw-btn mw-btn--ghost";
       back.textContent = uiText.text("inbox.client.return-material") + uiText.text("common.punctuation.label-separator") + title;
-      back.onclick = () => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem("inbox", id); }; row.append(back);
+      back.onclick = () => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem(INBOX_PLUGIN_ID, id); }; row.append(back);
     }
     return row;
   };
@@ -213,8 +213,8 @@ export function inboxClient(host: InboxHost): void {
     void (async () => {
       const settings = target.closest("[data-inbox-functions]"); if (settings) { const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
       if (target.closest("[data-inbox-collapse]")) { collapse(); return; }
-      const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin("feed", source.dataset.feedTaskConfigOpen, "settings"); return; }
-      const feed = target.closest<HTMLElement>("[data-inbox-open-feed]"); if (feed?.dataset.inboxOpenFeed) { host.openItem("feed", feed.dataset.inboxOpenFeed); return; }
+      const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin(FEED_PLUGIN_ID, source.dataset.feedTaskConfigOpen, "settings"); return; }
+      const feed = target.closest<HTMLElement>("[data-inbox-open-feed]"); if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed); return; }
       const compose = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (compose) { const id = compose.dataset.inboxComposeOpen, mode = compose.dataset.inboxComposeMode; if (mode && id && !composeBusy && !draft.entry_keys.length && !draft.title && !draft.instructions) draft = { entry_keys: [id], request_id: "", title: "", instructions: uiText.text(mode === "verify" ? "inbox.client.list-open-questions-available-evidence-missing-evidence-practica" : "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author") }; showComposer(id); return; }
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const action = target.closest<HTMLButtonElement>("[data-inbox-action],[data-inbox-evaluate]");
@@ -250,7 +250,7 @@ export function inboxClient(host: InboxHost): void {
         }
         return;
       }
-      const row = target.closest<HTMLElement>("[data-inbox-row]"); if (row) { const id = row.dataset.inboxEntryKey!; if (host.mount?.target_slot_id === "workbench.directory") host.openItem("inbox", id, row.querySelector("strong")?.textContent || undefined); else select(id); }
+      const row = target.closest<HTMLElement>("[data-inbox-row]"); if (row) { const id = row.dataset.inboxEntryKey!; if (host.mount?.target_slot_id === "workbench.directory") host.openItem(INBOX_PLUGIN_ID, id, row.querySelector("strong")?.textContent || undefined); else select(id); }
     })().catch(failure => error(failure));
   });
   listen("submit", event => {

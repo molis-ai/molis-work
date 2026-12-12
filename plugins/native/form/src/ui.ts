@@ -1,3 +1,4 @@
+import { FORM_PLUGIN_ID } from "./contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -22,7 +23,6 @@ export interface FormUiModel {
 export const formUiDescriptor: UiContributionDeclaration = {
   contribution_id: FORM_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "form",
   label: "Forms",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -47,7 +47,7 @@ export const formUiContribution: UiContribution<FormUiModel> = {
 
 export function renderFormWorkbench(_model: FormUiModel): string {
   return renderPluginStageShell({
-    surface: "form",
+    surface: FORM_PLUGIN_ID,
     label: "Forms",
     dataset: "form",
     body: `

@@ -7,7 +7,7 @@ import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/mo
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
 import { bindActionHandler as bind, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
+import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
 import type { promoteDataset } from "./promote.js";
 import { toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
@@ -141,7 +141,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       // A version the editor cannot take leaves no empty 数据表 behind.
       try { store.update(created.id, Object.fromEntries(["description", "columns", "rows"].filter(field => payload[field] !== undefined).map(field => [field, payload[field]]))); }
       catch (error) { store.delete(created.id); throw error; }
-      return { surface: DATASET_PROJECT_PLUGIN_ID, id: created.id, title: created.title };
+      return { surface: DATASET_PLUGIN_ID, id: created.id, title: created.title };
     })),
     // A table moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
     bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID, id => objectOrMissing(() => read(store => store.get(id))),

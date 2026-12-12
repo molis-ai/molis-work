@@ -5,7 +5,7 @@ import type { AcceptanceReadResult } from "@molis-ai/molis-work-contracts/module
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // S-work-line-person-doors: the workbench's own doors to the work line, the task table and the requirement column answer the
@@ -114,7 +114,7 @@ test("S-work-line-person-doors W1-f putting on the Shelf names Shelf: a plugin's
 });
 
 test("S-work-line-person-doors WLN-08 N42 every event card operation rechecks the registrant without reading background tasks", { timeout: 120_000 }, async t => {
-  const source = { surface: "example", title: "示例", icon: "list" }, subject = { kind: "homebg_item", id: "on-line" };
+  const source = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" }, subject = { kind: "homebg_item", id: "on-line" };
   const plugin = backgroundPlugin(() => ({ source, tasks: [] }));
   plugin.state.events = () => ({ source, events: [{ event_id: "card", subject, title: "事件", summary: "", content: "", facts: [],
     category: "personal", placement: "active", occurred_at: new Date().toISOString(), needs_attention: false, open: null }] });

@@ -11,6 +11,7 @@ import { assertPagesBodySize, MAX_BODY_CHARS } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID, type PagesBody, type PagesFolder, type PagesRecord, type PagesInputSnapshot, type PagesGenerationRecord } from "./contract.js";
 import { PAGES_AI_COMMANDS, type PagesAiRequest, type PagesAiResult } from "./ai.js";
 import { runPagesAi } from "./ai-run.js";
@@ -73,7 +74,7 @@ const artifactDiffOutput = object({
   paragraphs: array(object({ kind: { enum: ["equal", "modified", "added", "removed"] },
     block_kind: text, before_index: nullableIndex, after_index: nullableIndex, before_text: nullableText, after_text: nullableText })),
 });
-const snapshot = object({ entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
+const snapshot = object({ entry_plugin_uuid: { type: "string", pattern: UUID_PATTERN }, entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
 const generation = object({ request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text });
 const requestIdentity = { request_id: { type: "string", minLength: 1, maxLength: 160 }, request_hash: { type: "string", minLength: 1, maxLength: 160 } };
 const read = ["pages:read"], write = ["pages:write"];
@@ -115,11 +116,11 @@ export const pagesActions = {
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
-  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages", glyph: "note" }], "文档", read)),
+  searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "文档", read)),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
-  fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
+  fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */
-  fileContent: defineFileContentAction("pages.files.content", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: "pages" }], "Pages 文档", read),
+  fileContent: defineFileContentAction("pages.files.content", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** A pinned version of a document as Markdown (artifact-positioning A4), for the 成果库 and the side panel. */
   artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", "文档", read),
   /** Pins a document's current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
@@ -275,7 +276,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { document = store.get(input.subject_id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
-        content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: "pages", id: document.id } }, input, caller);
+        content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
     bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
       const folder = store.getFolder(input.subject_id);
@@ -289,13 +290,13 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
-      updated_at: document.updated_at, content: "context" as const, open: { surface: "pages", id: document.id } })))),
+      updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({
         subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         folder: document.folder_id && folders.get(document.folder_id) ? [folders.get(document.folder_id)!] : [], media_type: "text/markdown",
-        size: null, updated_at: document.updated_at, open: { surface: "pages", id: document.id } }));
+        size: null, updated_at: document.updated_at, open: { surface: PAGES_PLUGIN_ID, id: document.id } }));
     })),
     bindArtifactPreview(pagesActions.artifactPreview, PAGES_ARTIFACT_TYPE_ID, (artifact, value) => {
       const content = pagesContentOf(value);
@@ -372,7 +373,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       if (artifact.artifact_type_id === PAGES_ARTIFACT_TYPE_ID) {
         const content = pagesContentOf(value);
         const document = await ports.write(caller, store => createPagesDocument(store, { title: content.title || artifact.title, body: content.body }, request_id).document);
-        return { surface: "pages", id: document.id, title: document.title };
+        return { surface: PAGES_PLUGIN_ID, id: document.id, title: document.title };
       }
       // An imported file Pages can read is parsed the way Pages imports files.
       const files = continuedFiles(importedDocumentFile(artifact));
@@ -381,11 +382,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       if (!documents.length) throw pagesErrors.invalid("这一版没有可以继续的正文");
       const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
       const [first] = await ports.write(caller, store => store.importDocuments({ request_id: randomUUID(), request_hash, folder_id: "", documents }));
-      return { surface: "pages", id: first!.id, title: first!.title };
+      return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
     }, ports.kept),
     bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
       .filter(document => linksToArtifactVersion(document.body, input.reference))
-      .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: "pages", id: document.id } })) }))),
+      .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: PAGES_PLUGIN_ID, id: document.id } })) }))),
     bind(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
     bind(pagesActions.importDocuments, (input, caller) => ports.write(caller, store => ({ documents: store.importDocuments(input) }))),
     bind(pagesOnboardingDocuments, (input, caller) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,

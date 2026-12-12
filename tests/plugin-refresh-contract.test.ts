@@ -21,7 +21,7 @@ export type RefreshShellRemovedFromUiPageView = MustBeAbsent<Extract<"refreshShe
 type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | Promise<void>]> = Args;
 export type RequiredRefreshRegistration = WithRefreshHandler<Parameters<UiPluginClientHost["onRefresh"]>>;
 
-const kinds = [{ kind: "note", title: "Note", surface: "notes" }];
+const kinds = [{ kind: "note", title: "Note", surface: DECLARATION_PLUGIN_ID }];
 const indexNotes = defineSearchEntriesAction("notes.index", kinds, "Notes", []);
 const saveNote = {
   capability_id: "notes.save", operation: "command",

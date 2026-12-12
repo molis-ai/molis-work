@@ -36,7 +36,7 @@
     "type": "application/json",
     "error": "找不到这个 Molis Work 项目"
   },
-  "GET /plugins/todo (page)": {
+  "GET /plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 404,
     "type": "application/json",
     "error": "找不到这个 Molis Work 项目"
@@ -46,7 +46,7 @@
     "type": "application/json",
     "error": "找不到这个 Molis Work 项目"
   },
-  "GET /api/plugins/todo/no-such-operation": {
+  "GET /api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 400,
     "type": "application/json",
     "error": "请先选择一个 Molis Work 项目"
@@ -280,12 +280,12 @@
     "type": "",
     "location": "/projects/<project>/?missing=%2Fsettings%2Fconnectors"
   },
-  "GET <project>/plugins/todo (page)": {
+  "GET <project>/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 302,
     "type": "",
-    "location": "/projects/<project>/?missing=%2Fplugins%2Ftodo"
+    "location": "/projects/<project>/?missing=%2Fplugins%2Fe09bb1cc-e709-492a-a1f8-b27ed89514c8"
   },
-  "GET <project>/api/plugins/todo/no-such-operation": {
+  "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 404,
     "type": "application/json",
     "error": "页面或接口不存在"
@@ -325,7 +325,7 @@
     "code": "actions.input_invalid",
     "error": "请填写「workspace_id」。"
   },
-  "GET <project>/side/todo/no-such-view (page)": {
+  "GET <project>/side/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-view (page)": {
     "status": 404,
     "type": "text/html",
     "title": ""
@@ -801,7 +801,7 @@
       "next_cursor"
     ]
   },
-  "GET <project>/api/stage/inbox": {
+  "GET <project>/api/stage/41df8c2c-f1c7-4cd6-8f20-e59848760bc1": {
     "status": 200,
     "type": "text/html",
     "title": ""
@@ -843,7 +843,7 @@
     "code": "actions.plugin_disabled",
     "error": "此项目未启用该插件"
   },
-  "GET <project>/api/stage/feed": {
+  "GET <project>/api/stage/04e96c4f-993a-405f-8b01-d65d1b47ef51": {
     "status": 403,
     "type": "application/json",
     "code": "actions.plugin_disabled",

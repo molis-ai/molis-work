@@ -1,3 +1,4 @@
+import { RISK_PLUGIN_ID } from "../identity.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -313,7 +314,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
     case "unlink": if (risk) { const answer = await write(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page); else page.render(); } return;
     case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, text("record.linked")); else page.render(); } return;
-    case "expand": if (risk) page.host.openItem("risk", risk.risk_id, risk.title); return;
+    case "expand": if (risk) page.host.openItem(RISK_PLUGIN_ID, risk.risk_id, risk.title); return;
     // A record that could not be read is tried again by its id; only with none to try does the page go back to the overview.
     case "reload-record": if (risk ?? state.recordId) await openRecord(page, risk?.risk_id ?? state.recordId); else { state.view = "overview"; await loadOverview(page); } return;
     case "reload-review": state.reviewError = ""; updateReviewSection(page); await loadReview(page); return;

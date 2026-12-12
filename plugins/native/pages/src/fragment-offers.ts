@@ -1,4 +1,5 @@
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
 const OFFER_TITLE_KEYS: Readonly<Record<string, string>> = {
@@ -116,7 +117,7 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
 function synthesizeInput(input: FragmentOffersInput): unknown {
   const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
-    entry_id: `pages:${target.ref!.id}`, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
+    entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
     body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
     provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
   }));

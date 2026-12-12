@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import { searchEntriesPage, pageCaller, subjectContextPage, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { goalsStatesAction, createGoalsStatesHandler } from "./state-batch-action.js";
@@ -43,7 +44,7 @@ import type { GoalsPresentationBatchReader } from "./module/presentation-read.js
 import { eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 export type { GoalListActionInput, GoalNoteActionInput } from "./action-schema.js";
 
-export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: "goals", glyph: "target" }];
+export const goalSearchKinds = [{ kind: "goal", title: "目标", surface: GOALS_PLUGIN_ID, glyph: "target" }];
 /** Goals' search source rereads when the page becomes visible again; the policy is declared on the listing action (`search_source`). */
 const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
@@ -159,12 +160,12 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
       const state = events.readState(projectId, id);
       return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
-        content: goalSubjectText(goal, state), open: { surface: "goals", id } }, input, caller);
+        content: goalSubjectText(goal, state), open: { surface: GOALS_PLUGIN_ID, id } }, input, caller);
     }),
     // An id that is no current Goal (gone, archived, never one) is left out; the 成果库 shows it by id. One such id never fails the rest.
     bindActionHandler(goalsActions.linkSubjects, input => ({ objects: input.ids.flatMap(id => {
       const goal = namedGoal(id);
-      return goal ? [{ id, title: goal.title, open: { surface: "goals", id } }] : [];
+      return goal ? [{ id, title: goal.title, open: { surface: GOALS_PLUGIN_ID, id } }] : [];
     }) })),
     bindActionHandler(goalsActions.fragmentOffers, input => ({ offers: prepareGoalsFragmentOffers(input, { cursor: goalId => {
       try { return goalExists(goalId) ? events.readState(projectId, goalId).goal_event_cursor : null; } catch { return null; }
@@ -183,7 +184,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       // The collection revision covers every identity and revision. Only the requested page needs its work summaries.
       const headers = readSearchHeaders(projectId).map((goal): SearchEntry => ({
         subject: { kind: "goal", id: goal.goal_id }, revision: goal.updated_at + ":" + goal.goal_event_cursor, title: goal.title,
-        updated_at: goal.updated_at, summary: "", content: "context", open: { surface: "goals", id: goal.goal_id },
+        updated_at: goal.updated_at, summary: "", content: "context", open: { surface: GOALS_PLUGIN_ID, id: goal.goal_id },
       }));
       const page = searchEntriesPage(headers, input, pageCaller(caller));
       const summaries = batchReader?.readSearchSummaries(projectId, page.entries.map(entry => entry.subject.id));

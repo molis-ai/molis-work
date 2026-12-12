@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -54,9 +55,9 @@ test("UPP-37 Images' overview rows: a running generation and one ended in the la
   const rows = [job("running", "running", null), job("done", "succeeded", 60_000), job("failed", "interrupted", 5 * 60_000), job("stale", "succeeded", ENDED_SHOWN_MS + 1),
     job("stopped", "cancelled", 60_000)].map(item => imagesOverviewRow(item, NOW));
   assert.deepEqual(rows.map(row => row && [row.row_id, row.state, row.waiting, row.reports_to, row.title, row.open]), [
-    ["running", "generating", false, "assistant", "画 running", { surface: "images", id: "running" }],
-    ["done", "done", false, "assistant", "画 done", { surface: "images", id: "done" }],
-    ["failed", "failed", false, "assistant", "画 failed", { surface: "images", id: "failed" }],
+    ["running", "generating", false, "assistant", "画 running", { surface: builtinPluginUuid("images"), id: "running" }],
+    ["done", "done", false, "assistant", "画 done", { surface: builtinPluginUuid("images"), id: "done" }],
+    ["failed", "failed", false, "assistant", "画 failed", { surface: builtinPluginUuid("images"), id: "failed" }],
     null, null,
   ]);
   assert.equal(rows[1]!.updated_at, ago(60_000));

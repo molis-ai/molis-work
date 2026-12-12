@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Where a plugin is listed, made new and started from is its Manifest's (W5-06 2b): a view names its rail `group` and a settings
 // view its `icon`; what it makes new is a station's `create: { title }` and where it starts an intake's `start` (contract-design
 // §2.3, §2.4), placed on its first navigator or island view. The SDK refuses a declaration the workbench could not honour; the
@@ -17,8 +17,6 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 
 type Part = Record<string, unknown>;
 
-/** The Manifest `plugin_id` of a built-in by its project key: whose words translate what its views declare. */
-const pluginIdOf = (projectPluginId: string): string => BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === projectPluginId)!.manifest.plugin_uuid;
 
 const STATION = { id: "notes", title: "Notes", icon: "note", subject_kind: "note", read_permissions: [], write_permissions: [] };
 const creating = defineWorkflowContentActions({ ...STATION, create: true });
@@ -207,14 +205,14 @@ for (const { rule, manifest, expected } of ADDRESS_RULES) {
 }
 
 test("RAC-75 W5-06-PLACE-01 every bundled Manifest's placement declarations pass", () => {
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal(manifestProblems(entry.manifest), "", entry.project_plugin_id);
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal(manifestProblems(entry.manifest), "", entry.manifest.plugin_uuid);
 });
 
 // ---- the rail -----------------------------------------------------------------------------------------------------------
 
 const PROJECT = "project-view-placement";
 const HEADINGS: Readonly<Record<(typeof UI_VIEW_GROUPS)[number], string>> = { advance: "推进", make: "写与做", personal: "计划与整理", code: "编码" };
-const BACKBONE = new Set(["goals", "inbox", "feed", "sessions"]);
+const BACKBONE = new Set([...["goals", "inbox", "feed"].map(builtinPluginUuid), "sessions"]);
 
 function projectView(enabled: readonly string[]): MolisWorkWebView {
   return {
@@ -246,7 +244,7 @@ function railSections(html: string): Array<{ heading: string; tiles: string[] }>
 /** The group each plugin's rail view names, or null. */
 const declaredGroups = new Map(BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.ui?.views ?? [])
   .filter(view => view.slot === "navigator" || view.slot === "island")
-  .map(view => [entry.project_plugin_id, view.group ?? null] as const)));
+  .map(view => [entry.manifest.plugin_uuid, view.group ?? null] as const)));
 
 test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view names, the rest under 更多", () => {
   // Partition membership determines availability; the view declares its navigation group.
@@ -263,14 +261,14 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view 
   // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`9be7b865-e8f0-45b5-9a69-56d79237ad94`
   // sorts before `system.artifacts`, 44B), since the old table's ids only chose the members.
   const members = (sections: typeof bare, heading: string) => sections.find(section => section.heading === heading)!.tiles.filter(id => !BACKBONE.has(id));
-  assert.deepEqual(members(bare, "推进"), ["workflows", "schedule"]);
-  assert.deepEqual(members(bare, "写与做"), ["pages", "form", "dataset", "ppt", "images", "artifacts"]);
+  assert.deepEqual(members(bare, "推进"), ["workflows", "schedule"].map(builtinPluginUuid));
+  assert.deepEqual(members(bare, "写与做"), [...["pages", "form", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts"]);
   assert.equal(bare.some(section => section.heading === "研究"), false, "the 研究 group left with the old Alchemist (44B): no view names it");
-  assert.deepEqual(members(bare, "编码"), ["coding"]);
-  for (const id of ["lingguang", "todo", "jelly", "cognia"]) assert.ok(members(bare, HEADINGS.personal).includes(id), `${id} declares the planning group in this project`);
+  assert.deepEqual(members(bare, "编码"), [builtinPluginUuid("coding")]);
+  for (const id of ["lingguang", "todo", "jelly", "cognia"]) assert.ok(members(bare, HEADINGS.personal).includes(builtinPluginUuid(id)), `${id} declares the planning group in this project`);
   // Files, the former example, is retired (batch 06); Diff's view names no group either.
-  assert.equal(declaredGroups.get("diff"), null, "Diff's rail view names no group");
-  assert.ok(members(bare, "更多").includes("diff"), "a plugin whose view names no group is under 更多");
+  assert.equal(declaredGroups.get(builtinPluginUuid("diff")), null, "Diff's rail view names no group");
+  assert.ok(members(bare, "更多").includes(builtinPluginUuid("diff")), "a plugin whose view names no group is under 更多");
 
   const hosted = railSections(renderMolisWorkWeb({ ...projectView([...BUILTIN_PLUGIN_IDS]), plugin_directory: pluginDirectoryFor() } as MolisWorkWebView));
   assert.deepEqual(hosted, bare, "the installed directory keeps each view in the same manifest group and order");
@@ -280,12 +278,12 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view 
 
 test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when found by its own URL", () => {
   const icons = Object.fromEntries(listPluginSettingsNavItems(["goals", "coding"].map(builtinPluginUuid)).map(item => [item.section_id, item.icon]));
-  assert.deepEqual(icons, { shelf: "library", "coding-settings": "code" });
-  assert.equal(findPluginSettingsNavItem("coding-settings")?.icon, "code", "a project that does not show Coding still finds its page with its icon");
-  assert.equal(findPluginSettingsNavItem("shelf")?.icon, "library");
+  assert.deepEqual(icons, { [SHELF_PLUGIN_ID]: "library", [builtinPluginUuid("coding")]: "code" });
+  assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.icon, "code", "a project that does not show Coding still finds its page with its icon");
+  assert.equal(findPluginSettingsNavItem(SHELF_PLUGIN_ID)?.icon, "library");
   const page: UiContributionDeclaration = {
     contribution_id: "io.molis.work.native.example.settings.v1", kind: "settings-page",
-    navigation_id: "example", label: "Example", slots: [],
+    label: "Example", slots: [],
     surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
   };
   assert.equal(pluginSettingsNavItemsFrom([{ ...page, plugin_id: "example" }])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
@@ -296,10 +294,10 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
 test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations whose create has words, directory views by order, then islands", () => {
   const all = [...BUILTIN_PLUGIN_IDS];
   assert.deepEqual(creatableKinds(all), [
-    { plugin_id: pluginIdOf("pages"), station: "pages", title: "文档", label: "文档" },
-    { plugin_id: pluginIdOf("form"), station: "form", title: "问卷", label: "问卷" },
-    { plugin_id: pluginIdOf("dataset"), station: "dataset", title: "数据表", label: "数据表" },
-    { plugin_id: pluginIdOf("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
+    { plugin_id: builtinPluginUuid("pages"), station: "pages", title: "文档", label: "文档" },
+    { plugin_id: builtinPluginUuid("form"), station: "form", title: "问卷", label: "问卷" },
+    { plugin_id: builtinPluginUuid("dataset"), station: "dataset", title: "数据表", label: "数据表" },
+    { plugin_id: builtinPluginUuid("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
   ]);
   assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid)).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
   assert.deepEqual(creatableKinds([builtinPluginUuid("goals")]), []);

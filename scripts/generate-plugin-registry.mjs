@@ -4,7 +4,7 @@
 //
 // Each plugin package under plugins/native/ that the workspace registry (scripts/workspace-packages.mjs) lists writes its
 // catalog entry in src/registration.ts as two exports: `registration: PluginRegistration` (its Manifest and the factory each partition
-// starts, nothing else) and `workbench: BuiltinPluginWorkbench` (its key inside a project, its stage contributions, frame stylesheet and
+// starts, nothing else) and `workbench: PluginWorkbenchRegistration` (its stage contributions, frame stylesheet and
 // page client), and declares the file in its package.json: `exports["./registration"]` and `"molis-work": { "registration":
 // "./registration" }`. The catalog file is only the list of those entries, each the registration with its workbench entry beside it:
 // one import per package and the array both in code-point order by package name; the platform's file is the same list under its own
@@ -26,10 +26,8 @@
 // registration at all (W5-02-REG-02: deleting a plugin's registration and its package.json declaration together does not
 // drop it from the catalog unnoticed), a declared package without src/registration.ts (or the other way round), a
 // registration or workbench entry that is not an object literal, a key the contract (PluginRegistration, and PluginWorkbenchRegistration
-// with BuiltinPluginWorkbench, in packages/contracts/src/platform/plugin-registration.ts) does not have, a spread, a `package_name` that
-// is not the package's own, and a literal `project_plugin_id` that is malformed or repeats. What it cannot see:
-// an id given through a constant (most are) and a short id that names no plugin; the built catalog is checked for those
-// when it loads (apps/workbench/src/plugin-catalog.ts) and by tests/plugin-registry-generation.test.ts.
+// in packages/contracts/src/platform/plugin-registration.ts) does not have, a spread, or a foreign package_name.
+// The Host checks Manifest identities and dependencies when it loads the catalog.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -47,7 +45,6 @@ export const PLUGIN_DEPENDENCY_MANIFESTS = [
 export const REGISTRATION_CONTRACT = "packages/contracts/src/platform/plugin-registration.ts";
 const PLUGIN_ROOT = "plugins/native/";
 const REGISTRATION_FILE = "src/registration.ts";
-const SHORT_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const keyOf = (property) => property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ? property.name.text : null;
@@ -64,9 +61,9 @@ export function contractKeys(snapshot) {
     const found = parse(REGISTRATION_CONTRACT, text).statements.find((statement) => ts.isInterfaceDeclaration(statement) && statement.name.text === name);
     return found ? new Set(found.members.map(keyOf).filter(Boolean)) : null;
   };
-  const top = members("PluginRegistration"), shared = members("PluginWorkbenchRegistration"), own = members("BuiltinPluginWorkbench");
-  if (!top || !shared || !own) return { problems: [`${REGISTRATION_CONTRACT} no longer declares PluginRegistration, PluginWorkbenchRegistration and BuiltinPluginWorkbench`] };
-  return { top, workbench: new Set([...shared, ...own]), problems: [] };
+  const top = members("PluginRegistration"), workbench = members("PluginWorkbenchRegistration");
+  if (!top || !workbench) return { problems: [`${REGISTRATION_CONTRACT} no longer declares PluginRegistration and PluginWorkbenchRegistration`] };
+  return { top, workbench, problems: [] };
 }
 
 /** The registry's built-in plugin packages, each with its registration source (or null) and what is wrong with its declaration. */
@@ -93,7 +90,7 @@ export function registeredPackages(snapshot, packages) {
   return { packages: result, problems };
 }
 
-/** One registration file read as syntax: its `workbench` entry's literal `project_plugin_id` (or null), and what is wrong. */
+/** One registration file read as syntax: check both exports against the contract. */
 export function readRegistration(pkg, keys) {
   const problems = [], say = (problem) => problems.push(`${pkg.name}: ${pkg.file} ${problem}`);
   const tree = parse(pkg.file, pkg.source);
@@ -127,15 +124,8 @@ export function readRegistration(pkg, keys) {
     if (!packageName || !ts.isStringLiteralLike(packageName) || packageName.text !== pkg.name) say(`must give "package_name" as its own package name, ${JSON.stringify(pkg.name)}`);
   }
   const workbench = literalOf("workbench");
-  if (!workbench) return { id: null, problems };
-  const idNode = properties(workbench, keys.workbench, "workbench ", "BuiltinPluginWorkbench").get("project_plugin_id");
-  let id = null;
-  if (!idNode) say(`has no "project_plugin_id" in its workbench entry`);
-  else if (ts.isStringLiteralLike(idNode)) {
-    id = idNode.text;
-    if (!SHORT_ID.test(id)) say(`gives "project_plugin_id" "${id}", which is not a short id (${SHORT_ID})`);
-  }
-  return { id, problems };
+  if (workbench) properties(workbench, keys.workbench, "workbench ", "PluginWorkbenchRegistration");
+  return { problems };
 }
 
 const camelOf = (dir) => dir.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase());
@@ -156,8 +146,8 @@ export function generatePlatformRegistry(entries) {
 function generatedList(entries, name, doc) {
   const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const imports = sorted.map((entry) => `import { registration as ${aliasOf(entry.dir)}, workbench as ${workbenchAliasOf(entry.dir)} } from "${entry.name}/registration";`);
-  // An entry is the plugin's registration with its own workbench entry beside it, and the key that entry gives.
-  const items = sorted.map((entry) => `  { ...${aliasOf(entry.dir)}, project_plugin_id: ${workbenchAliasOf(entry.dir)}.project_plugin_id, workbench: ${workbenchAliasOf(entry.dir)} },`);
+  // An entry is the plugin's registration with its own workbench entry beside it.
+  const items = sorted.map((entry) => `  { ...${aliasOf(entry.dir)}, workbench: ${workbenchAliasOf(entry.dir)} },`);
   return [
     "// Generated by `node scripts/generate-plugin-registry.mjs` from each built-in plugin's src/registration.ts (W5-02). Do not",
     "// edit: change the plugin's own registration and regenerate; `pnpm health:check` fails while this file is out of date.",
@@ -181,17 +171,8 @@ export function pluginRegistry(snapshot, packages) {
   }
   const keys = listed.packages.length ? contractKeys(snapshot) : { problems: [] };
   if (keys.problems.length) return { text: null, platformText: null, problems: [...problems, ...keys.problems].map((problem) => `Plugin registry: ${problem}`) };
-  const entries = listed.packages.map((pkg) => {
-    const read = readRegistration(pkg, keys);
-    problems.push(...read.problems);
-    return { ...pkg, id: read.id };
-  });
-  const repeated = (field, what) => {
-    const seen = new Map();
-    for (const entry of entries) if (entry[field] !== null) seen.set(entry[field], [...(seen.get(entry[field]) ?? []), entry.name]);
-    for (const [value, names] of seen) if (names.length > 1) problems.push(`${what} ${JSON.stringify(value)} is given by ${names.join(" and ")}; each plugin needs its own`);
-  };
-  repeated("id", "project_plugin_id");
+  const entries = listed.packages;
+  for (const pkg of entries) problems.push(...readRegistration(pkg, keys).problems);
   if (problems.length) return { text: null, platformText: null, problems: problems.map((problem) => `Plugin registry: ${problem}`) };
   return { text: generateCatalog(entries), platformText: generatePlatformRegistry(entries), problems: [] };
 }

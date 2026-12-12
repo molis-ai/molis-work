@@ -363,7 +363,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
     const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection"];
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
-    const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))] : [];
+    const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^(?:[a-z0-9][a-z0-9-]{0,80}|system\.[a-z][a-z0-9-]{0,73})$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
     // How the person put it, kept as they wrote it (only the outer blanks go); a rule without one is named from its kind.
     const label = typeof input.label === "string" ? input.label.trim() : "";

@@ -65,7 +65,7 @@ test("运行中的插件给出面板时，它就出现在目录里", () => {
     plugin_panels: { coding: panel },
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
-  assert.match(html, /data-plugin-section="coding"/);
+  assert.match(html, new RegExp(String.raw`data-plugin-section="${builtinPluginUuid("coding")}"`));
   assert.match(html, /data-coding-panel/);
 });
 
@@ -79,7 +79,7 @@ test("面板只影响给出它的那个插件，别的照旧", () => {
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
   // feed 这一段在两种情况下都该存在且未被改动
-  const feedBefore = /data-plugin-section="feed"/.test(before);
+  const feedBefore = new RegExp(String.raw`data-plugin-section="${builtinPluginUuid("feed")}"`).test(before);
   assert.equal(feedBefore, true);
-  assert.equal(/data-plugin-section="feed"/.test(html), feedBefore);
+  assert.equal(new RegExp(String.raw`data-plugin-section="${builtinPluginUuid("feed")}"`).test(html), feedBefore);
 });

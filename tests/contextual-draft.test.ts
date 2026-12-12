@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -262,7 +263,7 @@ function directory(options: { todoAvailable?: boolean } = {}): ActionView[] {
       input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, subject_kinds: ["pages_document"] }),
   ];
 }
-const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({ context_id: "ctx-1", plugin_id: "shelf", activity: "selecting", granularity: "block",
+const hand = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({ context_id: "ctx-1", plugin_id: SHELF_PLUGIN_ID, activity: "selecting", granularity: "block",
   object: { kind: "shelf_item", id: "i1", title: "访谈" }, targets: [{ kind: "block", role: "paragraph", text: PASSAGE }], place: "side", ...over });
 const landing = (): SurfaceLanding => ({ pane_id: "main", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", title: "计划" }, position: "cursor", version: 7,
   targets: [{ kind: "text_range", text: "", anchor: 42, head: 42 }] });

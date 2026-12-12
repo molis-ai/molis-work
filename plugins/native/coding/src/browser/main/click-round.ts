@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
@@ -132,7 +133,7 @@ function rename(page: Page) {
     const id = s.current, result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
     title.textContent = sessionTitle(result.session);
     await refreshState(page);
-    host.openItem("coding", id, sessionTitle(result.session));
+    host.openItem(CODING_PLUGIN_ID, id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
   lifetime.listen(field, "keydown", event => {

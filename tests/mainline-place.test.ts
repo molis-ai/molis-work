@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 
 /*
  * Placement (specs/work-line §5, WLN-32, WLN-34): `mainline.place@1` says which event a task is done for. The task's owner keeps the
@@ -11,7 +11,7 @@ import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plug
  * one action. The fixture plugin stands for an installed plugin that keeps the relation for its own tasks.
  */
 
-const SOURCE = { surface: "example", title: "示例", icon: "list" };
+const SOURCE = { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" };
 const WINDOW = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-15T00:00:00.000Z", now: "2026-11-14T10:00:00.000Z" };
 const event = (id: string) => ({ event_id: id, subject: { kind: "homebg_item", id }, title: `事件 ${id}`, summary: "", content: "", facts: [], category: "personal", placement: "active",
   occurred_at: "2026-11-14T09:00:00.000Z", needs_attention: false, open: null });

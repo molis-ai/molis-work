@@ -28,7 +28,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
   assert.match(await detail(pinnedPage), /data-artifact-continue="94020ba8-1177-4976-a21a-f2ee58b702e2"[^>]*>在 Pages 继续</);
   const pageOpen = await continueFrom(pinnedPage, "94020ba8-1177-4976-a21a-f2ee58b702e2");
   assert.notEqual(pageOpen.id, page.id);
-  assert.equal(pageOpen.surface, "pages");
+  assert.equal(pageOpen.surface, builtinPluginUuid("pages"));
   const copiedPage = (await get(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${pageOpen.id}`)).document as { title: string; body: unknown };
   assert.equal(copiedPage.title, "方案");
   assert.match(JSON.stringify(copiedPage.body), /第一稿/);

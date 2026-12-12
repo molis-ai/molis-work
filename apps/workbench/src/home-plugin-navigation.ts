@@ -17,17 +17,17 @@ export function homePluginSideTabs(routePrefix = "", directory: PluginDirectory 
     || entry.manifest.ui.views?.some(view => view.slot === "side" && Boolean(view.keys))).flatMap(entry => {
     const manifestSideKeys = new Map((entry.manifest.ui.views ?? []).filter(view => view.slot === "side" && view.keys).map(view => [view.view_id, view.keys!]));
     const isHome = entry.manifest.runtime?.scope === "home";
-    return ((directory.find(item => item.id === entry.project_plugin_id) ?? surfaces.find(item => item.id === entry.project_plugin_id))?.ui.views ?? [])
+    return ((directory.find(item => item.plugin_id === entry.manifest.plugin_uuid) ?? surfaces.find(item => item.plugin_id === entry.manifest.plugin_uuid))?.ui.views ?? [])
       .filter(view => view.slot === "side" && (isHome || Boolean(view.keys ?? manifestSideKeys.get(view.view_id))))
       .map(view => {
         const chord = view.keys ?? manifestSideKeys.get(view.view_id);
         return {
-          key: `${entry.project_plugin_id}/${view.view_id}`, title: view.title,
-          ...(view.context_binding ? { contextOwner: entry.manifest.plugin_uuid, contextSurface: entry.project_plugin_id } : {}),
+          key: `${entry.manifest.plugin_uuid}/${view.view_id}`, title: view.title,
+          ...(view.context_binding ? { contextOwner: entry.manifest.plugin_uuid, contextSurface: entry.manifest.plugin_uuid } : {}),
           icon: (view.icon ?? "package") as PluginIconName, ...(view.order === undefined ? {} : { order: view.order }),
-          src: !isHome && chord ? `${personal}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
-            : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.project_plugin_id)}/${encodeURIComponent(view.view_id)}`
-            : `/plugins/${encodeURIComponent(entry.project_plugin_id)}?side=${encodeURIComponent(view.view_id)}`,
+          src: !isHome && chord ? `${personal}/side/${encodeURIComponent(entry.manifest.plugin_uuid)}/${encodeURIComponent(view.view_id)}`
+            : routePrefix ? `${routePrefix}/side/${encodeURIComponent(entry.manifest.plugin_uuid)}/${encodeURIComponent(view.view_id)}`
+            : `/plugins/${encodeURIComponent(entry.manifest.plugin_uuid)}?side=${encodeURIComponent(view.view_id)}`,
           ...(chord ? { keys: chord } : {}),
         };
       });

@@ -75,8 +75,8 @@ export function refreshClient(host: RefreshHost) {
       if (treeScroll) (treeScroll.querySelector("[data-goal-list-view]") ?? treeScroll).innerHTML = (nextTree.querySelector("[data-goal-list-view]") ?? nextTree).innerHTML;
       if (!collectionOnly && nextDocument) {
         documentPane.classList.add("is-syncing");
-        const currentSurface = documentPane.querySelector('[data-work-surface="goals"]');
-        const nextSurface = nextDocument.querySelector('[data-work-surface="goals"]');
+        const currentSurface = documentPane.querySelector('[data-goal-surface]');
+        const nextSurface = nextDocument.querySelector('[data-goal-surface]');
         if (currentSurface && nextSurface) currentSurface.replaceChildren(...nextSurface.childNodes);
         else documentPane.replaceChildren(...nextDocument.childNodes);
       }

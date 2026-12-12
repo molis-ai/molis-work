@@ -1239,7 +1239,7 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const projected = projectDirectoryWords(pkg.manifest, undefined, pkg.iconDataUris);
   assert.equal(projected.ui.icon_svg_data_uri, uri);
 
-  const dirEntry: PluginDirectoryEntry = { id: PLUGIN_UUID, plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const dirEntry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, chosen: false, ...projected };
   const sanitized = sanitizePluginDirectory([dirEntry]);
   const clientDir = clientPluginDirectory(sanitized);
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
@@ -1315,7 +1315,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
     { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
   ]);
 
-  const entry: PluginDirectoryEntry = { id: PLUGIN_UUID, plugin_id: PLUGIN_UUID, chosen: false, ...projected };
+  const entry: PluginDirectoryEntry = { plugin_id: PLUGIN_UUID, chosen: false, ...projected };
   const clientDir = clientPluginDirectory(sanitizePluginDirectory([entry]));
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.deepEqual(clientEntry?.view_toolbar_actions?.main, actions);
@@ -1371,7 +1371,6 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   try {
     const html = renderHomePluginPage(
       {
-        project_plugin_id: PLUGIN_UUID,
         manifest: {
           plugin_uuid: PLUGIN_UUID,
           name: "Spreadsheet Lab",

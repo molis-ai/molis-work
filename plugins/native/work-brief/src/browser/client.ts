@@ -1,3 +1,4 @@
+import { WORK_BRIEF_PLUGIN_ID } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
 import { briefPage, failureOf } from "./page.js";
@@ -128,7 +129,7 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
     // A conflict means the brief moved under this page and the mark was not written; the shell must not delegate the old step.
     if (!answer) return;
     // The platform's delegation message: the Assistant takes the step with the brief as what it is about; only the person's press sent it.
-    window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: `work-brief-${optionId}`, purpose: "delegate", source: { surface: "work-brief", title: text("page.title") },
+    window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: `work-brief-${optionId}`, purpose: "delegate", source: { surface: WORK_BRIEF_PLUGIN_ID, title: text("page.title") },
       object: { kind: "brief", id: brief.brief_id, title: brief.title || text("page.title"), version: head.version?.version ?? null }, text: `${option.text}\n${option.why}` } }));
     page.toast(text("next.handed-toast"));
   } else {
@@ -141,7 +142,7 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
 /** Opens the Assistant with the brief in hand; nothing is written for the person and nothing is sent. */
 function ask(page: BriefPage): void {
   const brief = briefOf(page);
-  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: "work-brief", title: text("page.title") },
+  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: text("page.title") },
     ...(brief ? { object: { kind: "brief", id: brief.brief_id, title: brief.title || text("page.title") } } : {}) } }));
 }
 

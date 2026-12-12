@@ -99,9 +99,9 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
 test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
   const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="form"/);
-  assert.match(html, /data-work-surface-open="dataset"/);
-  assert.match(html, /data-work-surface-open="ppt"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("form")}"`));
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
   assert.match(html, /data-form="workbench"/);
   assert.match(html, /data-dataset="workbench"/);
   assert.match(html, /data-ppt="workbench"/);

@@ -82,7 +82,7 @@ async function assistantHome(t: TestContext) {
     throw new Error(`Assistant state not reached: ${JSON.stringify(last)}`);
   };
   const send = async (text: string, extra: Record<string, unknown> = {}) => request<AssistantSendResult>(`${space}/api/assistant/send`, { text, request_id: randomUUID(),
-    context: { source: { surface: "issues", title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
+    context: { source: { surface: ISSUES_PLUGIN_ID, title: "Issue 页面" }, captured_at: new Date().toISOString() }, ...extra });
   t.after(async () => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close();
     model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); await rm(home, { recursive: true, force: true });

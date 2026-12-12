@@ -1,11 +1,11 @@
 import { datasetDisplayTitle } from "./display-title.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DATASET_PROJECT_PLUGIN_ID, type DatasetRecord } from "./contract.js";
+import { DATASET_PLUGIN_ID, type DatasetRecord } from "./contract.js";
 import type { DatasetStore } from "./store.js";
 import { datasetErrors } from "./error.js";
 
-const searchKinds = [{ kind: "dataset", title: "数据表", surface: DATASET_PROJECT_PLUGIN_ID, glyph: "database" }];
+const searchKinds = [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID, glyph: "database" }];
 const subjectReader = defineSubjectContextAction("dataset.subject.read", "dataset", "数据表", ["dataset:read"]);
 const entries = defineSearchEntriesAction("dataset.search.entries", searchKinds, "数据表", ["dataset:read"]);
 
@@ -15,8 +15,8 @@ export const datasetSearchActions = {
   entries: { ...entries, action: { ...entries.action, search_source: { kinds: searchKinds, refresh: {} } } },
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
   /** The side panel's file tab (specs/archive/side-panel): each table as the CSV it would export to. */
-  files: defineFileEntriesAction("dataset.files.entries", [{ kind: "dataset", title: "数据表", surface: DATASET_PROJECT_PLUGIN_ID }], "数据表", ["dataset:read"]),
-  fileContent: defineFileContentAction("dataset.files.content", [{ kind: "dataset", title: "数据表", surface: DATASET_PROJECT_PLUGIN_ID }], "数据表", ["dataset:read"]),
+  files: defineFileEntriesAction("dataset.files.entries", [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID }], "数据表", ["dataset:read"]),
+  fileContent: defineFileContentAction("dataset.files.content", [{ kind: "dataset", title: "数据表", surface: DATASET_PLUGIN_ID }], "数据表", ["dataset:read"]),
 };
 
 
@@ -37,10 +37,10 @@ export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetS
   return [
     bindSearchEntriesHandler(datasetSearchActions.entries, () => withStore(store => store.list().map(dataset => ({
       subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), summary: searchText(dataset.description, 400),
-      updated_at: dataset.updated_at, content: "context" as const, open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } })))),
+      updated_at: dataset.updated_at, content: "context" as const, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
     bindFileEntriesHandler(datasetSearchActions.files, () => withStore(store => store.list().map(dataset => ({
       subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, folder: [],
-      media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } })))),
+      media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
     { ...datasetSearchActions.fileContent, handle: (_caller, input) => withStore(store => {
       const subject = (input as FileContentInput).subject;
       let dataset: DatasetRecord;
@@ -55,7 +55,7 @@ export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetS
         if ((error as { code?: string })?.code === "dataset.not_found") throw datasetErrors.not_found("数据表已删除");
         throw error;
       }
-      return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), content: datasetSearchContent(dataset), open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } }, input, caller);
+      return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), content: datasetSearchContent(dataset), open: { surface: DATASET_PLUGIN_ID, id: dataset.id } }, input, caller);
     })),
   ];
 }

@@ -18,12 +18,12 @@ test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered
     const response = await f.request(`/projects/${project.project_id}/`);
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.equal([...html.matchAll(/data-work-surface="cognia"/g)].length, surfaces);
+    assert.equal([...html.matchAll(new RegExp(String.raw`data-work-surface="${builtinPluginUuid("cognia")}"`, "g"))].length, surfaces);
     return html + pluginDocuments(html).join("\n");
   };
   const html = await page();
   assert.match(html, /data-cognia="workbench"/);
-  assert.match(html, /data-work-surface="cognia"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("cognia")}"`));
   assert.match(html, /data-cognia-action="import"/);
   assert.match(html, /data-cognia-workspace/);
   assert.equal((await membership("DELETE")).status, 200);
@@ -33,7 +33,7 @@ test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotMatch(script, /data-cognia=workbench/);
   assert.match(script, /\/assets\/molis-work-plugins\//);
-  const client = pluginWorkbenchClientAsset("cognia");
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("cognia"));
   assert.ok(client, "the registered surface must have a loadable client asset");
   assert.match(client, /data-cognia=workbench/);
   // The built client asks the Host for its route and never names the plugin.
@@ -46,7 +46,7 @@ test("directory_preview@3: the Cognia page sends the granted directory root as a
   // sends a locator. It asks the Host for a directory grant, then previews the grant's root as `local:<root>` so the
   // imported source keeps its identity across grants. Assert the served client asset (the inline script today, the
   // bundled client after #1167): dropping the line has to go red.
-  const client = pluginWorkbenchClientAsset("cognia");
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("cognia"));
   assert.ok(client, "the Cognia surface must have a loadable client asset");
   assert.match(client, /\/api\/host\/directory-grants/, "the page asks the Host for a directory grant first");
   assert.match(

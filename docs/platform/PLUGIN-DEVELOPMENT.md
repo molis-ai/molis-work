@@ -124,17 +124,17 @@ surfaces: [
 ]
 ```
 
-渲染 `index` 时复用已有查询，只取导航行所需的数据。`navigator` 声明和静态 HTML 都不会自动绑定点击。在[页面客户端](../../packages/contracts/src/platform/ui.ts)中分别处理集合行和支持独立标签的对象行。
+渲染 `index` 时复用已有查询，只取导航行所需的数据。`navigator` 声明和静态 HTML 都不会自动绑定点击。下面两段分别放进[页面客户端](../../packages/contracts/src/platform/ui.ts)的对应点击处理函数。集合传本插件的主表面 ID，独立对象传所属插件 ID 和原件 ID。
 
 ```ts
 // 点「草稿」。主页面需要能定位 drafts。
 host.openView({ surface: "workbench", id: "drafts", intent: "open" })
 
-// 点一篇能独立打开的文章。用原件 ID 定位。
-host.openItem("workbench", article.id, article.title)
+// 点本插件中能独立打开的文章。第一个参数是本插件 ID。
+host.openItem(host.pluginId, article.id, article.title)
 ```
 
-`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。内置、创作台生成与外装插件共用这条路径。目录、`artifacts.produces`、`push.kinds` 分别表达导航、成果和发布能力，彼此不推导。
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录、`artifacts.produces`、`push.kinds` 分别表达导航、成果和发布能力，彼此不推导。
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
 

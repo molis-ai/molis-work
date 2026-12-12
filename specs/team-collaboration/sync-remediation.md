@@ -1,6 +1,6 @@
 # 团队同步整改方案
 
-**修复负责人 zhuanghaozhe · 2026-12-12 · 待实施**
+**修复负责人 zhuanghaozhe · 2026-12-12 · 已在独立分支实现，验证范围见第 6 节**
 
 目标是让任一入口确认的撤权对所有相关入口生效，并让成员找回自己的未发文字。先修已经合入主线的路径，再按原批次扩展项目共享。本文是[团队协作需求](spec.md)的实施子文档。合入本文只交付方案，修复、部署和验收分别记录。
 
@@ -230,7 +230,7 @@ pnpm build
 
 # Host、UPS、讨论与草稿
 node --import tsx --test --test-concurrency=4 \
-  tests/{permission-matrix,mcp-action-grants,security-invariants-team-discussion}.test.ts \
+  tests/{space-surface-account-race,permission-matrix,mcp-action-grants,security-invariants-team-discussion}.test.ts \
   tests/team-{catalog-access,catalog-policy-recovery,catalog-v4,cloud-request,page-drafts,realtime-host,revocation}.test.ts \
   tests/{cloud-im-search,plugin-sdk-page-drafts,plugin-sdk-realtime,pages-realtime,project-guidance-sync}.test.ts
 
@@ -238,15 +238,17 @@ node --import tsx --test --test-concurrency=4 \
 node scripts/gates/native-checks.mjs rust
 node apps/sync-worker/build.mjs
 node --experimental-vm-modules --import ./examples/personal-sync-tools/environment.mjs --test \
-  server/tests/{team-sync,im,realtime,team-approvals,team-memory}.test.mjs
+  server/tests/{sync,team-sync,im,realtime,team-approvals,team-memory}.test.mjs
 node --import tsx --import ./examples/personal-sync-tools/environment.mjs --test \
   server/tests/team-ai.test.mjs apps/sync-worker/{realtime,im,team-ai}.test.mjs
 node --import tsx --import ./examples/personal-sync-tools/environment.mjs --test \
   apps/sync-worker/collection-matrix.test.mjs
+node --import tsx --test tests/security-invariants-fixed-versions.test.ts
+node --import tsx --test --test-name-pattern='D1 schema' tests/personal-sync.test.ts
 
 # 只用独立测试浏览器
 if [ -x "${MOLIS_WORK_TEST_CHROME:-}" ]; then
-  node --import tsx --test tests/team-composer-revocation.e2e.test.ts
+  node --import tsx --test --test-concurrency=1 tests/team-{composer-revocation,memory-publication}.e2e.test.ts
 else
   echo "未配置独立测试浏览器，本次未验收页面恢复"
 fi
@@ -267,3 +269,24 @@ pnpm t1
 **交付判据**　每张实现 PR 写明问题编号、提交、复现条件、修复前后结果、实际检查过的持久化与外部副作用、合同消费者及未验证项。按[仓库模板](../../.github/pull_request_template.md)逐项说明。把源码核对、隔离测试、对应提交的 CI、真实双端或模型实操和本人验收分开记录。未绑定、跳过、仅模拟或只有界面状态的场景不能标为实操通过。
 
 **基线证据**　[12 月 12 日双账号 QA](../../docs/qa/2026-12-12/team-sync.md)已验证包括关房、清退、输入框草稿和重授重开在内的部分路径。本文 P0-1/2 用隔离 Worker 与受控上游复现，P0-3 使用真实 Host 客户端与隔离 SQLite，P0-4 使用编辑器状态与模拟房间，P0-5 使用模拟授权、推理和计费。以上均为修复前证据。双设备关窗恢复、外装插件实操和真实托管计费仍需由对应实现 PR 验收。
+
+## 6. 本地实现与验证（2026-12-12）
+
+[PR #3097](https://github.com/molis-ai/molis-work/pull/3097) 的方案版本为 `035ad54618`。独立分支 `feature/pr3097-sync` 已同步主线至 `dd75d36f2b`，以下记录对应代码与测试提交 `85c03c4777`。原复现描述留在第 3 节。本地尚未推送、部署或由一骏验收。
+
+| 项目 | 提交 | 实际核对 |
+| --- | --- | --- |
+| P0-1 | `fc775516c1`、`db36943c11` | 原来三种交错都能写入。现在状态查询与 IM、IM 与同步单笔／批量相互撤权后，旧请求被拒，检查消息、序号、回执与额度。普通讨论拒绝不影响仍有权的项目写入，确认退队后即使重新加入也不能完成旧写入。 |
+| P0-2 | `802218c701`、`b009c6709d`、`56cafc52e3`、`e23ca0697d`、`db36943c11` | 回收后追加指导和重放旧回执被拒。隐藏项目之后的 21 个存活项目按游标完整读出，上传附页与首屏一致。房间按团队、项目、插件和房间核权。重命名保留会话，回收或移除插件使旧连接失效，SDK 不再重连该会话。核对真实测试 WebSocket 的帧和 D1 落库。 |
+| P0-3、P0-4 | `f0d443f7d6`、`03b37a4fe2`、`35011c1a38` | IM 原本清退后没有可恢复正文。现在先隔离本人待发原文，置物架持久化后再清来源。Pages 由插件记录文字来源，Host 按账号副本、项目和安装隔离，按操作 ID 确认。独立浏览器使用真实编辑器和模拟房间，核对中文输入、标题、正文、评论、备注及助理草稿。 |
+| 补充 P0 | `c181c98510` | 修复前普通草稿和表单各得到 `Tues`、`Wednes`、`u`。修复后每种来源分别得到 `Tuesday`、`Wednesday`、`colour`。首份材料写入后模拟中断，两个新进程依次启动，六份材料按来源逐字匹配，条目 ID 不变，团队目录及清退标记均已清除。 |
+| P0-5 | `acaa8d56bd` | 撤权抢先成功时，D1 内的结果和分块全部回滚。同 ID 无法在重授后取得旧结果。模拟计费按原单号核对预占、部分结算、释放、重启和过期。 |
+| P1-1、P1-2 | `777f6052a3`、`bf968b4957` | 两个项目创建入口在准备和提交前核权。中途降权、切号无目录、记录或运行绑定残留。Worker 拒绝缺插件、错序或重复、私有字段、非法时间和空白标题，另核对 Host 的项目接收与策略回滚。 |
+| P1-3、P2-3 | `049e6c1e5c`、`96c3df0388`、`85c03c4777` | 原发布 ID 跨重启保留，换号不能核对或代发。管理员修改或已收回时不复活。按 D-45 保留本人确认及随时收回。真实面板和 Host 连接模拟云端，检查中英日三语及保席只读时发布者和接收者的入口。Worker 另验双方权限和无正文的收回事件。 |
+| P2-1、P2-2 | `45deb4c925`、`13d73175a8` | 401 只重发原票一次，403、切号及选项冲突分别处理。主线新增发布集合后 46 个集合全部传输通过。用临时测试副本从一端隐去一个固定版本集合，清单断言失败，其余 45 项仍逐个执行通过。 |
+
+**工程检查**　全仓构建、健康、包边界、静态检查、密钥检查通过。第 5 节的 Host 组加上 `tests/space-surface-account-race.test.ts` 共 126 项通过。个人同步 D1 查询单独通过。服务端 Rust 单测 17 项、服务端与 Worker 交叉验证 15 + 20 项、固定版本业务 15 项、浏览器 2 项通过。集合矩阵的父测试、清单检查与传输分开计，以上各组不合并计数。
+
+**容量与部署边界**　[房间与托管结果](../../server/README.md#live-collaboration)共用 D1 的提交检查与 256 KiB 分块，DO 负责连接或恢复调度。隔离 SQLite 调用生产提交与回放函数，257 条操作分 17 页逐条比对，包含一条 2 MiB 帧，压缩后分 7 块，目录配额增量为 0。该次本地读取约 39 毫秒，未计真实网络与逐页远程核权。真实 D1 的容量、账单与长历史延迟尚未验收。部署时需配套 Host、Worker 和现行干净数据库基线，本次未变更线上环境。
+
+**未通过或未运行**　在 `32e2bedb31` 运行 `pnpm t1` 时，构建完成后本机估算 556 个受影响文件约 210 分钟，超过 30 分钟上限，测试阶段未启动。后续使用上述定向回归，未放宽保护。Rust 综合检查中，未改动的桌面 `native07_posix_login_script_reads_carried_vars_under_bash_and_zsh` 失败，本机 zsh 会在测试指定的 PATH 前加上 Cargo 目录，独立桌面复跑 162/163。未运行远端 CI、T2、真实双设备和外装插件全流程，也未使用真实 Home、真实模型或真实计费。第 4.3 节后续共享及融合工作仍按原批次验收。

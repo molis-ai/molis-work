@@ -14,7 +14,7 @@ import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -651,12 +651,22 @@ test("a published risk resolves only still-published peers in this project and c
   assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
 });
 
-test("risk compares the portable version when a private Feed link changes", async t => {
-  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest);
+test("risk honors reader permissions and compares only the portable content of local links", async t => {
+  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
   const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
   const risk_id = risk.risk_id;
-  const deliver = async (title: string) => (await personal.invoke(feedContentActions.receive, { request_id: title, title, body: "Private" })).subject;
-  const a = await deliver("First update"), b = await deliver("Second update");
+  // Risk cannot read Feed on the person's behalf without an explicit feed:read grant.
+  const { subject } = await personal.invoke(feedContentActions.receive, { request_id: "delivery", title: "Update", body: "Private" });
+  await assert.rejects(personal.invoke(riskActions.addLink, { risk_id, subject }), { code: "actions.plugin_permission" });
+  assert.deepEqual((await personal.invoke(riskActions.get, { risk_id })).links, []);
+
+  // Schedule allows this lookup, but its tasks have no publication of their own.
+  const review = async (title: string) => {
+    const { task } = await personal.invoke(scheduleActions.createTask,
+      { title, instructions: "Review capacity", repeat: "none", at: new Date(Date.now() + 86_400_000).toISOString() });
+    return { kind: "schedule_task", id: task.task_id };
+  };
+  const a = await review("First review"), b = await review("Second review");
   const changed = async () => (await me.invoke(publishingActions.targets, { subject: { kind: "risk", id: risk_id } })).changed;
   await personal.invoke(riskActions.addLink, { risk_id, subject: a });
   const first = await publish("risk", risk_id);

@@ -20,7 +20,7 @@ import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { IntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
@@ -323,6 +323,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       return { ok: true, mode: "live", items: [{ externalId: "issue-1", title: "One authorized issue", summary: "Provider evidence", kind: "issue", priority: "medium", tags: ["github"], attention: false }], cursor: { position: "after-one" } };
     } };
     const feed = createLocalFeedApplication(store.db);
+    const bind = t.mock.method(IntegrationRegistry.prototype, "bind");
     const bindings: IntegrationBinding[] = [];
     const connectorSync = createLocalFeedConnectorSync(store.db, DEMO_PROJECT_ID, home, (_integration, binding) => {
       bindings.push(binding);
@@ -355,7 +356,11 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
       await enteredOrFailure(entered.promise, pending);
-      assert.deepEqual(bindings, [{ source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, has_account: true, config: {} }]);
+      const handed = { source_id: source.source_id, connection_id: null, credential_ref: null, has_account: true, config: {} };
+      assert.deepEqual(bind.mock.calls.map(call => call.arguments[2]), [
+        { source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config: {} },
+      ]);
+      assert.deepEqual(bindings, [handed]);
       let recoveryAccount = account;
       if (mode === "revoked" || mode === "revoked-provider-failure" || mode === "scheduled-revoked") allowed = false;
       if (mode === "paused") sources.setEnabled(source.source_id, false);
@@ -375,7 +380,10 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       if (mode === "scheduled-revoked") {
         assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).completed, 1, "the scheduler accepts the account metadata written by its own authorized sync");
       } else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).run.outcome, "completed");
-      assert.deepEqual(bindings.at(-1), { source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, has_account: true, config: {} });
+      assert.deepEqual(bind.mock.calls.at(-1)!.arguments[2], {
+        source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, config: {},
+      });
+      assert.deepEqual(bindings.at(-1), handed);
       assert.equal(signals.query.list(DEMO_PROJECT_ID, source.source_id).length, 1);
       assert.equal(snapshot().feed.feed_items.filter(item => item.source_id === source.source_id).length, 1);
       const recovered = feed.sources.get(DEMO_PROJECT_ID, source.source_id);

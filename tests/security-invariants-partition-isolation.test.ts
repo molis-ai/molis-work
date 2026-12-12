@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -562,6 +562,8 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
 // project platform: each partition it is enabled in has its own instance, with the installation in the Home's install table and its lifecycle
 // kept by that instance alone (in memory, per (install, partition)).
 const DATASET = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
+const datasetMembers = [DATASET, SCHEDULE, ...PLATFORM_PLUGIN_REGISTRATIONS
+  .filter(({ manifest }) => manifest.runtime?.scope === "home").map(({ manifest }) => manifest.plugin_uuid)].sort();
 
 test("B2R-04 a dormant future series enters its reminder window after a ten-day shutdown", async t => {
   const f = await serveHomeRuntime(t), a = await f.project("Remote calendar", [builtinPluginUuid("jelly")]), b = await f.project("Other calendar", [builtinPluginUuid("jelly")]);
@@ -761,9 +763,9 @@ test("UPP-21 S-partition-isolation a partition whose membership cannot be read s
 
     second.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
     await until("the open partition starts its member once the catalog is bound", () => startedIn().includes(DATASET));
-    // A round queues behind the one binding started, so this returns once that one has finished starting the members (Dataset + default-enabled Schedule).
+    // A round queues behind the one binding started, so this returns once that one has finished starting the members.
     await second.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id));
-    assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "only the enabled members start");
+    assert.deepEqual(startedIn(), datasetMembers, "only the enabled members start");
     assert.ok((await enabledIn()).includes(DATASET));
     await second.actionClient(a.reference).invoke(runtimePerson(DATASET_ACTION_PERMISSIONS, a.project_id), datasetActions.list, {});
     assert.deepEqual(dueIn(), [a.project_id]);
@@ -788,7 +790,7 @@ test("UPP-21 a failed round when the catalog is bound converges on the next requ
     assert.equal(refreshOpen.mock.callCount(), 1);
     assert.deepEqual(startedIn(), [], "the failed round started nothing");
     await list();
-    assert.deepEqual(startedIn().sort(), [DATASET, SCHEDULE].sort(), "the next request read membership again and started the members");
+    assert.deepEqual(startedIn().sort(), datasetMembers, "the next request read membership again and started the members");
     assert.equal(refreshOpen.mock.callCount(), 1, "nothing retried the binding round on its own");
   } finally { await second.close(); }
 });
@@ -816,7 +818,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
     try { return runtime.store.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map(row => JSON.stringify({ table, row })); }
     catch (error) { if (/no such table/u.test(String(error))) return []; throw error; }
   }));
-  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort());
+  assert.deepEqual(startedIn(), datasetMembers);
   const enabledBefore = await enabledIn(), wiringBefore = await wiringRows();
   assert.ok(enabledBefore.includes(DATASET));
 
@@ -826,7 +828,7 @@ test("UPP-21 S-partition-isolation a partition the bound catalog no longer lists
 
   assert.deepEqual(await host.refresh(a.project_id), [], "a round with unknown membership switches nothing");
   assert.deepEqual(await f.host.withProject(a.reference, runtime => refreshRunningProjectPlugins(runtime.store, a.project_id)), []);
-  assert.deepEqual(startedIn(), [DATASET, SCHEDULE].sort(), "the running members are not stopped");
+  assert.deepEqual(startedIn(), datasetMembers, "the running members are not stopped");
   assert.deepEqual(await enabledIn(), enabledBefore, "and still counted enabled");
   assert.equal(disabled.mock.callCount(), 0, "nothing was disabled: no due entry or overview row is dropped");
   assert.deepEqual(dueIn(), [a.project_id]);

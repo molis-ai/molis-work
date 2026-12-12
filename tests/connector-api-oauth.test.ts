@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -27,7 +28,11 @@ function methodsOf(serviceId: string) {
 }
 
 const origin = "http://localhost:19358";
-const home = () => mkdtempSync(join(tmpdir(), "molis-api-oauth-"));
+async function home(...services: string[]) {
+  const directory = mkdtempSync(join(tmpdir(), "molis-api-oauth-"));
+  for (const service of services) await startService(directory, service);
+  return directory;
+}
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 function callback(authorization: string) { const url = new URL(authorization); return { origin, state: url.searchParams.get("state")!, code: "code-from-provider" }; }
 function transport(account: string, name = "Alex", calls: URLSearchParams[] = []): typeof fetch {
@@ -41,7 +46,7 @@ function transport(account: string, name = "Alex", calls: URLSearchParams[] = []
   }) as typeof fetch;
 }
 test("product OAuth starts without browser credentials and never mixes a custom client with product secrets", async () => {
-  const directory = home();
+  const directory = await home("asana");
   const idKey = "MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_ID";
   const secretKey = "MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_SECRET";
   const previous = [process.env[idKey], process.env[secretKey]];
@@ -69,7 +74,7 @@ test("product OAuth starts without browser credentials and never mixes a custom 
 });
 
 test("S-upgrade-too-new-untouched: an entry in the vault that is not sealed stops a callback's exchange and a refresh before either is sent; a read still finds its own entry", async () => {
-  const directory = home();
+  const directory = await home("asana");
   try {
     let sent = 0;
     const counted = (send: typeof fetch): typeof fetch => (async (url: unknown, init?: RequestInit) => { sent++; return send(url as string, init); }) as typeof fetch;
@@ -90,7 +95,7 @@ test("S-upgrade-too-new-untouched: an entry in the vault that is not sealed stop
 });
 
 test("API OAuth connects, survives host reload, refreshes with its own app and refuses callback replay", async () => {
-  const directory = home();
+  const directory = await home("asana");
   try {
     const calls: URLSearchParams[] = [];
     const a = await startApiOAuth(directory, { serviceId: "asana", displayName: "A", clientId: "app-a", clientSecret: "secret-a", origin });
@@ -112,7 +117,7 @@ test("API OAuth connects, survives host reload, refreshes with its own app and r
 // BM-1117 (113): a disable and enable while the one-time refresh token is out is not the person withdrawing it; losing the rotated
 // token would leave the connection unusable. A new authorization meanwhile still refuses the answer (S-95, tests/notion-oauth.test.ts).
 test("ASC-19 ASC-35: BM-1117 renaming, disabling and reenabling during API refresh keeps the rotated token", async () => {
-  const directory = home();
+  const directory = await home("asana");
   let release!: () => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
   const reached = new Promise<void>(resolve => { entered = resolve; });
@@ -133,7 +138,7 @@ test("ASC-19 ASC-35: BM-1117 renaming, disabling and reenabling during API refre
   } finally { release(); rmSync(directory, { recursive: true, force: true }); }
 });
 test("reauthorization rejects same display name from another account and allows a renamed original account", async () => {
-  const directory = home();
+  const directory = await home("asana");
   try {
     const input = { serviceId: "asana", displayName: "Workspace", clientId: "app", clientSecret: "secret", origin };
     const first = await startApiOAuth(directory, input);
@@ -147,7 +152,7 @@ test("reauthorization rejects same display name from another account and allows 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("reauthorization reuses only the selected account's saved app without exposing or re-entering its secret", async () => {
-  const directory = home();
+  const directory = await home("asana", "clickup");
   try {
     const first = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "work-app", clientSecret: "work-secret", origin });
     await completeApiOAuth(directory, callback(first.authorization_url), transport("work-account"));
@@ -168,7 +173,7 @@ test("reauthorization reuses only the selected account's saved app without expos
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("B-12 a connection's read reports the exact account revision; an OAuth that ends tells the waiting pages and its own window", async () => {
-  const directory = home();
+  const directory = await home("asana");
   // The 连接卡 and the connections page wait on the Home's page bus, not on a timer: each end of a login is said there once.
   const heard: string[] = [], unheard = onPlatformChange(directory, topic => heard.push(topic));
   const server = createServer(async (req, res) => {
@@ -214,7 +219,7 @@ test("B-12 a connection's read reports the exact account revision; an OAuth that
   }
 });
 test("OAuth without refresh token is usable, and disconnect during refresh never restores a secret", async () => {
-  const directory = home();
+  const directory = await home("asana", "clickup");
   try {
     const start = await startApiOAuth(directory, { serviceId: "asana", displayName: "Account", clientId: "app", clientSecret: "secret", origin });
     await completeApiOAuth(directory, callback(start.authorization_url), transport("one"));
@@ -238,7 +243,7 @@ test("OAuth without refresh token is usable, and disconnect during refresh never
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("expired and denied authorization removes temporary app credentials; HTTPS manual callback matches exactly", async () => {
-  const directory = home();
+  const directory = await home("asana");
   try {
     const start = await startApiOAuth(directory, { serviceId: "asana", displayName: "A", clientId: "app", clientSecret: "secret", origin });
     const state = callback(start.authorization_url).state;
@@ -285,7 +290,7 @@ test("invalid identity payload cannot report connected and identity-only APIs ne
 
 
 test("disconnect cancels an API preview already waiting on the provider", async () => {
-  const directory = home(), originalFetch = globalThis.fetch;
+  const directory = await home("asana"), originalFetch = globalThis.fetch;
   let entered!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
   const blocked = new Promise<void>(resolve => { release = resolve; });
@@ -304,7 +309,7 @@ test("disconnect cancels an API preview already waiting on the provider", async 
 // again, or putting a new token in, while the read waits is the person withdrawing what it used: the read is refused and hands nothing back.
 test("BM-1117 C-09 an account read refuses its answer when the connection was reconnected or given a new token meanwhile", async t => {
   for (const change of ["disconnect-and-reconnect", "new-token"] as const) await t.test(change, async () => {
-    const directory = home(), originalFetch = globalThis.fetch;
+    const directory = await home("asana"), originalFetch = globalThis.fetch;
     let entered!: () => void, release!: () => void, answered = 0;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const blocked = new Promise<void>(resolve => { release = resolve; });
@@ -327,7 +332,7 @@ test("BM-1117 C-09 an account read refuses its answer when the connection was re
 });
 
 test("BM-1117 the account guard lets a rename and a disable and enable pass, and stops at a new authorization", async () => {
-  const directory = home();
+  const directory = await home("asana");
   try {
     const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
     const guard = oauthRefreshGuard(directory, connection.connection_id);
@@ -350,7 +355,7 @@ test("BM-1117 the account guard lets a rename and a disable and enable pass, and
 // back with nobody waiting, only the rotated credentials are written back; the protocol, the connection and the refusal mark stay as they were.
 test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credentials, and leaves protocol and prior refusal state alone", { timeout: 30_000 }, async t => {
   for (const priorRefusal of [false, true]) await t.test(`prior-refusal=${priorRefusal}`, async t => {
-    const directory = home();
+    const directory = await home("asana");
     let release!: () => void, entered!: () => void, first = priorRefusal;
     const reached = new Promise<void>(done => { entered = done; }), wait = new Promise<void>(done => { release = done; });
     t.after(() => { release(); rmSync(directory, { recursive: true, force: true }); });
@@ -388,7 +393,7 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
 });
 
 test("S-97 FI-C-02: a cancelled refresh waiting in the existing queue never dispatches", { timeout: 30_000 }, async t => {
-  const directory = home();
+  const directory = await home("asana");
   let release!: () => void, entered!: () => void, calls = 0;
   const reached = new Promise<void>(done => { entered = done; }), wait = new Promise<void>(done => { release = done; });
   t.after(() => { release(); rmSync(directory, { recursive: true, force: true }); });
@@ -426,7 +431,7 @@ const THREE_WAY: Record<string, { token: string; tokenExtra?: object; context?: 
   x: { token: "https://api.x.com/2/oauth2/token", identity: ["https://api.x.com/2/users/me", { data: { id: "x-1", username: "ada", name: "Ada" } }], account: ":x-1", label: "@ada" },
 };
 for (const [serviceId, c] of Object.entries(THREE_WAY)) test(`RAC-1080 ${serviceId}: the authorization, the check and the account read find the same account, and only the authorization asks for context`, async () => {
-  const directory = home();
+  const directory = await home(serviceId);
   let authorized = false, contextReads = 0, refreshes = 0;
   const send = (async (url: unknown, init?: RequestInit) => {
     const address = String(url);
@@ -460,7 +465,7 @@ for (const [serviceId, c] of Object.entries(THREE_WAY)) test(`RAC-1080 ${service
 // RAC-1082 (slice 4): every request of the flow leaves by `sendPublicHttps`, the context request to the account origin and the identity
 // request through the gateway included; the global fetch is never used.
 test("RAC-1082 jira: the token, context and identity requests of an authorization all leave by sendPublicHttps", async t => {
-  const directory = home(), cloud = "11111111-2222-3333-4444-555555555555";
+  const directory = await home("jira"), cloud = "11111111-2222-3333-4444-555555555555";
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   t.mock.method(globalThis, "fetch", async () => { throw new Error("the OAuth flow never uses the global fetch"); });
   const sent = oauthNetwork(t, url => {
@@ -482,7 +487,7 @@ test("RAC-1082 jira: the token, context and identity requests of an authorizatio
 
 // Regression coverage promoted from the 2026-09-27 Connector review.
 test("product-configured OAuth can reconnect the disconnected account without asking the user for a client secret", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-review-reconnect-"));
+  const directory = await home("asana");
   const keys = ["MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_ID", "MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_SECRET"];
   const previous = keys.map(key => process.env[key]);
   process.env[keys[0]!] = "review-app";
@@ -506,7 +511,7 @@ test("product-configured OAuth can reconnect the disconnected account without as
 });
 
 test("generic OAuth reconnect restores the same connection after disconnect", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-review-feed-"));
+  const directory = await home("asana");
   const reviewApp = { serviceId: "asana", displayName: "Review account", clientId: "review-app", clientSecret: "review-fixture-secret", origin };
   const reviewTransport: typeof fetch = async (url) => new Response(JSON.stringify(String(url).includes("oauth_token")
     ? { access_token: "review-fixture-access", refresh_token: "review-fixture-refresh", expires_in: 3600 }

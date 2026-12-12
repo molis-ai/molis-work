@@ -9,9 +9,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, runWithLocale, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, runWithLocale, seedDemoBoard, BUILTIN_PLUGIN_IDS, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
@@ -121,7 +121,7 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
 test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real page, remains absent when unshown, and stays escaped", t => {
   // Today's other creates all belong to the creating plugins. Give a project plugin a legal create declaration so that
   // the page's wrong empty fallback cannot pass just because their declarations hide the difference.
-  const goals = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
+  const goals = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
   assert.ok(goals);
   const original = Object.getOwnPropertyDescriptor(goals.manifest.ui, "views");
   assert.ok(original);

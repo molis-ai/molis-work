@@ -1,3 +1,4 @@
+import { startService } from "./fixtures/integration-plugins.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,6 +13,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 test("authorization receipts survive polling, distinguish denial and expiry, and cannot be overwritten by replay", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-authorization-recovery-"));
   try {
+    await startService(home, "asana");
     const origin = "http://localhost:19358";
     const first = await startApiOAuth(home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin });
     const state = new URL(first.authorization_url).searchParams.get("state")!;
@@ -63,6 +65,7 @@ test("disconnected custom OAuth never borrows credentials from a product app wit
   const keys = ["MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_ID", "MOLIS_WORK_CONNECTOR_ASANA_OAUTH_CLIENT_SECRET"];
   const previous = keys.map(key => process.env[key]);
   try {
+    await startService(home, "asana");
     const origin = "http://localhost:19358";
     const first = await startApiOAuth(home, { serviceId: "asana", displayName: "Custom", clientId: "same-id", clientSecret: "custom-secret", origin });
     await completeApiOAuth(home, { origin, state: new URL(first.authorization_url).searchParams.get("state")!, code: "fixture" }, async url => new Response(JSON.stringify(String(url).includes("oauth_token") ? { access_token: "fixture-token" } : { data: { gid: "account", name: "Custom" } })));
@@ -78,6 +81,7 @@ test("disconnected custom OAuth never borrows credentials from a product app wit
 for (const phase of ["before-exchange", "exchange", "identity"] as const) test(`ASC-35 cancelled API OAuth at ${phase} never activates and cannot be replayed`, async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-api-oauth-cancel-"));
   try {
+    await startService(home, "asana");
     const origin = "http://localhost:19358";
     const started = await startApiOAuth(home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin });
     const state = new URL(started.authorization_url).searchParams.get("state")!;

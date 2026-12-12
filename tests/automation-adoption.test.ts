@@ -1,3 +1,4 @@
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
@@ -437,7 +438,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   // 1. Register a CLI-only service (no token, no ready OAuth) and verify offerProjectAutomation never puts CLI-only or MCP-only services onto a proactive card.
   const registry = await homeIntegrationRegistry(fixture.home);
-  const attached = await registry.attach({
+  const attached = registry.attach(serviceInstance({
     plugin_uuid: "a7d2b72b-0aed-4273-9b68-82bb9fe11e8d",
     name: "CLI Only Fixture",
     publisher: { publisher_id: "example" },
@@ -458,7 +459,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
       project_hints: { files: ["cli-only.marker"] },
     }],
     integrations: [{ integration_id: "cli-only-fixture", kind: "source", service_id: "cli-only-fixture" }],
-  }, "install-cli-only", () => null, () => true);
+  }, "install-cli-only"));
   assert.equal(attached, true);
 
   let placedCards = 0;

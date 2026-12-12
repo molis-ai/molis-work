@@ -19,7 +19,7 @@ import {
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService } from "./fixtures/integration-plugins.js";
-import { feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -444,7 +444,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
   const host = new UiHost();
   host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const words = registeredBuiltinText(PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === FEED_PLUGIN_ID)!.manifest);
+  const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
   const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
     contribution_id: feedUiContribution.descriptor.contribution_id,

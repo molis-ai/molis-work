@@ -90,7 +90,7 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
   const invoke = (next: Run, context: Partial<ActionCallContext> = {}) => { run = next; return f.host.actionClient(project.reference).invoke({ ...person(probe.permissions, project.project_id), ...context }, probe.ask, {}); };
   return { ...f, project, probe, platform, install, selection, connectionId: connection.connection_id, requests, receipts, sources, save, complete, invoke,
     base: `http://127.0.0.1:${address.port}`,
-    model: () => probe.contexts.at(-1)!.services!.model!,
+    model: () => probe.contexts.findLast(context => context.project_id === project.project_id)!.services!.model!,
     answer: (next: typeof answer) => { answer = next; },
     async result(request: PluginModelRequest = {}): Promise<PluginModelResult> {
       let result!: PluginModelResult;

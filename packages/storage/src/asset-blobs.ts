@@ -61,6 +61,11 @@ export interface AssetBlobStore {
    * a release that fails may already have removed some bytes, and is finished by asking again.
    */
   release(owner: AssetOwner, assetUuids: readonly AssetUuid[]): number;
+  /**
+   * The owner's object moved to another partition and its assets with it (batch 111): they count as that partition's from now on, for who may
+   * read them and for that partition's deletion. Another owner's are left. Asking again changes nothing.
+   */
+  relocate(owner: AssetOwner, assetUuids: readonly AssetUuid[], partitionId: string): number;
 }
 
 export const ASSET_BLOBS_HOME_TABLES: HomeTables = {
@@ -235,6 +240,15 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
           released += 1;
         }
         return released;
+      });
+    },
+    relocate(owner, assetUuids, partitionId) {
+      const asked = [...new Set(assetUuids)].filter(isAssetUuid);
+      if (!asked.length) return 0;
+      if (!partitionId) throw assetBlobErrors.invalid("要说明资产移到哪个分区");
+      return withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
+        const move = db.prepare("UPDATE asset_blobs SET partition_id = ? WHERE asset_uuid = ? AND owner = ? AND partition_id <> ?");
+        return asked.reduce((moved, assetUuid) => moved + Number(move.run(partitionId, assetUuid, owner, partitionId).changes), 0);
       });
     },
   };

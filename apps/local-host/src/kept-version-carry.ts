@@ -1,0 +1,52 @@
+import { existsSync, lstatSync } from "node:fs";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { assertOwnPartitionFile } from "./partition-platform-services.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
+
+/**
+ * A moved object takes the versions its owner keeps along (batch 111, contract-identity-design §11.3.8): their records go from the owner's
+ * library where the object was to its library where it is now, and their bytes count as that partition's, for who may read them and for
+ * that partition's deletion. Run once the object is only at `to`. Each step can be asked again: records already there are kept, bytes
+ * already counted there are left, and records left behind by a cut are removed on the next call. The 成果库 of each project picks the change
+ * up when it next rebuilds its index.
+ */
+export function carryKeptVersions(home: string, object: { readonly kind: string; readonly id: string }, ownerPluginId: string, from: string, to: string): void {
+  if (from === to) return;
+  const source = libraryFile(home, from, ownerPluginId);
+  if (!source) return;
+  const sourceDb = openHomeSqliteFile(source, {});
+  try {
+    if (!hasTable(sourceDb)) return;
+    const versions = fixedVersionRows(sourceDb as unknown as FixedVersionsDatabase).list(object.kind, object.id);
+    if (!versions.length) return;
+    const target = libraryFile(home, to, ownerPluginId);
+    // The owner put the object there, so its library there exists; one that does not leaves the versions where they are, for the next call.
+    if (!target) throw new ActionError("placement.target_unavailable", "目标项目里还没有这个插件的库，固定版本留在原处");
+    const targetDb = openHomeSqliteFile(target, {});
+    try {
+      if (!hasTable(targetDb)) throw new ActionError("placement.target_unavailable", "目标项目里这个插件的库还不能记固定版本");
+      const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
+      targetDb.exec("BEGIN IMMEDIATE");
+      try {
+        for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+        targetDb.exec("COMMIT");
+      } catch (error) { targetDb.exec("ROLLBACK"); throw error; }
+    } finally { targetDb.close(); }
+    openAssetBlobStore(home).relocate(ownerPluginId, versions.map(version => version.version_uuid), to);
+    sourceDb.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE object_kind = ? AND object_id = ?`).run(object.kind, object.id);
+  } finally { sourceDb.close(); }
+}
+
+function libraryFile(home: string, partitionId: string, pluginId: string): string | null {
+  const scope = partitionPluginScope(home, partitionId, pluginId, pluginId);
+  const file = assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath()));
+  if (!existsSync(file)) return null;
+  const stat = lstatSync(file);
+  if (stat.isSymbolicLink() || !stat.isFile()) throw new ActionError("actions.forbidden", "插件库不是普通文件");
+  return file;
+}
+
+function hasTable(db: ReturnType<typeof openHomeSqliteFile>): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE));
+}

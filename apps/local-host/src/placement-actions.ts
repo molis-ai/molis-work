@@ -41,6 +41,7 @@ export interface PlacementHost {
  * reaches plugins only through the shared directory. Nothing about any plugin is known here.
  */
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
+import { carryKeptVersions } from "./kept-version-carry.js";
 
 export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 
@@ -92,6 +93,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),
+    carryKeptVersions: async (object, ownerPluginId, from, to) => { assertOpen(); carryKeptVersions(ports.homeDirectory, object, ownerPluginId, from, to); },
   };
   const service = new PlacementService(servicePorts);
   // A move the Host stopped in the middle of (between its put and its remove) is settled once the Host answers placement calls again, as

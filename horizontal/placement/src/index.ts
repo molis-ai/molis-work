@@ -43,6 +43,11 @@ export interface PlacementPorts {
   surfaceSource?: PlacedObject;
   /** Reads a Workbench key in the caller's language. */
   text?(key: string, vars?: Record<string, string | number>): string;
+  /**
+   * Takes the versions an owner keeps of a carried object along with it (batch 111): their records go to the owner's library at `to`,
+   * their bytes count as `to`'s. Called once the object is only at `to`; the same call again finds them there and does nothing.
+   */
+  carryKeptVersions?(object: PlacedObject, ownerPluginId: string, from: string, to: string): Promise<void>;
 }
 
 const ACCESS: ContextAccess = { actor_id: "module:placement", scope: { kind: "personal", id: "placement" } };
@@ -448,6 +453,8 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
   try {
     const removed = await tools.source.client.invoke(tools.source.caller, tools.remover, { subject: { kind: object.kind, id: object.id }, revision: exported.revision }) as PlacementRemoved;
     if (!removed.removed) throw new ActionError("placement.result_mismatch", t("workbench.index.plugin-s-move-result-doesn-t-match-request"));
+    // The object is only at `to` now: the versions its owner keeps go with it (a move taken back brings them back the same way).
+    await ports.carryKeptVersions?.(object, tools.putter.provider_id, from, to);
   } catch (error) {
     const undo = await carryTools(ports, object, to, from, true).catch(() => null);
     const remover = undo?.remover ?? null;
@@ -531,6 +538,7 @@ async function settleCarry(ports: PlacementPorts, edge: ContextEdge): Promise<"s
     if (!source.tools.remover) return "unsettled";
     await source.tools.source.client.invoke(source.tools.source.caller, source.tools.remover, { subject: { kind, id }, revision });
   }
+  await ports.carryKeptVersions?.(object, target.tools.putter.provider_id, from, to);
   const location = ports.ledger.query.get(ACCESS, key("location", kind, id));
   if (location?.target.id !== to) writeProjectLocation(ports, object, from, to);
   return done("placement.carried");

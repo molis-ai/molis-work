@@ -18,9 +18,10 @@ import {
   catalogIntegrationManifest,
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
-import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { startService } from "./fixtures/integration-plugins.js";
+import { feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -34,7 +35,12 @@ import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtur
 import { pageText } from "./fixtures/page-text.js";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
-const HOST_CONNECTOR_DIRECTORY = (await listConnectorSettingsCards("connectors-settings-behaviors-test-home"));
+const HOST_CONNECTOR_DIRECTORY = await withIsolatedHome(async home => {
+  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+    for (const service of manifest.connection_services ?? []) await startService(home, service.service_id);
+  }
+  return listConnectorSettingsCards(home);
+});
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const TOKEN = "ghp_liveTokenABCD";
@@ -438,7 +444,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
   const host = new UiHost();
   host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const words = registeredBuiltinText(feedManifest);
+  const words = registeredBuiltinText(PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === FEED_PLUGIN_ID)!.manifest);
   assert.ok(words);
   const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
     contribution_id: feedUiContribution.descriptor.contribution_id,

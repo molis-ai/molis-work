@@ -641,6 +641,6 @@ test("RAC-2615-HOST the Host source port retains the actual registry provider fo
   assert.equal((await f.port.pull(f.target, f.request, f.run)).result.ok, true);
   assert.equal(f.retained.length, 1);
   f.retained[0]!();
-  f.registry.detach(f.registry.integration("github")!.plugin_id, f.target.project_id);
+  f.registry.detach(f.registry.integration("github")!.plugin_id);
   assert.throws(f.retained[0]!, code("plugin.integration_unavailable"));
 });

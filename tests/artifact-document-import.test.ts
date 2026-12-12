@@ -1,3 +1,4 @@
+import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -824,6 +825,7 @@ test("RAC-891 a document import takes only the ways of connecting its integratio
   const home = await mkdtemp(join(tmpdir(), "molis-work-import-methods-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  for (const service of ["feishu", "notion", "google-drive", "github"]) await startService(home, service);
   const made = withConnectorConnections(home, store => ({
     feishuCli: store.saveCli({ serviceId: "feishu", displayName: "飞书 CLI", externalId: "feishu-user", accountLabel: "feishu-user" }).connection_id,
     notionCli: store.saveCli({ serviceId: "notion", displayName: "Notion CLI", externalId: "notion-user", accountLabel: "notion-user" }).connection_id,
@@ -860,6 +862,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id })));
     const caller = { actor_id: "fixture-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifacts:read"] };
     const sources = async () => client.invoke(caller, artifactsActions.importSources, {});
+    for (const service of ["notion", "feishu", "lark", "google-drive"]) await startService(home, service);
     const beforeAttach = await sources();
     assert.deepEqual(["notion", "feishu", "lark", "google-docs"].filter(source => !Object.hasOwn(beforeAttach.sources, source)), [],
       "the built-in document sources are listed by the action");
@@ -873,7 +876,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
       permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" as const }, connection_services: [service],
       integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token" as const] }] };
-    assert.equal(await registry.attach(manifest, "fixture-docimport-install", () => null, () => true), true);
+    assert.equal(await registry.attach(serviceInstance(manifest, "fixture-docimport-install")), true);
     const attached = await sources();
     assert.equal(attached.sources.docimport, false, "the attached package's source is listed by the action, with no connection yet");
     const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "docimport-service", displayName: "Doc import", token: "docimport-token" }).connection_id);

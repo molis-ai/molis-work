@@ -1,3 +1,4 @@
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -383,6 +384,7 @@ describe("Decision 92 installed connector authorization", () => {
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const registry = await homeIntegrationRegistry(home), project_id = "installed-auth-test";
     let row: { record: PluginInstanceRecord; manifest: PluginManifest } | undefined;
+    let instance: ReturnType<typeof serviceInstance>;
     const installService = new PluginInstallService({ packages: new PluginPackageStore(home), ledger: new MemoryPluginConsentLedger(),
       async recordInstallConsent() {}, async installed() { return row ? [row] : []; }, async control() { return { state: "disabled" }; },
       async assertIntegrationsFree(manifest) { registry.assertFree(manifest); },
@@ -401,7 +403,8 @@ describe("Decision 92 installed connector authorization", () => {
             signal_adapter: { adapter: { plugin_id: manifest.plugin_uuid }, toSignalDraft() { throw new Error("no events"); } },
           };
         } } };
-        await registry.attach(manifest, install_id, () => contribution, () => row === next, null, project);
+        instance = serviceInstance(manifest, install_id, { partitionId: project, contribution: () => contribution, live: () => row === next });
+        registry.attach(instance);
       },
     });
     const installed = { provider_id: "plugin-install", title: "Install", kind: "system" as const };
@@ -425,7 +428,7 @@ describe("Decision 92 installed connector authorization", () => {
       assert.ok(row);
       const record = { ...row.record, state: "uninstalled" as const, retain_private_data: true };
       row = undefined;
-      await registry.detach(record.plugin_id, project_id);
+      registry.detach(record.plugin_id, instance);
       forgetInstallationRecords({ home: { directory: home }, project_id }, record, [], false);
     } };
   }

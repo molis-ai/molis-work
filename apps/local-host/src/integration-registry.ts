@@ -17,7 +17,7 @@ import {
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, definitionOrigin, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { registeredByHost } from "./host-code-registration.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -65,7 +65,11 @@ export interface McpServiceOwner {
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
 interface PackageInstance {
+  readonly definition: PluginDefinition;
+  readonly installId: string;
+  readonly partitionId: string;
   contribution: () => PluginContribution | null;
+  current: () => boolean;
   live: () => boolean;
   granted: (permission: string) => boolean;
 }
@@ -117,17 +121,16 @@ export class IntegrationRegistry {
   }
 
   /** One declaration per installation. Each partition answers only for its own live activation. */
-  attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
-    partitionId = PERSONAL_SPACE_PROJECT_ID, granted: (permission: string) => boolean = () => false, iconDataUris?: Readonly<Record<string, string>>,
-    definition?: PluginDefinition): boolean {
-    // S-75 / S-104: a package cannot confer the build's authorization on itself by copying a declaration.
-    const confirmed = definition && registeredByHost(definition) && definition.manifest.plugin_uuid === manifest.plugin_uuid;
+  attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
+    const { definition, installId, partitionId } = instance;
+    const { manifest } = definition;
+    // S-75 / S-104: only the definition registered by the Host carries its authorization.
+    const confirmed = registeredByHost(definitionOrigin(definition));
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);
     const declared = JSON.stringify(manifest);
-    const instance = { contribution, live, granted };
     if (held && held.install_id === installId && held.declared === declared && !held.instances.has(partitionId)) {
-      if (!live()) return false;
+      if (!instance.current()) return false;
       held.instances.set(partitionId, instance);
       return true;
     }
@@ -138,7 +141,7 @@ export class IntegrationRegistry {
     instances.set(partitionId, instance);
     const source = { reader, current: () => [...instances.values()].some(item => item.live()) };
     assertConnectorText(manifest, source);
-    if (!live()) return false;
+    if (!instance.current()) return false;
     this.declarations.assertFree(manifest);
     if (held) this.declarations.release(id);
     const declarer = confirmed ? undefined : { plugin_id: id, install_id: installId, plugin_title: manifest.name };
@@ -147,10 +150,14 @@ export class IntegrationRegistry {
     return true;
   }
 
-  detach(pluginId: string, partitionId?: string): void {
+  detach(pluginId: string, instance?: PackageInstance): void {
     const held = this.registrations.get(pluginId);
     if (!held) return;
-    if (partitionId !== undefined && (!held.instances.delete(partitionId) || held.instances.size)) return;
+    if (instance) {
+      if (held.instances.get(instance.partitionId) !== instance) return;
+      held.instances.delete(instance.partitionId);
+      if (held.instances.size) return;
+    }
     this.registrations.delete(pluginId);
     this.declarations.release(pluginId);
   }

@@ -9,7 +9,8 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -243,4 +244,106 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
         return true;
       });
     }
+  }));
+
+function serviceProbe(pluginId: string): PluginDefinition {
+  const definition = probe({ pluginId });
+  definition.manifest.connection_services = [{
+    service_id: "claimed", title: "Fixture", group_id: "work", summary: "A service", auth_kind: "token",
+    auth: { methods: [{ kind: "token", label: "Token" }] }, capabilities: [{ label: "Read", fulfillment: "live" }],
+  }];
+  return definition;
+}
+
+function servicePlatform(directory: string) {
+  const { options, store } = platformParts(directory);
+  const platform = createPluginPlatform({ ...options, home: testPluginPlatformHome(directory) });
+  return { ...platform, actions: options.actions.client, async close() {
+    try {
+      await platform.closeCoordination();
+      for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
+    } finally { platform.closeOwnedStores(); store.close(); }
+  } };
+}
+
+test("RAC-490 switching a plugin back on refuses a service claimed while it was off, without leaving its action or instance",
+  withDirectory(async directory => {
+    const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
+    let stopped = 0;
+    const first = serviceProbe(PROBE);
+    first.stop = async () => { stopped++; };
+    try {
+      assert.deepEqual((await platform.start([{ definition: first }])).running, [PROBE]);
+      platform.supervisor.revoke(PROBE);
+      await platform.start([{ definition: serviceProbe(SECOND) }]);
+      assert.equal(registry.connectionService("claimed")?.owner, SECOND);
+      const state = await platform.supervisor.enable(PROBE);
+      assert.equal(state.status, "failed");
+      assert.equal(state.code, "plugin.integration_declaration_conflict");
+      assert.equal(platform.runtime.get(PROBE).state, "crashed");
+      assert.equal(platform.runtime.get(PROBE).last_error_code, state.code);
+      assert.equal(stopped, 2);
+      assert.equal(platform.runtime.contribution(PROBE), null);
+      assert.equal((await platform.actions.discover(asUser(DEMO_PROJECT_ID))).some(row => row.provider.plugin_id === PROBE), false);
+      assert.equal(registry.connectionService("claimed")?.owner, SECOND);
+      assert.equal(await platform.actions.invoke(asUser(DEMO_PROJECT_ID), hello(SECOND), {}), "hello from " + SECOND);
+    } finally { await platform.close(); }
+  }));
+
+test("RAC-490 unresolved service words refuse only that start and the other activation reaches its listeners",
+  withDirectory(async directory => {
+    const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
+    const bad = serviceProbe(PROBE), seen: string[] = [];
+    const prefix = pluginTextOwner(bad.manifest).prefix;
+    bad.manifest.ui = { contributions: [], locales: { default: "en", available: ["en"], text_prefix: prefix } };
+    let stopped = false;
+    bad.stop = async () => { stopped = true; };
+    platform.supervisor.observeActivation(id => seen.push(id));
+    try {
+      const result = await platform.start([{ definition: bad }, { definition: probe({ pluginId: SECOND }) }]);
+      assert.deepEqual(result.running, [SECOND]);
+      assert.equal(platform.supervisor.state(PROBE)?.code, "plugin.declaration_invalid");
+      assert.equal(platform.runtime.get(PROBE).state, "crashed");
+      assert.equal(stopped, true);
+      assert.equal(registry.connectionService("claimed"), undefined);
+      assert.deepEqual(seen, [SECOND]);
+      assert.equal(await platform.actions.invoke(asUser(DEMO_PROJECT_ID), hello(SECOND), {}), "hello from " + SECOND);
+    } finally { await platform.close(); }
+  }));
+
+test("RAC-490 revoking an old activation cannot detach the new instance in the same partition",
+  withDirectory(async directory => {
+    const prior = servicePlatform(directory), next = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
+    try {
+      for (const platform of [prior, next]) assert.deepEqual((await platform.start([{ definition: serviceProbe(PROBE) }])).running, [PROBE]);
+      prior.supervisor.revoke(PROBE);
+      assert.equal(registry.connectionService("claimed")?.owner, PROBE);
+    } finally { await prior.close(); await next.close(); }
+  }));
+
+test("RAC-490 closing platform coordination releases the last service claim before storage closes",
+  withDirectory(async directory => {
+    const platform = servicePlatform(directory), registry = await homeIntegrationRegistry(directory);
+    try {
+      await platform.start([{ definition: serviceProbe(PROBE) }]);
+      assert.equal(registry.connectionService("claimed")?.owner, PROBE);
+      await platform.closeCoordination();
+      assert.equal(registry.connectionService("claimed"), undefined);
+    } finally { await platform.close(); }
+  }));
+
+test("RAC-490 reopening a partition gives the older installation the contested service even when its UUID sorts last",
+  withDirectory(async directory => {
+    const { home, projects: [reference] } = await homeWithProjects(directory, "先装的服务");
+    const first = fixtured(home, serviceProbe(SECOND));
+    try {
+      await pluginsSeen(first, reference!, SECOND);
+      assert.equal((await homeIntegrationRegistry(home)).connectionService("claimed")?.owner, SECOND);
+    } finally { await first.close(); }
+    const both = fixtured(home, serviceProbe(PROBE), serviceProbe(SECOND));
+    try {
+      await pluginsSeen(both, reference!, PROBE, SECOND);
+      assert.equal((await homeIntegrationRegistry(home)).connectionService("claimed")?.owner, SECOND);
+      assert.equal(existingPartitionPluginHost(home)?.failure(PROBE, reference!.project_id)?.code, "plugin.integration_declaration_conflict");
+    } finally { await both.close(); }
   }));

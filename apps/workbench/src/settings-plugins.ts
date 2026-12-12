@@ -159,6 +159,8 @@ item.append(revoke);
 return item;
 })));
 // An installed package is switched off and on and taken off here (BL-623), in the partition it is installed in.
+const startRefusal = code => code === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken"
+  : code === "plugin.declaration_invalid" ? "workbench.settings-plugins.invalid-declaration" : null;
 const controls = (plugin, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box, undo) => {
@@ -175,7 +177,11 @@ if (answer && answer.retained && answer.retained.length) outcome = { list, index
 else toast(done, undo);
 await load();
 } catch (failure) {
-if (name !== "uninstall") { node.disabled = false; node.removeAttribute("aria-busy"); fail(failure); return; }
+if (name !== "uninstall") {
+node.disabled = false; node.removeAttribute("aria-busy");
+const reason = name === "enable" && startRefusal(failure?.code);
+fail(reason ? new Error(readText(reason)) : failure); return;
+}
 // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
 broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true }; await load().catch(() => {});
 if (![...current, ...personal].some((item) => item.install_id === plugin.install_id && item.pending_keep_data !== undefined)) { broken = null; fail(failure); }
@@ -241,7 +247,7 @@ if (compact) body.append(status);
 body.append(el("span", "settings-muted", plugin.plugin_id));
 const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
-else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
+else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : startRefusal(plugin.recovery_error) || "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);

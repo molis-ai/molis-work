@@ -1,3 +1,4 @@
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -41,7 +42,7 @@ function pack(plugin_id: string, name: string, publisher = packageAuthor()): Pac
   };
   return { manifest, install_id: `install:${plugin_id}:${publisher.label}` };
 }
-const attach = async (home: TestHome, item: Package) => assert.equal(await (await homeIntegrationRegistry(home.home)).attach(item.manifest, item.install_id, () => null, () => true), true);
+const attach = async (home: TestHome, item: Package) => assert.equal(await (await homeIntegrationRegistry(home.home)).attach(serviceInstance(item.manifest, item.install_id)), true);
 const detach = async (home: TestHome, item: Package) => (await homeIntegrationRegistry(home.home)).detach(item.manifest.plugin_uuid);
 const paste = async (home: TestHome, service: string, name: string, extra: Record<string, unknown> = {}) =>
   (await home.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", { service_id: service, display_name: name, token: BEARER, ...extra })).connection.connection_id;

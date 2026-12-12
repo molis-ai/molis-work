@@ -390,7 +390,7 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && hasStoredPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
     return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => {
       const { record } = entry, id = record.plugin_id;
-      if (record.state !== "uninstalled" && installed?.switchedOffHere(id)) return { ...entry, record: { ...record, state: "disabled" as const } };
+      if (record.state !== "uninstalled" && installed?.switchedOffHere(id)) return { ...entry, record: { ...record, state: "disabled" as const }, recoveryCode: installed.recoveryErrors.code(id) };
       const failure = partition?.failure(id, projectId);
       return { ...entry, recoveryCode: installed?.recoveryErrors.code(id) ?? (failure ? failure.code ?? "plugin.executor_failed" : undefined) };
     });

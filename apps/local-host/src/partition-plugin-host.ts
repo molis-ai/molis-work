@@ -744,7 +744,12 @@ export class PartitionPluginHost {
     if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
     const unfinished: { plugin_id: string; desired_enabled: boolean; reason: string }[] = [];
     let waited = false;
-    for (const pluginId of [...this.entries.keys()].sort()) {
+    // An existing installation gets first claim to its declarations when the partition opens.
+    const installs = members.size > 1 ? pluginInstallRecords(opened.ports.store.db).list() : [];
+    const installed = new Map(installs.filter(isAvailableInstallState).map(row => [row.plugin_id, Date.parse(row.installed_at)]));
+    const order = [...this.entries.keys()].sort((a, b) =>
+      (installed.get(a) ?? Infinity) - (installed.get(b) ?? Infinity) || a.localeCompare(b));
+    for (const pluginId of order) {
       if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
       if (waited) {
         read = await this.members(partitionId);

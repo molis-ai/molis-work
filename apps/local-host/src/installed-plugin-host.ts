@@ -526,7 +526,8 @@ function installedPackageRecovery(ctx: {
       assertCurrent?.();
       if (!running) {
         ctx.registerPrompts(release, 'disabled');
-        throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+        const failure = platform.supervisor.state(record.plugin_id);
+        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', failure?.message ?? '安装插件未能恢复');
       }
     };
     if (!assertCurrent) {

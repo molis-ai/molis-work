@@ -1,5 +1,5 @@
 import { openTestHome } from "./fixtures/test-home.js";
-import { startService } from "./fixtures/integration-plugins.js";
+import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -127,7 +127,7 @@ test("S-69 Wave B2: a custom Manifest-declared connection service works through 
       origins: [CUSTOM_ORIGIN],
     }],
   };
-  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  await registry.attach(serviceInstance(customManifest, `install:${pluginId}`));
   t.after(() => registry.detach(pluginId));
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-consumer", slot_id: "crm", service_id: "custom-crm" };
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "custom-crm", displayName: "CRM", token: BEARER_VALUE }));
@@ -164,7 +164,7 @@ test("C-02 S-57 S-69: a custom Manifest request_credential { header } cannot be 
       refresh: "none",
     }],
   };
-  await registry.attach(customManifest, `install:${pluginId}`, () => null, () => true);
+  await registry.attach(serviceInstance(customManifest, `install:${pluginId}`));
   t.after(() => registry.detach(pluginId));
   const target = { plugin_id: "3e5e7162-8fb7-4112-b9b8-881f3babe2dc", install_id: "install-custom-hdr", slot_id: "key", service_id: "custom-header-api" };
   const port = createPluginConnectionsPort(home, { lookup, allowAddress: () => true, testServer });

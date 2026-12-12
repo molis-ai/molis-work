@@ -1,4 +1,4 @@
-import type { PluginDefinition, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
@@ -19,8 +19,9 @@ export async function startFixture(registry: IntegrationRegistry, definition: Pl
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
   await runtime.start(id);
   const reader = entry ? registeredBuiltinText(entry.manifest) : null;
-  registry.attach(manifest, id, () => runtime.contribution(id), () => runtime.get(id).state === "running", reader, partition,
-    permission => runtime.holds(id, permission), entry?.iconDataUris, definition);
+  registry.attach({ definition, installId: id, partitionId: partition,
+    contribution: () => runtime.contribution(id), current: () => runtime.get(id).state === "running", live: () => runtime.get(id).state === "running",
+    granted: permission => runtime.holds(id, permission) }, reader, entry?.iconDataUris);
   return runtime;
 }
 
@@ -36,4 +37,13 @@ export async function fixtureIntegrations(provider: FixtureProvider, partition: 
   const definitions = drivers.integrations!({ provider: id => binding => provider(id, binding) });
   for (const definition of definitions) await startFixture(registry, definition, partition);
   return registry;
+}
+
+/** A running package supplied directly to the registry in tests of its declarations. */
+export function serviceInstance(manifest: PluginManifest, installId: string,
+  options: Partial<Omit<Parameters<IntegrationRegistry["attach"]>[0], "definition" | "installId">> = {}) {
+  const contribution = options.contribution ?? (() => null);
+  const live = options.live ?? (() => true);
+  return { definition: { manifest, async start() { return contribution() ?? {}; } }, installId,
+    partitionId: PERSONAL_SPACE_PROJECT_ID, contribution, current: live, live, granted: () => false, ...options };
 }

@@ -110,7 +110,8 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     // A start the platform refused (a structured refusal, such as the registry refusing the actions) leaves the installation off again, not
     // crashed, so the person can switch it on once more; a start the plugin's own entrypoint failed stays crashed, and its recovery budget
     // and quarantine decide from there.
-    if (state.message && !c.recoveryErrors.has(pluginId)) c.recoveryErrors.set(pluginId, state.message);
+    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', '启用没有完成：' + (state.message ?? ''));
+    c.recoveryErrors.set(pluginId, failure);
     const entrypointCrashed = platform.runtime.get(record.install_id)?.last_error_code === 'plugin.executor_failed';
     if (!entrypointCrashed && c.recordFor(pluginId)) {
       platform.supervisor.revoke(pluginId);
@@ -118,7 +119,7 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
         if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
       });
     }
-    throw new Error('启用没有完成：' + (c.recoveryErrors.get(pluginId) ?? ''));
+    throw failure;
   }
   const generation = enable && platform.supervisor.generation(pluginId);
   const assertRunning = enable && (() => {

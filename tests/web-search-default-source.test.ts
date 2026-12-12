@@ -1,5 +1,5 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { startFixture } from "./fixtures/integration-plugins.js";
+import { serviceInstance, startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -144,10 +144,11 @@ test("a selected registry contribution uses its own account and a detached provi
     } } },
   };
   const ambiguous = { ...manifest, integrations: [...manifest.integrations, { ...manifest.integrations[0]!, integration_id: "other-search" }] };
-  assert.throws(() => registry.attach(ambiguous, "installed-archive", () => contribution, () => true, null, DEMO_PROJECT_ID),
+  assert.throws(() => registry.attach(serviceInstance(ambiguous, "installed-archive", { partitionId: DEMO_PROJECT_ID, contribution: () => contribution })),
     { code: "plugin.integration_declaration_conflict" });
-  const attach = (partition: string) => registry.attach(manifest, "installed-archive", () => contribution, () => true, null, partition, p => p === "connections:use");
-  await attach(DEMO_PROJECT_ID);
+  const instance = (partition: string) => serviceInstance(manifest, "installed-archive", { partitionId: partition, contribution: () => contribution, granted: p => p === "connections:use" });
+  const project = instance(DEMO_PROJECT_ID);
+  registry.attach(project);
   const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" },
     registry.connectionDeclarer(service)).connection_id);
   assert.equal((await search.settings()).sources.find(row => row.source_id === id)?.state, "ready");
@@ -156,7 +157,7 @@ test("a selected registry contribution uses its own account and a detached provi
   let detachOnSend = false;
   const sent = oauthNetwork(t, async (_url, init) => {
     assert.equal(init.headers.authorization, "Bearer archive-fixture");
-    if (detachOnSend) await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+    if (detachOnSend) registry.detach(manifest.plugin_uuid, project);
     return Response.json(results);
   });
   assert.deepEqual((await search.query({ query: " 水 " })).results, results);
@@ -168,7 +169,7 @@ test("a selected registry contribution uses its own account and a detached provi
   await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 2);
   assert.deepEqual((await search.settings()).last_use, previous);
-  await attach(PERSONAL_SPACE_PROJECT_ID);
+  registry.attach(instance(PERSONAL_SPACE_PROJECT_ID));
   detachOnSend = false;
   assert.deepEqual((await searchActions(h.host).query({ query: "水" })).results, results);
   await assert.rejects(search.query({ query: "水" }), { code: "connector.web_search.source_unusable" });
@@ -217,7 +218,7 @@ test("an installed search provider resolves in its partition and loads only for 
   assert.equal(workerLoads(), 1);
   const used = (await search.settings()).last_use;
   await assert.rejects(searchActions(h.host).query({ query: "文" }), { code: "connector.web_search.source_unusable" });
-  await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+  registry.detach(manifest.plugin_uuid);
   await assert.rejects(search.query({ query: "文" }), { code: "connector.web_search.source_unusable" });
   assert.equal(sent.length, 1);
   assert.deepEqual((await search.settings()).last_use, used);

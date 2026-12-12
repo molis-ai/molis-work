@@ -16,6 +16,8 @@ export const runtimeFailureCodes = {
   "plugin.install_replaced": true,
   "plugin.executor_failed": true,
   "plugin.contribution_unredeemed": true,
+  "plugin.integration_declaration_conflict": true,
+  "plugin.declaration_invalid": true,
   "plugin.quarantined": true,
   "plugin.upgrade_required": true,
 } as const;

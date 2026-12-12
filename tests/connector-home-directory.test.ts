@@ -1,3 +1,4 @@
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -32,7 +33,7 @@ function packageManifest(serviceId = SERVICE): PluginManifest {
     integrations: [{ integration_id: serviceId, kind: "source", service_id: serviceId }],
   };
 }
-const attach = async (home: TestHome, serviceId = SERVICE) => (await homeIntegrationRegistry(home.home)).attach(packageManifest(serviceId), "install-home-directory", () => null, () => true);
+const attach = async (home: TestHome, serviceId = SERVICE) => (await homeIntegrationRegistry(home.home)).attach(serviceInstance(packageManifest(serviceId), "install-home-directory"));
 const detach = async (home: TestHome) => (await homeIntegrationRegistry(home.home)).detach(PLUGIN_ID);
 const cards = async (home: TestHome) => (await home.web.get<{ connectors: Array<ConnectorDirectoryEntry & Record<string, unknown>> }>("/api/settings/connectors")).connectors;
 test("RAC-2466 a service an installed package declares has its settings card, and the card goes when the package is detached", async t => {

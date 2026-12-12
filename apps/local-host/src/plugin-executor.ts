@@ -155,10 +155,6 @@ export class PluginHostExecutor implements PluginExecutor {
     this.options = { ...this.options, ...services };
   }
 
-  runningDefinition(installId: string): PluginDefinition | undefined {
-    return this.sessions.get(installId)?.definition;
-  }
-
   /** Host composition enters the current installation through its real issued Action client. */
   async invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
     reference: ExactActionReference, input: Input, control: PluginExecutionControl): Promise<Output> {

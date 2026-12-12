@@ -1,4 +1,4 @@
-import { definitionOrigin, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, onPluginActivationRevoked, pluginActivationOpen, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
 import { hasIntegrationDeclarations } from "./integration-declarations.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
@@ -276,8 +276,39 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   });
   const directoryHome = options.home?.directory ?? partitionHome;
   const changed = () => pluginChanged(directoryHome);
+  const integrations = new Set<() => void>();
+  function registerIntegrations(definition: PluginDefinition, activation: PluginStartContext): void {
+    if (!directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
+    const registry = integrationRegistryFor(directoryHome);
+    const origin = definitionOrigin(definition);
+    const reader = installedLocalePacks(definition) ?? registeredBuiltinText(origin.manifest);
+    const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
+    const { plugin_id, install_id, installation_generation } = activation;
+    const current = () => {
+      if (closed || !pluginActivationOpen(activation)) return null;
+      const record = records.get(install_id);
+      return record?.installation_generation === installation_generation ? record : null;
+    };
+    const instance = {
+      definition, installId: install_id, partitionId: options.project_id,
+      contribution: () => supervisor.contribution(plugin_id),
+      current: () => !!current(),
+      live: () => current()?.state === "running" && supervisor.state(plugin_id)?.status === "running",
+      granted: (permission: string) => pluginHoldsNow(activation, permission),
+    };
+    if (!registry.attach(instance, reader, icons)) throw new ActionError("actions.plugin_unavailable", "插件启动时安装已变化");
+    const detach = () => {
+      unwatch();
+      integrations.delete(detach);
+      registry.detach(plugin_id, instance);
+    };
+    const unwatch = onPluginActivationRevoked(activation, () => {
+      if (!pluginActivationOpen(activation)) detach();
+    });
+    integrations.add(detach);
+  }
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
+    { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, {
@@ -312,23 +343,6 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   };
   const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
-    const manifest = supervisor.manifest(pluginId);
-    if (directoryHome && manifest && hasIntegrationDeclarations(manifest)) {
-      const instance = supervisor.activeInstance(pluginId), source = instance?.source?.();
-      if (instance && source) {
-        const definition = definitionOrigin(executor.runningDefinition(instance.install_id)!);
-        const registry = integrationRegistryFor(directoryHome);
-        const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest);
-        const icons = installedIcons(definition) ?? buildRegistration(definition.manifest)?.iconDataUris;
-        const live = () => {
-          const record = records.get(instance.install_id);
-          return !closed && instance.active() && record?.state === "running" && record.installation_generation === source.activation.installation_generation;
-        };
-        registry.attach(source.manifest, instance.install_id, () => instance.contribution, live, reader, options.project_id,
-          permission => pluginHoldsNow(source.activation, permission), icons, definition);
-        instance.watch(() => registry.detach(pluginId, options.project_id));
-      }
-    }
     shell?.directory(options.project_id);
     if (supervisor.state(pluginId)?.status !== "running") abortDue(pluginId);
     if (!stopArtifactRefresh && options.journal && supervisor.manifest(pluginId)?.ports?.inputs.length) {
@@ -352,6 +366,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     async closeCoordination() {
       closed = true; abortDue(); installations.dispose(); leaveDirectory(); unbindArtifacts();
       stopArtifactRefresh?.(); detachActivation();
+      for (const detach of integrations) detach();
       await wiring.close(); await events.close(); await hostEvents.close();
     },
     closeOwnedStores() {

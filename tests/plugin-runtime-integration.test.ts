@@ -117,10 +117,13 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
           } as const;
         },
       };
-      const definition = createGithubIntegrationPlugin({
+      const github = createGithubIntegrationPlugin({
         providerFor: () => provider,
         now: () => new Date(`2026-09-02T08:00:0${polls}.000Z`),
       });
+      // Exercise a project installation with its own grants in the test's native Runtime.
+      const { runtime: _scope, ...manifest } = github.manifest;
+      const definition = { ...github, manifest };
       const repository = new MemoryPluginRuntimeRepository();
       const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS,
         now: () => new Date("2026-09-02T08:00:00.000Z"),
@@ -141,8 +144,8 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
 
       const firstContribution = runtime.contribution(installId);
       assert.ok(firstContribution?.sources?.github);
-      const binding = { source_id: SOURCE_ID, connection_id: CONNECTION_ID, credential_ref: null, has_account: true, config: {} };
-      const firstBound = firstContribution.sources.github(binding);
+      const binding = { source_id: SOURCE_ID, connection_id: null, credential_ref: null, has_account: true, config: {} };
+      const firstBound = await firstContribution.sources.github(binding);
       const signals = new SignalsModule(fromProjectConnection(feedDb));
       const firstListener = new ListenerHost(
         fromProjectConnection(feedDb),
@@ -173,9 +176,10 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
 
       const recoveredContribution = runtime.contribution(installId);
       assert.ok(recoveredContribution?.sources?.github);
+      const recoveredBound = await recoveredContribution.sources.github(binding);
       const recoveredListener = new ListenerHost(
         fromProjectConnection(feedDb),
-        connectorFor(recoveredContribution.sources.github(binding).connector_driver),
+        connectorFor(recoveredBound.connector_driver),
         signals.commands,
       );
       await recoveredListener.run({
@@ -183,7 +187,7 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
         source_id: SOURCE_ID,
         connection_id: CONNECTION_ID,
         operation_id: "fd3-recovered-sync",
-        adapter: recoveredContribution.sources.github(binding).signal_adapter,
+        adapter: recoveredBound.signal_adapter,
       });
       const revisedSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
       assert.equal(revisedSignal.signal_id, initialSignal.signal_id);
@@ -202,13 +206,13 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
   }
 });
 
+function nativeProbe(): PluginDefinition {
+  const id = testPluginUuid("native-install");
+  return { manifest: probeManifest(id), async start() { return probeContribution(id); } };
+}
+
 test("A native definition keeps a single installation under its UUID", () => {
-  const provider: IntegrationProviderPort = {
-    type: "fixture",
-    async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "live", items: [], cursor: {} }; },
-  };
-  const original = createGithubIntegrationPlugin({ providerFor: () => provider });
+  const original = nativeProbe();
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   const first = runtime.install({ definition: original, deployment: "local" });
@@ -219,7 +223,7 @@ test("A native definition keeps a single installation under its UUID", () => {
 
   const silentlyChanged = {
     ...original,
-    manifest: { ...githubIntegrationManifest, name: "Changed content under the same UUID" },
+    manifest: { ...original.manifest, name: "Changed content under the same UUID" },
   };
   // Decision 70: other content under the same UUID is a replacement the person confirms, never a silent install.
   assert.throws(
@@ -229,10 +233,7 @@ test("A native definition keeps a single installation under its UUID", () => {
 });
 
 test("installation generations survive restart but change on same-millisecond reinstall without moving the data identity", async () => {
-  const definition = createGithubIntegrationPlugin({ providerFor: () => ({
-    type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
-    async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
-  }) });
+  const definition = nativeProbe();
   const repository = new MemoryPluginRuntimeRepository();
   let clock = new Date('2026-09-28T00:00:00.000Z');
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, now: () => clock });

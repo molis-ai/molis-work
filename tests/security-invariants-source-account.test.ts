@@ -1,3 +1,5 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -101,11 +103,11 @@ async function rig(t: TestContext, options: { service?: Partial<PluginConnection
   const contribution = await contributionOf(manifest);
   const grants = options.grants ?? new Set(["connections:use"]);
   const registry = await homeIntegrationRegistry(home);
-  const attach = async () => assert.equal(await registry.attach(manifest, install_id, () => contribution, () => alive, null, PROJECT, permission => grants.has(permission)), true);
+  const attach = async () => assert.equal(await registry.attach(serviceInstance(manifest, install_id, { partitionId: PROJECT, contribution: () => contribution, live: () => alive, granted: permission => grants.has(permission) })), true);
   /** Attaches `declared` as this installation's Manifest from now on, as installing a new version of the package does. */
   const attachManifest = async (declared: PluginManifest) => {
     const next = await contributionOf(declared);
-    assert.equal(await registry.attach(declared, install_id, () => next, () => alive, null, PROJECT, permission => grants.has(permission)), true);
+    assert.equal(await registry.attach(serviceInstance(declared, install_id, { partitionId: PROJECT, contribution: () => next, live: () => alive, granted: permission => grants.has(permission) })), true);
   };
   await attach();
   const requests = options.privateAddresses ? { lookup: stand.lookup, testServer: stand.testServer } : { lookup: stand.lookup, allowAddress: () => true, testServer: stand.testServer };
@@ -532,7 +534,7 @@ test("S-95 C7: an execution sandbox integration loads lazily when a partition op
   const context: PluginStartContext = { plugin_id, install_id: "sandbox", provider_id: plugin_id, installation_generation: "g1",
     deployment: "local", grants: ["connections:use"], requireGrant() {} };
   const contribution = await definition.startOnFirstUse!(context);
-  registry.attach(manifest, context.install_id, () => contribution, () => true);
+  registry.attach({ definition, installId: context.install_id, partitionId: PERSONAL_SPACE_PROJECT_ID, contribution: () => contribution, current: () => true, live: () => true, granted: () => false });
   assert.equal(started, false, "sandboxed integration starts lazily on first bind, not eagerly at enable");
   assert.equal(registry.hasSource("sandboxed-feed"), true);
   assert.equal(registry.sourceAccount("sandboxed-feed")?.requestService?.origins[0], ORIGIN);

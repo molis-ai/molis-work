@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -93,7 +94,13 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     const { tools } = JSON.parse(raw);
     assert.deepEqual(tools.map((item: { name: string }) => item.name), ["submit_answer"]);
     assert.deepEqual(new Set(tools[0].input_schema.required), new Set(["title", "body"]));
-    assert.ok(!raw.includes("PRIVATE_FLOW"));
+    assert.ok(!raw.includes("PRIVATE_FLOW") && !raw.includes(document.id));
+    const calls = register.uses(key);
+    const notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === WORKFLOWS_PLUGIN_ID);
+    assert.equal(calls.length, model!.requests.length);
+    assert.ok(calls[0]?.call_id);
+    assert.deepEqual(notices.map(row => row.call_id), calls.map(row => row.call_id));
+    assert.doesNotMatch(JSON.stringify([calls, notices]), /END_fake|PRIVATE_FLOW|Ignore the workflow|两个空格|fixture-local-model-key/u);
 
     await click("[data-wf-action=back-to-flow]");
     await waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'workflow'");

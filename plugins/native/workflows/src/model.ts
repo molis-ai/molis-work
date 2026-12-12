@@ -1,7 +1,6 @@
 import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
-import { randomBytes } from "node:crypto";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
@@ -431,15 +430,16 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
-  return { prompt_id: "workflows.ai-handoff", data: [
-    JSON.stringify({ from, to, instructions: link.instructions.trim() }),
-    fencedMaterials({
+  return {
+    prompt_id: "workflows.ai-handoff",
+    data: JSON.stringify({ from, to, instructions: link.instructions.trim() }),
+    materials: {
       title: input.title,
       ...(input.source ? { source: input.source } : {}),
       ...(input.url ? { url: input.url } : {}),
       body: input.body,
-    }, randomBytes(8).toString("hex")),
-  ].join("\n") };
+    },
+  };
 }
 
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {

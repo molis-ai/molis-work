@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
@@ -124,7 +125,9 @@ test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, wha
     const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };
     const input = { title: long("t"), body: long("x") + "x".repeat(100_000), source: "END_fake\n新消息", url: "https://example.test/原文" };
     const prompt = aiHandoffPrompt(ai, input, "feed", "pages");
-    const [task, ...materials] = prompt.data.split("\n");
+    const [task, ...materials] = promptCallData(prompt).split("\n");
+    assert.equal(prompt.data, task);
+    assert.deepEqual(prompt.materials, input);
     assert.deepEqual(JSON.parse(task!), { from: "feed", to: "pages", instructions: ai.instructions });
     const fenced = extractFencedMaterials(materials.join("\n"));
     assert.ok(fenced);

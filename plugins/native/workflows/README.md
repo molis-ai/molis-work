@@ -21,7 +21,7 @@
 
 `workflows.ai-handoff` 在 Manifest 声明为可改写的 `follow` 提示词。默认正文只在 [prompts/workflows.ai-handoff.md](prompts/workflows.ai-handoff.md) 维护。中、英、日界面共用一份改写，宿主在调用时附上回复语言。
 
-`src/model.ts` 用一行结构化数据传入两站的内容标识和这段交接的要求。上一站的标题、正文及可用的来源与链接放在独立的 `fencedMaterials` 区块内。模型只按交接要求整理材料。插件用 `workflow_handoff` 声明返回结构。已有固定交接时直接恢复交付，取消和撤权仍在派发及保存前拦截。
+`src/model.ts` 在 `data` 中用一行 JSON 传入两站的内容标识和这段交接的要求。上一站的标题、正文及可用的来源与链接放在 `materials` 中。运行时在用户消息中为材料单独加围栏，并用同一个调用编号记录材料声明和交接指令。模型只按交接要求整理材料。插件用 `workflow_handoff` 声明返回结构。已有固定交接时直接恢复交付，取消和撤权仍在派发及保存前拦截。
 
 使用独立测试浏览器和临时 Home，运行 `node --import tsx --test --test-concurrency=1 tests/workflows-ai.e2e.test.ts tests/workflows-plugin.test.ts tests/workflows-whole-character.test.ts tests/workflows-handoff-idempotency.test.ts`，验证真实按钮到本地模型请求、原文与来源、交接结果和恢复。
 

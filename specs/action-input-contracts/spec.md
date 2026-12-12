@@ -965,7 +965,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 ### 13.4 防回潮检查
 
-- 拦三种写法：处理器输入上的强转、动作定义处手写的输入类型、把定义强转成手写类型。看语法树，用 Biome 规则（`tooling/gates/lint/`）。2026-12-12 的草稿在 3 个真实文件上抓到 37 处里的 36 处，在迁好的 Issues 上没有误报；方法写法等几种形式还没覆盖，正式版补齐并配反例测试。
+- 拦三种写法：处理器输入上的强转、动作定义处手写的输入类型、把定义强转成手写类型。规则是 `tooling/gates/lint/no-handwritten-action-input.grit`（看语法树，反例在 `tests/ci-lint-rules.test.mjs`）；和退役的计数脚本逐文件比过，没有漏掉的文件。
 - 按[决定 89](../post-anticorruption-roadmap/reference/decisions.md#decision-89)，存量清零后才阻断，不留名单和例外。公开合同包和测试不在检查范围内。
 - 它看不到存储层单独手写的同名类型，这一条靠改名试验和评审。
 - 外部插件作者的仓库不跑本仓库的 CI，打包后也看不出类型，所以不硬拒：靠 SDK 类型、`plugin create` 的模板和手册引导，运行时的输入检查兜底。
@@ -1007,3 +1007,13 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 ### 13.8 已知的不一致
 
 Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，README 写「冲突不覆盖」，但存储层没有读它，实际是后保存的为准（与[决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88) D6 一致）。字段删不删另行决定，本批不改行为。
+
+### 13.9 开工前审查（2026-12-12，`ff22bb3641`）
+
+按 `molis-code-review` 专项模式读了公开合同、SDK、内核、Local Host 和扩展进程里动作从入口到存储的代码：
+
+- **主干只有一条，没有第二套输入检查。** 内核在派发前核对调用来源和副作用类别，按注册时编译好的 schema 检查输入（`packages/kernel/src/action-registered-execution.ts`），再交给处理器；装进扩展进程的插件也先在宿主这边过同一道检查。
+- **跳过主干的两处**就是 13.6 写的电脑记录页和创作台沙箱，没有查到第三处。
+- **同一个包里自己组合处理器**的有 Goals 三处（`attach-actions.ts` 调绑定、解绑、固定，`presentation.ts` 调新建）。输入由 Goals 自己拼，没有再过 schema，所以这几个处理器里的检查不能只凭「schema 已保证」删。
+- **在处理器外再包一层的**（运行时设置、记忆偏好、观测保留期、Shelf、Schedule、Feed、Goals 的窗口与权限）都原样转交已检查的输入，没有问题。
+- `defineAction` 留两种写法：从 schema 读输入，和接收已有定义；后者供公开合同的定义使用，不算手写输入。

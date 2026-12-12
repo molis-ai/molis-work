@@ -73,7 +73,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_RUNS_ACTIONS.overview, input => service().followUps.runsOverview(input)),
     bindActionHandler(ASSISTANT_RUNS_ACTIONS.decide, input => service().followUps.decideMissed(input)),
     bindActionHandler(ASSISTANT_RULE_ACTIONS.list, async () => ({ rules: service().followUps.rules() })),
-    bindActionHandler(ASSISTANT_RULE_ACTIONS.add, async input => ({ rules: await service().followUps.addRule(input) })),
+    bindActionHandler(ASSISTANT_RULE_ACTIONS.add, async input => ({ rules: await service().followUps.addRule({ surfaces: [], except: [], ...input }) })),
     bindActionHandler(ASSISTANT_RULE_ACTIONS.remove, async input => ({ rules: service().followUps.removeRule(input.rule_id) })),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.list, async (_input, context) => ({ followups: service().followUps.list(callingWork(context) ?? undefined) })),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {

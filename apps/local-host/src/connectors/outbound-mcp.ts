@@ -73,10 +73,14 @@ export function mcpIdPart(value: string): string {
   return clean === value ? clean : `${clean}_${createHash("sha256").update(value).digest("hex").slice(0, 8)}`;
 }
 
+/** MCP sends a tool its arguments as one object; which fields it has is known only once the server lists the tool. */
+const toolArguments = { type: "object" } as const;
+type ToolArguments = InferActionInput<typeof toolArguments>;
+
 /** An unsupported contract remains visible but cannot accept input; the raw schema stays in the server snapshot. */
 export function mcpInputContract(declared: Record<string, unknown> | undefined): { schema: ActionSchema; availability: ActionAvailability } {
   try {
-    const schema = mcpActionInputSchema(declared ?? { type: "object" });
+    const schema = mcpActionInputSchema(declared ?? toolArguments);
     compileActionSchema(schema);
     return { schema, availability: { available: true } };
   } catch {
@@ -356,7 +360,7 @@ export function createConnectorMcpDirectory(options: {
       const shape = mcpInputFingerprint(tool.input_schema), effect = mcpToolEffect(tool.annotations);
       const contract = mcpInputContract(tool.input_schema);
       // The version follows the input shape and the effect, so a listing whose annotations changed is a new action version.
-      const definition: ActionDefinition<Parameters<typeof call>[3]> = {
+      const definition: ActionDefinition<ToolArguments> = {
         capability_id: connectorMcpCapabilityId(connectionId, tool.name),
         operation: "command",
         action: {
@@ -686,7 +690,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     remember(key, { ...place, plugin_id: pluginId, runtime_id: runtimeId, tools });
     const byServer = new Map<string, AgentMcpToolDescriptor[]>();
     for (const tool of tools) byServer.set(tool.server, [...byServer.get(tool.server) ?? [], tool]);
-    const next: Array<{ server: string; label: string; entries: Array<{ definition: ActionDefinition<Parameters<typeof library.call>[2]>; tool: AgentMcpToolDescriptor; contract: ReturnType<typeof mcpInputContract> }> }> = [];
+    const next: Array<{ server: string; label: string; entries: Array<{ definition: ActionDefinition<ToolArguments>; tool: AgentMcpToolDescriptor; contract: ReturnType<typeof mcpInputContract> }> }> = [];
     for (const [server, list] of byServer) {
       // The effect is part of the tool's shape: an annotation that changes it makes a new version.
       const entries = list.map(tool => {

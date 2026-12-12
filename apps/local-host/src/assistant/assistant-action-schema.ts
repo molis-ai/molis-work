@@ -22,7 +22,6 @@ export const addRuleInput = { type: "object", required: ["kind", "label"], prope
   until: { type: "string", format: "date-time", title: "到什么时候", description: "暂停必填；quiet 可不填（长期有效）" },
   label: { type: "string", title: "规则说法", description: "用户的原话，例如“写文档时不要提醒，失败除外”" },
 } } as const;
-export type AddRuleInput = InferActionInput<typeof addRuleInput>;
 
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
   text: { type: "string", title: "到时要做的事" },

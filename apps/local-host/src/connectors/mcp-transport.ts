@@ -921,7 +921,6 @@ export function localMcpConnectionState(home: string, config: LocalMcpConfigurat
 // connector-local-mcp-plan.ts
 // ---------------------------------------------------------------------------
 
-export type { LocalMcpSetupInput } from "./action-schema.js";
 export type LocalMcpSetup = Omit<LocalMcpSetupInput, "display_name" | "connection_id">;
 
 /** Preparation validates the exact plan without starting the selected program. */

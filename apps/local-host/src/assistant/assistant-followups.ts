@@ -8,7 +8,7 @@ import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
   type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AddFollowUpInput, AddRuleInput } from "./assistant-action-schema.js";
+import type { AddFollowUpInput } from "./assistant-action-schema.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
@@ -105,8 +105,6 @@ function followUpTask(followUp: AssistantFollowUp, sessionId: string) {
   return { key: `fu-${followUp.followup_id}-${Date.parse(followUp.next_at!)}`, session_id: sessionId, kind: FOLLOW_UP_KIND,
     payload: { followup_id: followUp.followup_id }, due_at: followUp.next_at!, max_attempts: 1 };
 }
-
-type RuleChange = AssistantRuleInput | (AddRuleInput & Pick<AssistantRuleInput, "enabled">);
 
 export class AssistantFollowUps<W extends FollowUpWork> {
   #detachSchedule: (() => void) | null = null;
@@ -348,7 +346,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * catalog now, so the Host keeps no list of plugin names; one that is not is refused with the pages there are. Pages the
    * rule being changed already names stay, so turning it on or off still works after a plugin was taken out.
    */
-  async addRule(input: RuleChange, ruleId?: string): Promise<AssistantRule[]> {
+  async addRule(input: AssistantRuleInput, ruleId?: string): Promise<AssistantRule[]> {
     const installed = new Set(await this.ports.pages());
     if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
       const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
@@ -363,7 +361,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    * It does not check that a page the rule names is installed (that needs the catalog, so `addRule` does it): a new entry
    * point calls `addRule`, and only the tests and `addRule` itself call this.
    */
-  saveRule(input: RuleChange, ruleId?: string): AssistantRule[] {
+  saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
     const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection"];
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
     const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))] : [];

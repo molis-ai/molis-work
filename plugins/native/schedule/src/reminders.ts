@@ -1,3 +1,4 @@
+import type { CancelReminderInput, ReminderInput } from "./action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -10,7 +11,6 @@ const DAY = 86_400_000;
 export const REMINDERS_PER_INSTALLATION = 200;
 export type ReminderRepeat = "none" | "daily" | "weekly";
 export interface ReminderIdentity { projectId: string; pluginId: string; installationId: string }
-export interface ReminderInput { at: string; text: string; repeat?: ReminderRepeat }
 export interface ScheduleReminder {
   id: string; projectId: string; pluginId: string; installationId: string | null; pluginTitle: string;
   text: string; link: string; jobId: string; jobOwner: string; repeat: ReminderRepeat; at: string;
@@ -105,7 +105,7 @@ export function createScheduleReminders(options: {
     add(identity: ReminderIdentity, input: ReminderInput): { reminderId: string } {
       const now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none", due = reminderDueAt(input.at, now);
       if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的提醒重复方式", undefined, { key: "schedule.error.repeat-unknown" });
-      if (typeof input.text !== "string" || !input.text.trim()) throw scheduleErrors.job_invalid("请写下提醒文字", undefined, { key: "schedule.error.reminder-text-missing" });
+      if (!input.text.trim()) throw scheduleErrors.job_invalid("请写下提醒文字", undefined, { key: "schedule.error.reminder-text-missing" });
       return db.transaction(() => {
         const descriptor = authorize(identity);
         makeRoomForReminder(db, schedule, identity.pluginId);
@@ -117,7 +117,7 @@ export function createScheduleReminders(options: {
         return { reminderId: id };
       }).immediate();
     },
-    cancel(identity: ReminderIdentity, input: { reminderId: string }): { cancelled: boolean } {
+    cancel(identity: ReminderIdentity, input: CancelReminderInput): { cancelled: boolean } {
       return db.transaction(() => {
         authorize(identity);
         const record = getScheduleReminder(db, input.reminderId);

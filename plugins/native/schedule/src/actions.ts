@@ -1,19 +1,18 @@
-import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
+import { deleteReminderInput, fields, id, pageFields, pageInput, recoverOperationInput, rescheduleReminderInput, subject, taskInput, text,
+  type DeleteReminderInput, type RecoverScheduledOperationInput, type RescheduleScheduleReminderInput, type SchedulePageRequest, type ScheduleTaskInput } from "./action-schema.js";
 import { objectSchema as object, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { parseClockTime } from "./calendar.js";
 import { missingTimeZone, scheduleErrors, scheduleFailure } from "./error.js";
-import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskRepeat, ScheduleTaskSubject } from "./tasks.js";
-import type { RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
-import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
+import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskSubject } from "./tasks.js";
+import type { ScheduleJobView } from "./reminder-management.js";
+import type { ScheduledOperationView } from "./operation-management.js";
 import { SCHEDULED_OPERATION_NOTES } from "./operation-notes.js";
 import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
-import { compareKeys, cursorKey, finishPage, pageFields, pageSize, type SchedulePageRequest } from "./pagination.js";
+import { compareKeys, cursorKey, finishPage, pageSize } from "./pagination.js";
 import { taskPageKey } from "./tasks.js";
 
-const text = { type: "string" };
-const id = { type: "string", minLength: 1 };
 const nullableText = { type: ["string", "null"] };
 const turn = object({ turn_id: id, task_id: id, kind: { enum: ["user", "assistant", "system", "awaiting-input", "awaiting-review"] }, text, important: { type: "boolean" }, why: text, created_at: text,
   session: object({ runtime_id: id, session_id: id }), run: object({ session_id: id, run_id: id }) }, ["turn_id", "task_id", "kind", "text", "important", "created_at"]);
@@ -21,7 +20,6 @@ const task = object({ task_id: id, title: text, instructions: text, hour: { type
   notify_important: { type: "boolean" }, enabled: { type: "boolean" }, unread: { type: "boolean" }, job_id: nullableText,
   last_run_at: nullableText, last_error: nullableText, created_at: text, updated_at: text, turns: { type: "array", items: turn }, clock_label: text, next_due_at: nullableText,
   repeat: { enum: ["daily", "none"] }, run_at: nullableText, subject: { anyOf: [{ type: "null" }, object({ kind: id, id })] } });
-const subject = object({ kind: { type: "string", minLength: 1, maxLength: 100 }, id: { type: "string", minLength: 1, maxLength: 400 } });
 const reminder = object({ text, plugin_id: id, plugin_title: text, skipped: { type: "boolean" },
   installation: { anyOf: [{ type: "null" }, object({ installation_id: id, title: text, publisher: text })] } });
 // Jobs belong to other plugins' wakeups; their recurrence and last result stay owned by the scheduler service.
@@ -43,12 +41,6 @@ const operationView = object({ id, projectId: id, pluginId: id, installationId: 
     operations: { type: "array", items: { type: "object", properties: { id, description: text }, required: ["id"] } } })] },
   occurrences: { type: "array", items: occurrence } });
 // Blank or malformed values reach the task owner, whose validation explains what to fix.
-const fields = { title: { type: "string", description: "任务名称" }, instructions: { type: "string", description: "Agent 到点要做的说明" },
-  time: { type: "string", maxLength: 16, description: "每天运行的本地时间，HH:MM；repeat 为 daily（缺省）时必填" },
-  repeat: { enum: ["daily", "none"], description: "daily 每天运行；none 只在 at 运行一次，跑完就停。新建缺省为 daily；修改时缺省沿用任务原来的（一次性任务不给 at 就保留原时间）" },
-  at: { type: "string", maxLength: 64, description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量；一年以内` },
-  subject: { ...subject, description: "任务关心的对象（如一条风险），只写进这一轮的说明，不给读它的权限" },
-  notify_important: { type: "boolean", description: "重要结果是否标记未读；缺省为 true" } };
 const read = ["schedule:read"], write = ["schedule:write"];
 
 // `schedule.register/list/...` are the platform wakeup capabilities other plugins consume; the plugin's own tasks live beside them.
@@ -56,20 +48,15 @@ const read = ["schedule:read"], write = ["schedule:write"];
 const taskSubject = { result_subject: { id: "task.task_id", revision: "task.updated_at" } } as const;
 const taskChanged = { invalidates: ["self", "search", "overview"], ...taskSubject } as const;
 const jobChanged = { invalidates: ["self", "overview"] } as const;
-function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema,
-  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject"> & { plugin?: false } = {}): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`schedule.${name}`, operation, { title, description,
+const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
+  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject"> & { plugin?: false } = {}) => {
+  return createActionDefinition<InferActionInput<S>, O>(`schedule.${name}`, operation, { title, description,
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options });
-}
-
-/** `define` with the input type read from its schema (`as const` literals), as specs/action-input-contracts §5.4 asks of new actions. */
-const inferred = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
-  output: ActionSchema, permissions: readonly string[], options?: Parameters<typeof define>[7]) => define<InferActionInput<S>, O>(name, title, description, operation, input, output, permissions, options);
+};
 
 /** A reminder of this project, without the operations other plugins scheduled or their input (`schedule.reminders.list`). */
 export interface ScheduleReminderItem { job_id: string; text: string; plugin_id: string; plugin_title: string; next_due_at: string; enabled: boolean; skipped: boolean }
-export interface ScheduleTaskInput { title: string; instructions: string; time?: string; notify_important?: boolean; repeat?: ScheduleTaskRepeat; at?: string; subject?: ScheduleTaskSubject }
 /** What a due task still needs from the Host: a configured text model, and a verified workspace bound to the project. */
 export interface ScheduleTaskReadiness { model: boolean; workspace: boolean }
 /**
@@ -82,42 +69,42 @@ export interface ScheduleListPage {
 }
 const nextCursor = { type: ["string", "null"] };
 export const scheduleActions = {
-  list: define<{ subject?: ScheduleTaskSubject } & SchedulePageRequest, ScheduleListPage>("tasks.list", "定时任务列表",
+  list: define<ScheduleListPage>()("tasks.list", "定时任务列表",
     "按页读取当前项目的对话任务、其他插件登记的提醒和定时操作（先任务、再提醒、再定时操作）。next_cursor 不为 null 时，把它作为 cursor 再读下一页。给了 subject 时一次列出关心这个对象的全部任务（不分页）",
     "query", object({ subject, ...pageFields }, []),
     object({ jobs: { type: "array", items: job }, tasks: { type: "array", items: task }, operations: { type: "array", items: operationView },
       next_cursor: nextCursor, alarm_total: { type: "integer", minimum: 0 } }, ["jobs", "tasks", "operations", "next_cursor", "alarm_total"]), read),
-  reminders: define<SchedulePageRequest, { reminders: ScheduleReminderItem[]; next_cursor: string | null }>("reminders.list", "提醒列表",
-    "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", object(pageFields, []),
+  reminders: define<{ reminders: ScheduleReminderItem[]; next_cursor: string | null }>()("reminders.list", "提醒列表",
+    "按页只读取当前项目的提醒：内容、来自哪个插件、下一次时间、是否启用与是否已跳过（已跳过的可重新定时或删除）；不含定时任务与其他插件登记的定时操作。next_cursor 不为 null 时，把它作为 cursor 再读下一页", "query", pageInput,
     object({ reminders: { type: "array", items: reminderItem }, next_cursor: nextCursor }), read),
-  readiness: define<Record<string, never>, ScheduleTaskReadiness>("tasks.readiness", "定时任务就绪情况",
+  readiness: define<ScheduleTaskReadiness>()("tasks.readiness", "定时任务就绪情况",
     "读取对话任务到点执行需要的条件：已配置的文字模型、项目绑定的工作区；缺任何一项都仍可创建任务，到点时才会叫醒失败", "query", object({}),
     object({ model: { type: "boolean" }, workspace: { type: "boolean" } }), read),
-  createTask: define<ScheduleTaskInput, { task: ScheduleConversationTaskView }>("tasks.create", "新建定时任务",
+  createTask: define<{ task: ScheduleConversationTaskView }>()("tasks.create", "新建定时任务",
     "新建每天定时运行的对话任务并登记下一次唤醒；到点后由项目 Agent 按说明执行", "local_write",
-    object(fields, ["title", "instructions"]), object({ task }), write, taskChanged),
-  updateTask: define<ScheduleTaskInput & { task_id: string }, { task: ScheduleConversationTaskView }>("tasks.update", "修改定时任务",
+    taskInput, object({ task }), write, taskChanged),
+  updateTask: define<{ task: ScheduleConversationTaskView }>()("tasks.update", "修改定时任务",
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
-  deleteTask: inferred<{ deleted: true }>()("tasks.delete", "删除定时任务",
+  deleteTask: define<{ deleted: true }>()("tasks.delete", "删除定时任务",
     "永久删除这条定时任务和它的全部对话记录，并取消尚未到点的唤醒；删除后无法恢复", "destructive",
     object({ task_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, { invalidates: taskChanged.invalidates }),
-  setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", "暂停或恢复定时任务",
+  setTaskEnabled: define<{ task: ScheduleConversationTaskView }>()("tasks.enabled", "暂停或恢复定时任务",
     "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
-  openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", "标记定时任务已读",
+  openTask: define<{ task: ScheduleConversationTaskView }>()("tasks.open", "标记定时任务已读",
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, { invalidates: ["self", "search"], ...taskSubject }),
-  setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", "暂停或恢复提醒",
+  setJobEnabled: define<{ job: ScheduleJobRecord }>()("jobs.enabled", "暂停或恢复提醒",
     "暂停或恢复其他插件登记的提醒；对话任务使用自己的开关", "local_write", object({ job_id: id, enabled: { type: "boolean" } }), object({ job }), write, jobChanged),
-  rescheduleReminder: inferred<{ job: ScheduleJobView }>()("reminders.reschedule", "重新定时已跳过的提醒",
+  rescheduleReminder: define<{ job: ScheduleJobView }>()("reminders.reschedule", "重新定时已跳过的提醒",
     "给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒；时间要带时区、还没过去（容许一分钟误差）、在一年以内", "local_write",
-    object({ job_id: { type: "string", minLength: 1 }, at: { type: "string", maxLength: 64 } }), object({ job }), write, jobChanged),
-  deleteReminder: inferred<{ deleted: true }>()("reminders.delete", "删除已跳过的提醒",
+    rescheduleReminderInput, object({ job }), write, jobChanged),
+  deleteReminder: define<{ deleted: true }>()("reminders.delete", "删除已跳过的提醒",
     "从列表里删除一条错过后已跳过的一次性提醒；它不会再提醒。仍会按时提醒的不在这里删除", "destructive",
-    object({ job_id: { type: "string", minLength: 1 } }), object({ deleted: { const: true } }), write, jobChanged),
+    deleteReminderInput, object({ deleted: { const: true } }), write, jobChanged),
   // C-08 / C-11: an unknown-outcome operation requires the person to decide retry or skip.
-  recoverOperation: define<RecoverScheduledOperationInput, { operation: ScheduledOperationView }>("operations.recover", "核对并恢复定时操作",
+  recoverOperation: define<{ operation: ScheduledOperationView }>()("operations.recover", "核对并恢复定时操作",
     "核对结果未知的定时操作，保留排期和历史。可选择重试最早的未知结果（可能重复副作用）或跳过该次。重试与跳过可带上看过的那一次的 occurrence_due_at，与当前待核对的那一次对不上时不动，不带时针对当前待核对的那一次。确认本身不会执行插件代码", "local_write",
-    object({ operation_id: id, decision: { enum: ["retry", "skip"] }, occurrence_due_at: text }, ["operation_id", "decision"]),
+    recoverOperationInput,
     object({ operation: operationView }), write, { plugin: false, ...jobChanged }),
   searchEntries: scheduleSearchActions.entries,
   subject: scheduleSearchActions.subject,
@@ -132,7 +119,7 @@ export interface ScheduleActionPorts {
   pageTasks(after: readonly string[] | null, limit: number): readonly ScheduleConversationTaskView[];
   setEnabled(jobId: string, enabled: boolean): ScheduleJobRecord;
   rescheduleReminder?(input: RescheduleScheduleReminderInput): ScheduleJobView;
-  deleteReminder?(input: { job_id: string }): { deleted: true };
+  deleteReminder?(input: DeleteReminderInput): { deleted: true };
   listOperations?(): ScheduledOperationView[];
   recoverOperation?(input: RecoverScheduledOperationInput): ScheduledOperationView;
   listTasks(subject?: ScheduleTaskSubject): readonly ScheduleConversationTaskView[];
@@ -192,20 +179,17 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   const project = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
   };
-  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, 
-    // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
-    handle: async (caller, input) => { try {
-      project(caller);
-      const run = async () => {
-        if (definition.operation !== "command") return await handle(input as I, caller);
-        if (write) return await write(caller, () => handle(input as I, caller));
+  const bindSchedule = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
+    bindActionHandler(definition, async (input, caller) => {
+      // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
+      try {
+        project(caller);
+        if (definition.operation !== "command") return await handle(input, caller);
+        if (write) return await write(caller, () => handle(input, caller));
         await caller.beforeEffect();
-        return await handle(input as I, caller);
-      };
-      return await run();
-    } catch (error) { throw scheduleFailure(error); } },
-  });
+        return await handle(input, caller);
+      } catch (error) { throw scheduleFailure(error); }
+    });
   // A change that leaves out how the task repeats keeps it as it is, like its subject: editing a one-off task's title on Schedule's
   // page (which sends only the title, instructions and time) does not turn it into a daily one.
   const editable = (input: ScheduleTaskInput, current?: ScheduleConversationTaskView): ScheduleTaskFields => {
@@ -222,10 +206,10 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   };
   return [
     // With a subject, the list is that object's tasks (a plugin showing its object's review); they are few, so they come whole.
-    bind(scheduleActions.list, input => input.subject
+    bindSchedule(scheduleActions.list, input => input.subject
       ? { jobs: [], tasks: [...ports.listTasks(input.subject)], operations: [], next_cursor: null, alarm_total: 0 }
       : listPage(ports, input)),
-    bind(scheduleActions.reminders, input => {
+    bindSchedule(scheduleActions.reminders, input => {
       const size = pageSize(input), after = cursorKey(input);
       const reminders = ports.listJobs().filter(job => job.reminder).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER))
         .filter(job => !after || compareKeys(jobKey(job), after, JOB_ORDER) > 0).slice(0, size + 1);
@@ -233,29 +217,29 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       return { reminders: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
         next_due_at: job.next_due_at, enabled: job.enabled, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
     }),
-    bind(scheduleActions.readiness, () => {
+    bindSchedule(scheduleActions.readiness, () => {
       if (!ports.readiness) throw new ActionError("actions.unredeemed", "当前宿主未提供定时任务就绪检查");
       return ports.readiness();
     }),
-    bind(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
-    bind(scheduleActions.updateTask, input => {
+    bindSchedule(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
+    bindSchedule(scheduleActions.updateTask, input => {
       const current = ports.getTask(input.task_id);
       if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
-    bind(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
-    bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
-    bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
-    bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
-    bind(scheduleActions.rescheduleReminder, input => {
+    bindSchedule(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
+    bindSchedule(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
+    bindSchedule(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
+    bindSchedule(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
+    bindSchedule(scheduleActions.rescheduleReminder, input => {
       if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
       return { job: ports.rescheduleReminder(input) };
     }),
-    bind(scheduleActions.deleteReminder, input => {
+    bindSchedule(scheduleActions.deleteReminder, input => {
       if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒删除入口");
       return ports.deleteReminder(input);
     }),
-    bind(scheduleActions.recoverOperation, input => {
+    bindSchedule(scheduleActions.recoverOperation, input => {
       if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "当前宿主未提供定时操作恢复入口");
       return { operation: ports.recoverOperation(input) };
     }),

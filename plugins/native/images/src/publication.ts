@@ -47,7 +47,7 @@ function checkedRecipe(value: Recipe) {
 
 const open = (job: ImageJob) => ({ surface: IMAGES_PROJECT_PLUGIN_ID, id: job.id, title: job.prompt });
 
-export function bindImagePublications(service: ImagesService, projectId: string, fixed: Pick<PluginFixedVersionsClient, "fix" | "open" | "readJson">): ActionHandlerBinding[] {
+export function bindImagePublications(service: ImagesService, projectId: string, fixed: PluginFixedVersionsClient): ActionHandlerBinding[] {
   const readPicture = async (uuid: string) => {
     const handle = fixed.open(uuid);
     const bytes = await handle.bytes();

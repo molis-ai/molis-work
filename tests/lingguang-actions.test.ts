@@ -11,7 +11,7 @@ import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, 
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { draftRequest, homeAgentDefinitions, hostCompleteText, rememberUiLocale, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
@@ -215,6 +215,15 @@ test("A conversation keeps the same English instruction and authority across lan
     assert.deepEqual(conversationMaterial(inputs.at(-1)!), { source: "lingguang-conversation", material_id: "lingguang-conversation" });
     assert.ok(pages.length > 1);
     assert.deepEqual(conversationMaterial(pages.join("")), { source: "lingguang-conversation", sparks: [{ ...idea, body }], history, message });
+    const register = homeAgentDefinitions(home).prompts;
+    const uses = register.uses(LINGGUANG_PLUGIN_ID + "/lingguang.conversation");
+    const notices = register.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+    assert.equal(uses.length, 4, "only the four submitted turns count, including the one paged conversation");
+    assert.equal(new Set(uses.map(use => use.call_id)).size, uses.length);
+    for (const use of uses) {
+      assert.ok(use.call_id);
+      assert.equal(notices.filter(item => item.call_id === use.call_id).length, 1);
+    }
     history.push({ role: "user", body: message }, { role: "assistant", body: last });
     const restored = await bound.invoke(actions.getConversation, { id });
     assert.deepEqual(restored.messages.map(({ role, body }) => ({ role, body })), history);

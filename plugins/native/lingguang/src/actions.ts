@@ -2,8 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { sparkPublication } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { randomUUID } from "node:crypto";
+import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -155,12 +154,12 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const snapshot = ports.read(store => store.conversation(input.id));
       if (snapshot.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃，不能继续这场对话");
       if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置文字模型，再继续对话");
-      const { data, text_materials } = conversationData(snapshot, input.body);
+      const { materials, text_materials } = conversationMaterials(snapshot, input.body);
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "waiting", progress: 0 });
       // What the model writes reaches the page as a preview; the whole reply is saved once it is back, after whatever the
       // conversation holds by then. Cancelling (the signal, or `beforeEffect` in `ports.write`) still saves nothing (C-09).
-      const reply = (await ports.completeText({ prompt_id: "lingguang.conversation", data }, {
+      const reply = (await ports.completeText({ prompt_id: "lingguang.conversation", data: "", materials }, {
         text_materials, signal: caller.signal, beforeDispatch: caller.beforeEffect,
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) })).trim();
       caller.signal?.throwIfAborted();
@@ -179,11 +178,12 @@ function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
     ...(read.source_url ? { source_url: read.source_url } : {}), ...(read.status !== undefined ? { status: read.status } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
 }
 /** Keep every selected idea, turn and current message in the same snapshot, even when the Host must page it. */
-function conversationData(state: LingguangConversationState, message: string) {
+function conversationMaterials(state: LingguangConversationState, message: string) {
   const source = "lingguang-conversation";
-  const text = fencedMaterials({ source, sparks: state.sparks.map(({ title, body }) => ({ title, body })),
-    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })), message }, "MATERIALS_" + randomUUID());
-  if (text.length <= AGENT_TEXT_MATERIAL_CHARS) return { data: text };
-  return { data: fencedMaterials({ source, material_id: source }, "MATERIALS_" + randomUUID()),
+  const materials = { source, sparks: state.sparks.map(({ title, body }) => ({ title, body })),
+    history: state.messages.filter(row => row.role !== "stub").map(({ role, body }) => ({ role, body })), message };
+  const text = promptCallData({ data: "", materials });
+  if (text.length <= AGENT_TEXT_MATERIAL_CHARS) return { materials };
+  return { materials: { source, material_id: source },
     text_materials: [{ material_id: source, title: "Selected sparks and conversation", text, delivery: "on-demand" as const }] };
 }

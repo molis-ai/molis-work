@@ -13,13 +13,14 @@ export interface ProbeNote { id: string; title: string; created_at: string; upda
 const text = { type: "string" } as const, id = { type: "string", minLength: 1, maxLength: 64 } as const;
 const note = objectSchema({ id, title: text, created_at: text, updated_at: text });
 const base = { audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
+const listInput = objectSchema({});
 const createInput = objectSchema({ title: { type: "string", minLength: 1, maxLength: 200 } });
 const removeInput = objectSchema({ id, expected_updated_at: text });
 
 export const probeActions = {
-  list: createActionDefinition<Record<string, never>, { notes: ProbeNote[] }>("probe.notes.list", "query", { ...base,
+  list: createActionDefinition<InferActionInput<typeof listInput>, { notes: ProbeNote[] }>("probe.notes.list", "query", { ...base,
     title: "读探针笔记", description: "列出这个项目里探针记下的笔记", permissions: [PROBE_READ],
-    input_schema: objectSchema({}), output_schema: objectSchema({ notes: { type: "array", items: note } }) }),
+    input_schema: listInput, output_schema: objectSchema({ notes: { type: "array", items: note } }) }),
   create: createActionDefinition<InferActionInput<typeof createInput>, { note: ProbeNote }>("probe.notes.create", "local_write", { ...base,
     title: "记一条探针笔记", description: "记下一条笔记；可以撤销", permissions: [PROBE_WRITE],
     input_schema: createInput, output_schema: objectSchema({ note }),

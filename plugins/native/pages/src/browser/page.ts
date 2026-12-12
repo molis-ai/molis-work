@@ -1,3 +1,4 @@
+import type { PagesImport, PagesImportFile } from "../action-schema.js";
 import type { PagesFocus } from "../focus.js";
 import { pagesRequest } from "./request.js";
 import type { Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLifetime, PagesRecord, PagesRequest, SurfaceDetail, Translate } from "./types.js";
@@ -6,11 +7,11 @@ const uiText = globalThis.t;
 
 /** The import dialog's own state: what was chosen, whether a request is out, and which project and route it is for. */
 export interface ImportState {
-  files: { name: string; data: string }[];
+  files: PagesImportFile[];
   busy: boolean;
   blocked: boolean;
   finished: readonly PagesRecord[];
-  submission: { files: { name: string; data: string }[]; selected_keys: string[]; folder_id: string; request_id: string } | null;
+  submission: PagesImport | null;
   project: string;
   base: string;
 }

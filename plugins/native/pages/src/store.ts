@@ -1,3 +1,4 @@
+import { PAGES_IMPORT_MAX_DOCUMENTS, type NewDocument, type PagesCreateFolder, type PagesImportDocuments, type PagesUpdate, type PagesUpdateFolder } from "./action-schema.js";
 import { PagesComments } from "./comments-store.js";
 import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -36,11 +37,11 @@ export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => 
   return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
 
-export interface PagesImportDocumentsInput {
-  readonly request_id: string;
-  readonly request_hash: string;
-  readonly folder_id?: string;
-  readonly documents: readonly { readonly title?: string; readonly body?: PagesBody; readonly starred?: boolean; readonly goal_id?: string; readonly template_id?: string }[];
+type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
+type DocumentPatch = DeepReadonly<Omit<PagesUpdate, "id" | "markdown" | "body">> & Partial<Pick<PagesRecord, "body">>;
+
+export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "documents"> {
+  readonly documents: readonly Omit<NewDocument, "folder_id">[];
   /** How a request that was already made is told, and who learns it was: the import dialog keeps `IMPORT_REPLAY`. */
   readonly replay?: PagesReplay;
 }
@@ -60,8 +61,6 @@ const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或
  * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
  * nothing else, so no row names its project. `partition` is the instance's own partition, which the Host gave it; records say it.
  */
-export const PAGES_IMPORT_MAX_DOCUMENTS = 1000;
-
 export class PagesStore extends PagesGenerationStore {
   readonly comments: PagesComments;
   /**
@@ -127,14 +126,7 @@ export class PagesStore extends PagesGenerationStore {
     return fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0);
   }
 
-  create(input: {
-    title?: string;
-    folder_id?: string;
-    starred?: boolean;
-    goal_id?: string;
-    template_id?: string;
-    body?: PagesBody;
-  }): PagesRecord {
+  create(input: NewDocument): PagesRecord {
     const now = new Date().toISOString();
     const template = input.template_id ? pagesTemplateById(input.template_id) : undefined;
     if (input.template_id && !template) throw pagesErrors.invalid("找不到这份模板");
@@ -196,17 +188,7 @@ export class PagesStore extends PagesGenerationStore {
     });
   }
 
-  update(id: string, patch: {
-    title?: string;
-    body?: PagesBody;
-    folder_id?: string;
-    starred?: boolean;
-    goal_id?: string;
-    /** The version the body was read at (roadmap item 75): blocks written elsewhere after it are merged in. Without it, a body is written whole. */
-    read_version?: number;
-    /** The blocks the person added or changed since that read; without it, every sent block that differs from the stored one. */
-    edited_blocks?: readonly string[];
-  }): PagesRecord {
+  update(id: string, patch: DocumentPatch): PagesRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const stored = this.stampedBody(id, current.body);
@@ -312,7 +294,7 @@ export class PagesStore extends PagesGenerationStore {
   }
 
   /** Create a document and record a one-time creation token atomically in the ledger (C-08, Decision 88 / Ruling 28 D1). */
-  createTracked(input: Parameters<PagesStore["create"]>[0]): { document: PagesRecord; creation_token: string } {
+  createTracked(input: NewDocument): { document: PagesRecord; creation_token: string } {
     return this.atomically(() => {
       const document = this.create(input);
       return { document, creation_token: this.keepCreation(document) };
@@ -348,9 +330,6 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Take back a document just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discard(id: string, creationToken: string): void {
-    if (typeof creationToken !== "string" || !creationToken.trim()) {
-      throw pagesErrors.invalid("缺少有效的撤销新建凭据");
-    }
     this.atomically(() => {
       const row = this.db.get("SELECT page_id, created_version FROM page_creations WHERE token = ?", [creationToken]);
       if (!row || String(row.page_id) !== id) {
@@ -382,7 +361,7 @@ export class PagesStore extends PagesGenerationStore {
     });
   }
 
-  createFolder(input: { title?: string }): PagesFolder {
+  createFolder(input: PagesCreateFolder): PagesFolder {
     const now = new Date().toISOString();
     const folder: PagesFolder = {
       id: crypto.randomUUID(),
@@ -402,7 +381,7 @@ export class PagesStore extends PagesGenerationStore {
     return fromFolderRow(row, this.partition);
   }
 
-  updateFolder(id: string, patch: { title?: string }): PagesFolder {
+  updateFolder(id: string, patch: Omit<PagesUpdateFolder, "id">): PagesFolder {
     const current = this.getFolder(id);
     const next: PagesFolder = {
       ...current,
@@ -463,17 +442,13 @@ function fromFolderRow(row: SqlRow, partition: string): PagesFolder {
 }
 
 export function normalizeGoalId(value: string | undefined): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw pagesErrors.invalid("Goal 须为文字");
-  const id = value.trim();
+  const id = value?.trim() ?? "";
   if (id.length > 80) throw pagesErrors.invalid("Goal 标识过长");
   return id;
 }
 
 function normalizeFolderId(value: string | undefined, store: PagesStore): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw pagesErrors.invalid("文件夹须为文字");
-  const id = value.trim();
+  const id = value?.trim() ?? "";
   if (!id) return "";
   store.getFolder(id);
   return id;

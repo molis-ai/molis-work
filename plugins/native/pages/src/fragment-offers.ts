@@ -1,3 +1,4 @@
+import type { PagesAiRequest, PagesGenerate } from "./action-schema.js";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
@@ -56,7 +57,7 @@ export const PAGES_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
   { offer_id: "translate_new", title: "整篇翻译成新文档", intent: "rewrite", apply: "result", hint: "把整篇翻译成另一种语言，确认后存为新文档，原文不变", action: ai, granularities: ["object"] },
 ];
 
-const COMMAND: Readonly<Record<string, { command: string; style?: string }>> = {
+const COMMAND: Readonly<Record<string, Pick<PagesAiRequest, "command" | "style">>> = {
   explain: { command: "explain" }, counter: { command: "counter" }, reader: { command: "reader" }, coach: { command: "coach" },
   expand: { command: "expand" }, continue: { command: "continue" }, actions: { command: "actions" }, bullets: { command: "bullets" },
   summarize: { command: "summarize" }, outline: { command: "outline" },
@@ -114,7 +115,7 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
 }
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
-function synthesizeInput(input: FragmentOffersInput): unknown {
+function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
   const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
     entry_id: `pages:${target.ref!.id}`, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
     body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),

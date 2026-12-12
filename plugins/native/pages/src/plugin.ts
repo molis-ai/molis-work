@@ -8,7 +8,8 @@ import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type Pages
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
 import { pagesErrors } from "./error.js";
-import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
+import type { PagesImportFile } from "./action-schema.js";
+import { preparePagesImport, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
 import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
@@ -104,7 +105,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const pageRequest = ({ query }: PluginRouteRequest) => ({
     ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),

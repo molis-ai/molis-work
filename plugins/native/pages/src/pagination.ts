@@ -7,9 +7,7 @@ export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
 
 export function pageSize(input: PageRequest): number {
-  const size = input.page_size ?? 50;
-  if (!Number.isInteger(size) || size < 1) throw pagesErrors.invalid("每页条数须为正整数");
-  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
+  return Math.min(input.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
 }
 
 type Row = Readonly<Record<string, unknown>>;

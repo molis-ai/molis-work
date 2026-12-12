@@ -19,7 +19,7 @@ export interface OnboardingTaker<K extends OnboardingMaterialKind = OnboardingMa
   readonly plugin_id: string;
   /** The workbench surface for the link to the result. */
   readonly surface: string;
-  /** The plugin's name for the page (`pluginDisplayName`): a built-in's in the current language, otherwise the Manifest's `name`. */
+  /** The plugin's name for the page in the current language (`pluginDisplayName`), whoever built the plugin. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
   readonly take: OnboardingTakes[K];

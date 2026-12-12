@@ -1,12 +1,14 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // BCC-09 (N44/BL-943): after a display read, an enable/hide/disable submitted through the current owner is consumed by the next
 // display or target path; queued rounds share only what queued before the read began, and a late/failed/closed read never revives a
 // stopped plugin.
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { memorySceneChoices, onPluginChanged, watchPluginManifests, PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
@@ -14,6 +16,7 @@ import { registration as feed } from "@molis-ai/molis-work-plugin-feed/registrat
 import { createSchedulePlugin, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // RAC-1120 (T-007, R-70 / BL-813): the enablement refresh each project request runs used to stop every switched-off plugin it still
@@ -104,7 +107,7 @@ async function projectRefreshFixture(t: TestContext, title: string) {
     assert.ok(id);
     return id;
   };
-  return { state, platformOf, db, page, refresh: state.refreshEnablement, membership, setMember, events, installId };
+  return { home, state, platformOf, db, page, refresh: state.refreshEnablement, membership, setMember, events, installId };
 }
 
 const startHooks = new WeakMap<TestContext, Map<string, (context: PluginStartContext) => void | Promise<void>>>();
@@ -130,6 +133,59 @@ function beforeStart(t: TestContext, entry: Pick<BuiltinPluginEntry, "manifest">
   }
   hooks.set(entry.manifest.plugin_uuid, before);
 }
+
+test("a partition announces one change after its starts, with declarations readable during the round", async t => {
+  const f = await projectRefreshFixture(t, "Plugin changes");
+  const ids = [feed.manifest.plugin_uuid, schedule.manifest.plugin_uuid];
+  for (const id of ids) await f.setMember(id, false);
+  assert.deepEqual(await f.refresh(), []);
+  for (const id of ids) await f.setMember(id, true);
+
+  const scene = { ...feed.manifest, plugin_uuid: testPluginUuid("round"), memory_scene: "round-notes" };
+  const visible = () => memorySceneChoices(f.home).some(row => row.scene === scene.memory_scene);
+  assert.equal(visible(), false);
+  let changes = 0;
+  const stop = onPluginChanged(() => changes++);
+  t.after(stop);
+  const entered = deferred(), release = deferred();
+  let withdraw!: () => void;
+  beforeStart(t, feed, async () => {
+    withdraw = watchPluginManifests({ alive: () => true, knownPluginIds: () => [scene.plugin_uuid], effectiveManifests: () => [scene] }, null, f.home);
+    t.after(withdraw);
+    entered.resolve();
+    await release.promise;
+  });
+  const round = f.refresh();
+  try {
+    await Promise.race([entered.promise, round.then(() => assert.fail("start hook not reached"))]);
+    assert.equal(changes, 0);
+    assert.equal(visible(), true, "a concurrent reader sees the new declaration before notification");
+  } finally { release.resolve(); }
+  assert.deepEqual(await round, []);
+  for (const id of ids) assert.equal(f.platformOf(id)?.supervisor.state(id)?.status, "running");
+  assert.equal(changes, 1);
+  withdraw();
+  assert.equal(changes, 2, "a change outside the round is delivered synchronously");
+  assert.equal(visible(), false);
+});
+
+test("a failed round still announces its changes and a later callback announces its own", async t => {
+  const home = join(tmpdir(), "plugin-change-round");
+  const resume = deferred();
+  let later!: Promise<void>, changes = 0;
+  t.after(onPluginChanged(() => changes++));
+  const failure = new Error("start interrupted");
+  await assert.rejects(inPluginChangeRound(home, async () => {
+    pluginChanged(home);
+    pluginChanged(home);
+    later = resume.promise.then(() => pluginChanged(home));
+    throw failure;
+  }), failure);
+  assert.equal(changes, 1);
+  resume.resolve();
+  await later;
+  assert.equal(changes, 2);
+});
 
 test("SPC-C08 a failed membership enable recovers on the existing project page, leaving an unrelated crash alone", async t => {
   let failStart = false;

@@ -24,7 +24,7 @@ import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { hasStoredPackage, isPendingUninstall, isPersonalScopePackage, sameInstalledRelease, type InstalledPackageControl, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { PluginPackageStore } from './plugin-package-store.js';
-import { installedLifecycle, onlyOne, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
+import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
@@ -140,8 +140,12 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (personal === undefined) personalReleases.set(key, personal = isPersonalScopePackage(packages.installedManifest(row)));
     return personal;
   };
+  const installedPackage = (pluginId: string) => {
+    const row = platform.installRecords.get(pluginId);
+    return row?.plugin_id === pluginId && hasStoredPackage(row) && row.state !== 'uninstalled' ? row : undefined;
+  };
   const personalPack = (pluginId: string) => {
-    const row = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
+    const row = installedPackage(pluginId);
     return !!row && personalRow(row);
   };
   const listedHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
@@ -164,13 +168,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
     return host.openPluginInstance(pluginId, projectId, installId);
   };
-  // Only a stored package is this host's (`ours`, `isPendingUninstall`): the built-ins beside it in the same assembly are passed over before
-  // their instance is looked up, so one listing reads each package's own instance once, not every built-in's whole list again.
-  const listed = installedRecords(() => platform.runtime.list().filter(hasStoredPackage).map(row => {
-    const own = partitionHost()?.platform(row.plugin_id, projectId);
-    return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
-  }), record => hasStoredPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
-  const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();
   // Taken out of this partition by a membership change (not uninstalled, not switched off): the only revoked ones a rejoin starts again.
@@ -185,8 +182,16 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (row) owned.add(row.plugin_id);
     return row;
   };
-  const records = () => listed.records().map(own);
-  const recordFor: typeof listed.recordFor = (pluginId, retryUninstall) => own(listed.recordFor(pluginId, retryUninstall));
+  // Membership belongs to the partition, lifecycle to its instance. A pending uninstall is retried from its Home row.
+  const current = (row: PluginInstanceRecord) => partitionHost()?.platform(row.plugin_id, projectId)?.installRecords.get(row.install_id) ?? row;
+  const visible = (row: PluginInstanceRecord) => row.state !== 'uninstalled' && (listedHere(row.plugin_id) || membershipRead && personalRow(row));
+  const records = () => platform.runtime.list().filter(hasStoredPackage).map(current).filter(visible).map(own);
+  const pendingUninstalls = () => platform.runtime.list().filter(isPendingUninstall);
+  const recordFor = (pluginId: string, retryUninstall = false) => {
+    const row = platformNow(pluginId).installRecords.get(pluginId);
+    if (row?.plugin_id !== pluginId || !hasStoredPackage(row)) return;
+    if (visible(row) || retryUninstall && isPendingUninstall(row)) return own(row);
+  };
   const packagedFor = packagedReleases(packages);
   const releaseFor = (pluginId: string): InstalledRelease | undefined => {
     const record = recordFor(pluginId);
@@ -319,7 +324,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         here.supervisor.revoke(pluginId);
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
         // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.
-        for (const row of here.runtime.list().filter(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state === 'running')) {
+        const row = here.installRecords.get(pluginId);
+        if (row?.plugin_id === pluginId && hasStoredPackage(row) && row.state === 'running') {
           await here.runtime.stop(row.install_id).catch((error: unknown) => {
             if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
           });
@@ -373,7 +379,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
        */
       installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string, newInstallation: boolean) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
         const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged.manifest;
-        const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && hasStoredPackage(item) && item.state !== 'uninstalled');
+        const standing = installedPackage(pluginId);
         const wasPersonal = standing && isPersonalScopePackage(packages.installedManifest(standing));
         const elsewhere = !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
@@ -494,15 +500,6 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
   return { platform, actions: resolvedActions };
 }
 
-/** The host's own rows of the Runtime (`ours`), never an uninstalled one; `retryUninstall` also finds the one tombstone whose clean-up did not finish (BL-915). */
-function installedRecords(list: () => PluginInstanceRecord[], ours: (record: PluginInstanceRecord) => boolean) {
-  const records = () => list().filter(item => ours(item) && item.state !== 'uninstalled');
-  const pendingUninstalls = () => list().filter(isPendingUninstall);
-  const recordFor = (pluginId: string, retryUninstall = false) => records().find(item => item.plugin_id === pluginId)
-    ?? (retryUninstall ? onlyOne(pendingUninstalls().filter(item => item.plugin_id === pluginId)) : undefined);
-  return { records, pendingUninstalls, recordFor };
-}
-
 /** A package's release, read back (and checked again) from the Home's package store the first time an installation asks for it. */
 function packagedReleases(packages: PluginPackageStore) {
   const loaded = new Map<string, InstalledRelease>();
@@ -561,7 +558,7 @@ function installedPackageRecovery(ctx: {
       }
       // Already started on the same release inside the unified `PartitionPluginAssembly` (e.g. by `openPartition` / `reconcile` or a concurrent caller).
       const liveState = platform.supervisor.state(record.plugin_id);
-      const liveRow = platform.runtime.list().find(item => item.install_id === record.install_id);
+      const liveRow = platform.installRecords.get(record.install_id);
       if (liveState?.status === 'running' && liveRow?.package_digest === record.package_digest) {
         assertCurrent?.();
         await ctx.expose(release);

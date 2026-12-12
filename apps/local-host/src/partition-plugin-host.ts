@@ -13,6 +13,7 @@ import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-con
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
+import { inPluginChangeRound } from "./plugin-manifest-changes.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
@@ -27,7 +28,7 @@ import {
 import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PartitionPluginEntry, PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
-import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { partitionPluginMembers, withPartitionMembershipCatalog, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
@@ -720,7 +721,9 @@ export class PartitionPluginHost {
    */
   refresh(partitionId: string, reason: "open" | "refresh" = "refresh"): Promise<ProjectPluginRefreshResult> {
     // One round at a time per partition, so an earlier start cannot outlive a later stop.
-    const next = (this.rounds.get(partitionId) ?? Promise.resolve()).then(() => this.reconcile(partitionId, reason));
+    const next = (this.rounds.get(partitionId) ?? Promise.resolve())
+      .then(() => inPluginChangeRound(this.home, () =>
+        withPartitionMembershipCatalog(this.home, () => this.reconcile(partitionId, reason))));
     const tail = next.then(() => undefined, () => undefined);
     this.rounds.set(partitionId, tail);
     void tail.then(() => { if (this.rounds.get(partitionId) === tail) this.rounds.delete(partitionId); });

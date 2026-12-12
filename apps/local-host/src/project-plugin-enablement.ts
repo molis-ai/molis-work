@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
@@ -16,6 +17,25 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
  */
 export type PartitionMembershipRead<T> = { readonly state: "known"; readonly value: T } | { readonly state: "unknown" } | { readonly state: "every" };
 
+interface MembershipRound {
+  home: string;
+  runner: ReturnType<typeof pluginCatalogFor>;
+  catalog?: MolisWorkProjectCatalog;
+  membership?: { partitionId: string; stamp: string; value: PartitionPluginMembershipSet };
+}
+const membershipCatalog = new AsyncLocalStorage<MembershipRound>();
+
+/** Borrow one connection for the round. After each await, membership is still read live, including at lease acquisition. */
+export async function withPartitionMembershipCatalog<T>(home: string, run: () => Promise<T>): Promise<T> {
+  const runner = pluginCatalogFor(home);
+  if (!runner) return run();
+  return runner({ homeDirectory: home }, async catalog => {
+    const loan: MembershipRound = { home, runner, catalog };
+    try { return await membershipCatalog.run(loan, run); }
+    finally { loan.catalog = undefined; loan.membership = undefined; }
+  });
+}
+
 /** Reads a partition's membership from the Home's project catalog; `read` answers null when the catalog does not list the partition. */
 export async function readPartitionMembership<T>(
   home: string,
@@ -24,7 +44,12 @@ export async function readPartitionMembership<T>(
 ): Promise<PartitionMembershipRead<T>> {
   const catalog = pluginCatalogFor(home);
   if (!catalog) return { state: everyWithoutCatalog || everyShippedPluginWithoutCatalog(home) ? "every" : "unknown" };
-  const value = await catalog({ homeDirectory: home }, value => read(value));
+  const loan = membershipCatalog.getStore();
+  let value: T | null;
+  if (loan?.home === home && loan.runner === catalog && loan.catalog) {
+    loan.catalog.assertCurrentSchema();
+    value = read(loan.catalog);
+  } else value = await catalog({ homeDirectory: home }, read);
   return value === null ? { state: "unknown" } : { state: "known", value };
 }
 
@@ -42,11 +67,17 @@ export async function readPartitionPluginMembershipSet(
 ): Promise<PartitionMembershipRead<PartitionPluginMembershipSet>> {
   if (!home) return { state: "unknown" };
   return readPartitionMembership(home, catalog => {
+    const round = membershipCatalog.getStore();
+    const stamp = round?.catalog === catalog ? catalog.catalogDataStamp() : null;
+    const kept = round?.membership;
+    if (kept?.partitionId === partitionId && kept.stamp === stamp) return kept.value;
     if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
     const membership = catalog.projectPluginMembership(partitionId);
     const members = new Set(membership.plugins);
     const disabled = new Set(catalog.disabledPartitionPlugins(partitionId));
-    return { members, disabled };
+    const value = { members, disabled };
+    if (round && stamp !== null && catalog.catalogDataStamp() === stamp) round.membership = { partitionId, stamp, value };
+    return value;
   }, everyWithoutCatalog);
 }
 
@@ -124,8 +155,9 @@ export function changedProjectPluginEnablement(before: readonly string[], after:
 }
 
 /** Only uninstall suppresses project startup (BL-755, Root choice A). Stored disabled records are retried under their existing grants. */
-export function installationSwitchedOff(platform: Pick<PluginPlatform, "runtime">, pluginId: string): boolean {
-  return platform.runtime.list().some(record => record.plugin_id === pluginId && record.state === "uninstalled");
+export function installationSwitchedOff(platform: Pick<PluginPlatform, "installRecords">, pluginId: string): boolean {
+  const record = platform.installRecords.get(pluginId);
+  return record?.plugin_id === pluginId && record.state === "uninstalled";
 }
 
 /** One switch a refresh could not finish; only `ProjectPluginRefreshResult` leaves this module. */

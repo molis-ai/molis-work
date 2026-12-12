@@ -29,9 +29,6 @@ export class GoalEventReads {
   listEvents(projectId: string, goalId: string, query: GoalEventListQuery = {}): GoalEventListPage {
     this.context.requireGoal(projectId, goalId);
     const afterCursor = query.after_cursor ?? 0;
-    if (!Number.isInteger(afterCursor) || afterCursor < 0) {
-      throw goalErrors["goals.event_list.invalid_cursor"]("分页游标必须是非负整数");
-    }
     const limit = query.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
@@ -93,14 +90,10 @@ export class GoalEventReads {
 
   private latestWorkEventRows(projectId: string, goalId: string, query: GoalEventHistoryQuery) {
     this.context.requireGoal(projectId, goalId);
-    const beforeCursor = query.before_cursor;
-    if (beforeCursor != null && (!Number.isInteger(beforeCursor) || beforeCursor < 1)) {
-      throw goalErrors["goals.event_list.invalid_cursor"]("最新页游标必须是正整数");
-    }
     const limit = query.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
     }
-    return this.records.workEvents.listLatestWorkEvents(goalId, beforeCursor ?? null, limit);
+    return this.records.workEvents.listLatestWorkEvents(goalId, query.before_cursor ?? null, limit);
   }
 }

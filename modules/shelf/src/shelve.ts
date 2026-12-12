@@ -19,10 +19,6 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
   const source = input.artifact_source;
   const provenance = source ? { artifact_source: { ...source, reference: { version_uuid: source.reference.version_uuid } } } : {};
   if (referenceOnly) {
-    const sizeBytes = input.size_bytes;
-    if (typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
-      throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
-    }
     const item: StoredItem = {
       item_id: itemId,
       ...provenance,
@@ -31,7 +27,7 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
       name: filename,
       relative_path: "",
       mime: input.mime || mimeFor(kind, filename),
-      size_bytes: sizeBytes,
+      size_bytes: input.size_bytes ?? 0,
       origin_hash: "",
       copy_hash: "",
       origin_realpath: null,

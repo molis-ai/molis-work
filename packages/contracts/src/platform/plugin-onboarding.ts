@@ -110,7 +110,7 @@ export interface OnboardingDraftBatch {
 }
 
 export interface OnboardingDraftGetInput { readonly ids: readonly string[] }
-export interface OnboardingDraftKeepInput { readonly id: string; readonly expected_revision: number; readonly keep: readonly string[] }
+export interface OnboardingDraftKeepInput { readonly id: string; readonly keep: readonly string[] }
 
 const batchId = text;
 const ONBOARDING_DRAFT_BATCH_SCHEMA = closed({
@@ -133,6 +133,6 @@ export const ONBOARDING_DRAFT_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_B
 export const ONBOARDING_DRAFT_GET_INPUT_SCHEMA = closed({ ids: { type: "array", minItems: 1, items: batchId } } as const);
 export const ONBOARDING_DRAFT_GET_RESULT_SCHEMA = closed({ batches: { type: "array", items: ONBOARDING_DRAFT_BATCH_SCHEMA } });
 export const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA = closed({
-  id: batchId, expected_revision: { type: "integer", minimum: 0 }, keep: { type: "array", items: text },
+  id: batchId, keep: { type: "array", items: text },
 } as const);
 export const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA = closed({ batch: ONBOARDING_DRAFT_BATCH_SCHEMA });

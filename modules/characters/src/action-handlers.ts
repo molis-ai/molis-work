@@ -1,13 +1,13 @@
 import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
+import { characterErrors, type CharacterDefaultSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
   type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
-import type { CharacterCreateInput, CharacterExecutionInput, CharacterLaunchInput, CharacterRunsInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
+import type { CharacterCreateInput, CharacterExecutionInput, CharacterImportFileInput, CharacterImportInput, CharacterLaunchInput, CharacterRunsInput, CharacterSourceFileInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersService } from "./service.js";
 import { characterActionUsages } from "./usages.js";
 
@@ -79,16 +79,12 @@ function importHandlers(drafts: CharactersService, projectId: string, imports: (
       return imports().runs(input.id).then(runs => ({ runs }));
     },
     discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
-    importFile: (input: Record<string, unknown>) => imports().previewFile(input.candidate_id as string, input),
-    import: async (input: Record<string, unknown>) => {
-      const existing = input.existing as { character_id: string } | undefined;
-      return write(() => {
-        const snapshot = imports().source(String(input.candidate_id));
-        const result = drafts.import(snapshot, input.selection as CharacterImportSelection, existing);
-        return { ...result, character: characterBrowserPreview(result.character) };
-      }, existing?.character_id);
-    },
-    sourceFile: (input: Record<string, unknown>) => characterFilePreview(drafts.get(String(input.id))?.import_snapshot, input),
+    importFile: (input: CharacterImportFileInput) => imports().previewFile(input),
+    import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
+      const result = drafts.import(imports().source(candidate_id), selection, existing);
+      return { ...result, character: characterBrowserPreview(result.character) };
+    }, existing?.character_id),
+    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
     kitReport: async (): Promise<KitReport> => {
       const catalog = drafts.roles.catalog(projectId, drafts.list());
       const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports)));

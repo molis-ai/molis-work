@@ -118,8 +118,7 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
       : [];
     if (!allowed.includes(source)) throw documentErrors.source_invalid("请选择支持的文档来源");
     const url = requiredString(input.url, "请输入文档链接", 4096);
-    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接", 100);
-    document = await ports.readExternal({ source, url, ...(connection_id ? { connection_id } : {}) });
+    document = await ports.readExternal({ source, url, ...(input.connection_id === undefined ? {} : { connection_id: input.connection_id }) });
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
   if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("没有读到可导入的正文；请检查文档内容与访问权限");

@@ -157,7 +157,6 @@ async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<She
 export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
   const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) => {
     const targetIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
-    if (!targetIds.length) throw shelfErrors.invalid("请选择动作和材料");
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
@@ -224,10 +223,8 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
       if (input.reference_only === true) {
         if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("只有本人操作可以登记仅引用大文件");
-        if (!filename || input.size_bytes === undefined || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
-          throw shelfErrors.invalid("仅引用材料缺少有效的文件名或大小");
-        }
-        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
+        if (!filename) throw shelfErrors.invalid("请选择要加入的文件");
+        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes ?? 0, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
       }
       if (!filename || !input.bytes_base64) throw shelfErrors.invalid("请选择要加入的文件");
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };

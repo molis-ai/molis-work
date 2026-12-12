@@ -174,7 +174,7 @@
     "images.cap.jobs-delete.title": "画像生成履歴を削除",
     "images.cap.jobs-get.description": "指定した画像生成タスクの現在の状態と結果を確認します。提供元を再度呼び出すことはなく、データは変更しません。",
     "images.cap.jobs-get.title": "画像生成タスクを読み取る",
-    "images.cap.jobs-list.description": "このプロジェクトの生成履歴を新しい順に1ページずつ読み取ります。返されたカーソルで以前の記録を取得できます。",
+    "images.cap.jobs-list.description": "このプロジェクトの生成履歴と保存したコピーを新しい順に表示します。ページを進めると以前の記録を確認できます。",
     "images.cap.jobs-list.title": "画像生成履歴一覧",
     "images.cap.jobs-start.description": "選択して許可したサービスを使い、説明文から画像をバックグラウンドで生成します。料金がかかる場合があります。同じリクエストを再送してもタスクは重複せず、ページを閉じても生成は続きます。",
     "images.cap.jobs-start.title": "画像を生成",

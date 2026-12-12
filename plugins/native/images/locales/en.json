@@ -175,7 +175,7 @@
     "images.cap.jobs-delete.title": "Delete image generation record",
     "images.cap.jobs-get.description": "Check the current status and results of a single image generation job without calling the provider again. Read-only.",
     "images.cap.jobs-get.title": "Read image generation job",
-    "images.cap.jobs-list.description": "Read a page of this project’s generations, newest first. Use the returned cursor to see older records.",
+    "images.cap.jobs-list.description": "View this project’s generation history and saved copies, newest first. Go to the next page to see older records.",
     "images.cap.jobs-list.title": "List image generations",
     "images.cap.jobs-start.description": "Generate an image in the background with a service you selected and authorized. Charges may apply. Retrying the same request won’t create a duplicate job. Closing the page won’t cancel generation.",
     "images.cap.jobs-start.title": "Generate image",

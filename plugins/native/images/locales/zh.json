@@ -174,7 +174,7 @@
     "images.cap.jobs-delete.title": "删除生图记录",
     "images.cap.jobs-get.description": "查询单条图片生成任务的当前状态与结果，不会重新调用生图服务商；不修改内容。",
     "images.cap.jobs-get.title": "读取生图任务",
-    "images.cap.jobs-list.description": "从新到旧读取本项目的一页生成记录，可用返回的下一页标记继续查看更早的记录。",
+    "images.cap.jobs-list.description": "按时间从新到旧查看本项目的生成记录和另存的副本，可继续翻页查看更早的记录。",
     "images.cap.jobs-list.title": "生图记录列表",
     "images.cap.jobs-start.description": "用你选定并授权的服务在后台按描述生成图片，服务可能计费。重试同一请求不会重复创建任务，关闭页面也不会取消生成。",
     "images.cap.jobs-start.title": "生成图片",

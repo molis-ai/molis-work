@@ -129,7 +129,7 @@ export const pagesActions = {
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
   artifactDiff: define<InferActionInput<typeof artifactDiffInput>, PagesVersionDiffResult>("artifacts.diff",
-    "对比文档固定版本", "逐段读取同一篇文档的两个固定版本，查看改动前后的文字",
+    "对比文档固定版本", "用固定版本列表中的两个 version_uuid 逐段比较同一篇文档的改动",
     "query", artifactDiffInput, artifactDiffOutput, [...read, "artifact:read"]),
   /** 「从这一版继续」 (A4b): a new document from a version of a document, or from an imported text file Pages can read. */
   // Continuing from an imported file parses it, which is a material read inside the action itself.
@@ -149,7 +149,7 @@ export const pagesActions = {
   list: define<InferActionInput<typeof pageInput>, Page<PagesRecord>>("list", "文档列表", "按游标分页读取当前项目的文档，含正文、所在文件夹与版本", "query", pageInput, pageOutput(page), read),
   folders: withAction(define<InferActionInput<typeof pageInput>, Page<PagesFolder>>("folders.list", "文件夹列表", "按名称分页读取当前项目的文档文件夹，不含其中的文档", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
   templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
-  versions: define<InferActionInput<typeof versionsInput>, Page<PagesVersionChoice>>("versions.list", "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
+  versions: define<InferActionInput<typeof versionsInput>, Page<PagesVersionChoice>>("versions.list", "固定版本列表", "从新到旧分页列出固定版本。比较时用 version_uuid，ordinal 只供显示", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
   get: withAction(define<{ id: string }, { document: PagesRecord }>("get", "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited

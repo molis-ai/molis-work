@@ -646,11 +646,16 @@ export class PersonalSync {
         const {onProgress,finish}=this.trackTransfer('conflict');
         const transfer=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress));
         try{
-          const event=await decodeContent(registration,wire,ref=>transfer.download(namespace,ref,registration.protection));check();await registration.prepare(event,{retry:true});await registration.refresh();check();await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));check();
-        }finally{
-          try{transfer.release(namespace,attachments);}catch{/* best-effort release after failure/abort */}
-          finish();
-        }
+          const event=await decodeContent(registration,wire,ref=>transfer.download(namespace,ref,registration.protection));
+          check();
+          await registration.prepare(event,{retry:true});
+          await registration.refresh();
+          check();
+          await withSyncMutation(registration,{kind:'receive',event,retry:true},check,r=>r.receive(event,{retry:true}));
+          check();
+          // Keep verified parts until the owner accepts the item, as in the regular receive path.
+          try{transfer.release(namespace,attachments);}catch{/* best-effort cleanup after commit */}
+        }finally{finish();}
       }
       failures.clear(namespace,key,direction);
     });

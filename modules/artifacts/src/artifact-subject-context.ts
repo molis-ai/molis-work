@@ -31,7 +31,7 @@ export function readSubjectArtifactEmbeds(input: {
     if (!kind || kind.proposal || edge.target.module !== "artifacts" || (edge.target.project_id != null && edge.target.project_id !== input.projectId)) return [];
     return [{ relationship: kind.role, view: {
       versions: [], ...readArtifactSelection(input.artifacts, input.projectId,
-        { artifact_id: edge.target.id, version: edge.target.version! }, input.supportedTypes),
+        { version_uuid: edge.target.id }, input.supportedTypes),
     } }];
   });
 }

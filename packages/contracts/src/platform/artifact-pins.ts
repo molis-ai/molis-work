@@ -1,9 +1,11 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { ActionError } from "./action-errors.js";
 import { retainActionAuthority } from "./action-client.js";
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord } from "../modules/artifacts.js";
+import { isUuid } from "./uuid.js";
 import type { ArtifactFileDeclaration } from "./plugin-manifest.js";
 
 /**
@@ -20,7 +22,7 @@ export interface ArtifactPinResult { artifact: ArtifactReference; recovered: boo
 const id = { type: "string", minLength: 1 } as const;
 export const ARTIFACT_PIN_INPUT_SCHEMA = { type: "object", properties: { subject_id: id }, required: ["subject_id"] } as const;
 export const ARTIFACT_PIN_OUTPUT_SCHEMA = { type: "object", properties: {
-  artifact: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] },
+  artifact: ARTIFACT_REFERENCE_SCHEMA,
   recovered: { type: "boolean" } }, required: ["artifact", "recovered"] };
 
 export function defineArtifactPinAction(capabilityId: string, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
@@ -203,8 +205,7 @@ export function defineArtifactReferrersAction(capabilityId: string, objectTitle:
     title: `引用这一版的${objectTitle}`, description: `列出链接到成果库里这一版的${objectTitle}；不修改数据。`,
     kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_REFERRERS_INPUT_TYPE, output_type: ARTIFACT_REFERRERS_OUTPUT_TYPE,
-    input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } },
-      required: ["artifact_id", "version"] } }, required: ["reference"] }),
+    input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: ARTIFACT_REFERENCE_SCHEMA }, required: ["reference"] }),
     output_schema: { type: "object", properties: { referrers: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" },
       open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] } }, required: ["subject", "title", "open"] } } },
       required: ["referrers"] } } };
@@ -241,13 +242,12 @@ export function isArtifactLinkSubjectsAction(action: { input_type?: string; outp
   return action.input_type === ARTIFACT_LINK_SUBJECTS_INPUT_TYPE && action.output_type === ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE;
 }
 
-/** The version a link points at, as the 成果库 gives it out (`…/artifacts/<id>/versions/<n>`, with or without a project). */
+/** The version a link points at, as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project). */
 export function linkedArtifactVersion(href: string): ArtifactReference | null {
   let path: string;
   try { path = new URL(href, "http://molis.invalid").pathname; } catch { return null; }
-  const match = /(?:^|\/)artifacts\/([^/]+)\/versions\/([1-9]\d*)\/?$/.exec(path);
-  if (!match) return null;
-  try { return { artifact_id: decodeURIComponent(match[1]!), version: Number(match[2]) }; } catch { return null; }
+  const match = /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(path);
+  return match && isUuid(match[1]) ? { version_uuid: match[1]! } : null;
 }
 
 /** Whether a structured document (any JSON of nodes, marks and attributes) links to one version anywhere in it. */
@@ -257,7 +257,7 @@ export function linksToArtifactVersion(value: unknown, reference: ArtifactRefere
   for (const [key, item] of Object.entries(value)) {
     if ((key === "href" || key === "url") && typeof item === "string") {
       const linked = linkedArtifactVersion(item);
-      if (linked && linked.artifact_id === reference.artifact_id && linked.version === reference.version) return true;
+      if (linked && linked.version_uuid === reference.version_uuid) return true;
     } else if (linksToArtifactVersion(item, reference)) return true;
   }
   return false;

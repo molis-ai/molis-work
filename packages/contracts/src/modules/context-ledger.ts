@@ -16,7 +16,10 @@ export interface ObjectRef {
    */
   module: "artifacts" | "private-work-context" | "projects" | "assistant" | "plugins" | "agent-host";
   id: string;
-  /** null means an identity reference, not an invented historical version. Artifacts require a version. */
+  /**
+   * null means an identity reference, not an invented historical version. A 成果 is named by its version's UUID in `id`, which is already
+   * one exact version, so its `version` is null.
+   */
   version: number | null;
   /** The owner's own revision when it is not a counter (an opaque token). Compared exactly, never interpreted. */
   revision?: string;

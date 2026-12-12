@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type {
   ContextAccess, ContextEdge, ContextEdgeInput, ContextEdgeQuery, ContextLedgerApi, ContextLedgerRelationReader, ContextScope, ObjectRef,
 } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -103,7 +104,7 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
   private checkRef(access: ContextAccess, ref: ObjectRef): void {
     if (!sameScope(access.scope, ref.scope)) throw ledgerErrors.scope_mismatch("跨分区引用不能进入同一关系记录");
     if (!ref.id.trim() || (ref.version !== null && (!Number.isSafeInteger(ref.version) || ref.version < 1))
-      || (ref.module === "artifacts" && ref.version === null) || (ref.plugin_id !== undefined && (ref.module !== "plugins" || !ref.plugin_id.trim()))) {
+      || (ref.module === "artifacts" && (ref.version !== null || !isUuid(ref.id))) || (ref.plugin_id !== undefined && (ref.module !== "plugins" || !ref.plugin_id.trim()))) {
       throw ledgerErrors.invalid_reference("对象引用必须具有有效身份；成果必须指定精确版本");
     }
   }

@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import { ActionError } from "./action-errors.js";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
@@ -201,7 +202,7 @@ type RelationOutput<R extends PlacementRelationRole> = R extends "candidates" ? 
  * in every page bundle that imports this module, used or not.
  */
 function relationMaterialRefSchema(): object {
-  const version = { type: "object", properties: { artifact_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
+  const version = ARTIFACT_REFERENCE_SCHEMA;
   return { type: "object", properties: {
     subject: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] },
     pin: { oneOf: [

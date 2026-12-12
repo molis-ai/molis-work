@@ -24,7 +24,7 @@ export interface OwnerVersionIndexInput {
   readonly version: PluginFixedVersion;
 }
 
-/** The registration that indexes one owner-kept version. */
+/** The registration that indexes one owner-kept version. An object with no revision of its own stands at its content's digest. */
 export function ownerVersionRegistration(input: OwnerVersionIndexInput): RegisterArtifactVersionInput {
   const version = input.version;
   return {
@@ -33,7 +33,7 @@ export function ownerVersionRegistration(input: OwnerVersionIndexInput): Registe
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
     producer: { plugin_id: input.owner_plugin_id, binding_signature: input.owner_binding_signature },
     content: { kind: "reference", content_ref: version.version_uuid, digest: `sha256:${version.sha256}`, size_bytes: version.size },
-    origin: { kind: "pinned", subject: { kind: version.object_kind, id: version.object_id }, revision: version.source_revision ?? "" },
+    origin: { kind: "pinned", subject: { kind: version.object_kind, id: version.object_id }, revision: version.source_revision ?? version.sha256 },
     title: version.title, media_type: version.media_type, supersedes_version: null,
   };
 }

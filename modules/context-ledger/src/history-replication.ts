@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type {ContextEdge,ContextHistoryReplication,ContextScope,ObjectRef} from '@molis-ai/molis-work-contracts/modules/context-ledger';
 import {ContextLedgerRepository,type ContextLedgerDatabase} from './repository.js';
 import {sameRef} from './service.js';
@@ -20,7 +21,7 @@ function reference(input:unknown,scope:ContextScope):ObjectRef {
   if(!['artifacts','private-work-context','projects','assistant','plugins'].includes(String(ref.module))||!text(ref.id)
     ||(ref.plugin_id!==undefined&&(ref.module!=='plugins'||!text(ref.plugin_id)))
     ||s.kind!==scope.kind||s.id!==scope.id||(ref.version!==null&&(!Number.isSafeInteger(ref.version)||Number(ref.version)<1))
-    ||(ref.module==='artifacts'&&ref.version===null)||(ref.revision!==undefined&&!text(ref.revision))
+    ||(ref.module==='artifacts'&&(ref.version!==null||!isUuid(ref.id)))||(ref.revision!==undefined&&!text(ref.revision))
     ||(ref.project_id!==undefined&&ref.project_id!==null&&!text(ref.project_id))||(ref.object_type!==undefined&&!text(ref.object_type)))throw ledgerErrors.invalid_reference('同步引用的归属或版本无效');
   return input as ObjectRef;
 }

@@ -134,11 +134,9 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       walk(api.query, manifest.artifacts.consumes, page => {
         listed.push(...page.filter(value => !issue(value, "artifact")).map(value => summary(value, "artifact", "title" in value ? value.title : null)));
       });
+      // A process item and a 成果 never share a version UUID (each store names its own), so the two lists cannot name one version twice.
       walk(process.query, manifest.process_items?.consumes ?? [], page => {
-        // Even a rejected artifact owns its fixed reference ahead of a process item. Ask for exact existence, never its body.
-        const reserved = new Set(api.query.existingReferences(project_id, page).map(referenceKey));
-        listed.push(...page.filter(value => !reserved.has(referenceKey(value)) && !issue(value, "process_item"))
-          .map(value => summary(value, "process_item", value.metadata.title)));
+        listed.push(...page.filter(value => !issue(value, "process_item")).map(value => summary(value, "process_item", value.metadata.title)));
       }, actor_id);
       requirePermission("artifact:read");
       return listed;
@@ -191,8 +189,7 @@ function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "produ
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }
 
-const referenceKey = (value: Pick<ProcessItemRecord, "artifact_id" | "version">) => JSON.stringify([value.artifact_id, value.version]);
 function summary(value: ProcessItemRecord | ArtifactVersionRecord, kind: PluginConsumableVersion["kind"], title: unknown): PluginConsumableVersion {
-  return { ...referenceInput(value), kind, artifact_type_id: value.artifact_type_id, schema_version: value.schema_version,
+  return { ...referenceInput(value), artifact_id: value.artifact_id, version: value.version, kind, artifact_type_id: value.artifact_type_id, schema_version: value.schema_version,
     title: typeof title === "string" && title.trim().length > 0 ? title : null, producer_plugin_id: value.producer_plugin_id };
 }

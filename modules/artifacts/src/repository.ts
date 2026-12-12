@@ -233,12 +233,12 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
   }
 
   existingReferences(projectId: string, references: readonly ArtifactReference[]): ArtifactReference[] {
-    return this.db.prepare(`SELECT version.artifact_id, version.version FROM ${this.tables.versions} version
+    return this.db.prepare(`SELECT version.version_uuid FROM ${this.tables.versions} version
       JOIN ${this.tables.identities} identity
         ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE identity.project_id = ? AND version.visibility = ? AND (version.artifact_id, version.version) IN
-        (SELECT json_extract(value, '$.artifact_id'), json_extract(value, '$.version') FROM json_each(?))
-      ORDER BY version.artifact_id, version.version LIMIT 200`).all(projectId, this.tables.visibility, JSON.stringify(references)) as ArtifactReference[];
+      WHERE identity.project_id = ? AND version.visibility = ? AND version.version_uuid IN
+        (SELECT json_extract(value, '$.version_uuid') FROM json_each(?))
+      ORDER BY version.version_uuid LIMIT 200`).all(projectId, this.tables.visibility, JSON.stringify(references)) as ArtifactReference[];
   }
 
   insertVersion(record: R): void {

@@ -5,7 +5,9 @@ import type {
 import type { ArtifactLineHead } from "./artifact-pins.js";
 
 /** What a Plugin writes for one version, in either store; identity, owner and producer come from the Host. */
-export interface PluginProcessItemInput extends ArtifactReference {
+export interface PluginProcessItemInput {
+  artifact_id: string;
+  version: number;
   artifact_type_id: string;
   schema_version: number;
   content: ArtifactContentInput;
@@ -27,6 +29,8 @@ export interface PluginProcessItemHead { version: number }
 
 /** A consumable fixed version's summary, without content, owner or storage details. */
 export interface PluginConsumableVersion extends ArtifactReference {
+  artifact_id: string;
+  version: number;
   kind: "artifact" | "process_item";
   artifact_type_id: string;
   schema_version: number;

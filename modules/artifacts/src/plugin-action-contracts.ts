@@ -2,7 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginConsumableFilter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { id, version, text, record, processRecord, reference, origin } from "./plugin-action-schemas.js";
+import { id, version, text, record, processRecord, reference, origin, uuid } from "./plugin-action-schemas.js";
 
 const versionProperties = { artifact_id: id, version, artifact_type_id: id, schema_version: version,
   content: { oneOf: [object({ kind: { const: "inline" }, payload: {} }), object({ kind: { const: "reference" }, content_ref: id,
@@ -22,14 +22,15 @@ export const pluginArtifactContracts = {
   record: { input: object(versionProperties, versionRequired), output: result(processRecord) },
   "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version })) },
   "process-own": { input: reference, output: nullable(processRecord) },
-  list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ artifact_id: id, version, kind: { enum: ["artifact", "process_item"] },
+  list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ version_uuid: uuid, artifact_id: id, version, kind: { enum: ["artifact", "process_item"] },
     artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },
 };
 
 export type PluginArtifactActionInput<Operation extends keyof typeof pluginArtifactContracts> = InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>;
 
 // Project before validating: Javascript callers cannot replace trusted identity or add authority.
-export const referenceInput = (value: ArtifactReference): ArtifactReference => ({ artifact_id: value.artifact_id, version: value.version });
+export const referenceInput = (value: ArtifactReference): ArtifactReference => ({ version_uuid: value.version_uuid });
+const lineInput = (value: { artifact_id: string; version: number }) => ({ artifact_id: value.artifact_id, version: value.version });
 const CONSUMABLE_FILTER_KEYS = new Set(["artifact_type_id", "producer_plugin_id"]);
 
 /** Strips `undefined` values from declared optional filter keys before schema validation while keeping invalid or undeclared fields intact. */
@@ -49,7 +50,7 @@ export const filterInput = (value: PluginConsumableFilter = {}): PluginConsumabl
   ...(Object.hasOwn(value, "artifact_type_id") && value.artifact_type_id !== undefined ? { artifact_type_id: value.artifact_type_id } : {}),
   ...(Object.hasOwn(value, "producer_plugin_id") && value.producer_plugin_id !== undefined ? { producer_plugin_id: value.producer_plugin_id } : {}),
 });
-export const processInput = (value: PluginArtifactActionInput<"record">): PluginArtifactActionInput<"record"> => ({ ...referenceInput(value),
+export const processInput = (value: PluginArtifactActionInput<"record">): PluginArtifactActionInput<"record"> => ({ ...lineInput(value),
   artifact_type_id: value.artifact_type_id, schema_version: value.schema_version, content: value.content,
   ...(value.metadata === undefined ? {} : { metadata: value.metadata }),
   ...(value.supersedes_version === undefined ? {} : { supersedes_version: value.supersedes_version }) });

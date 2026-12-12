@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   ArtifactConsumptionCompatibility, ArtifactConsumerType, ArtifactReference,
@@ -34,8 +35,7 @@ export function readArtifactSelection(
   return {
     selected,
     requested: reference,
-    compatibility: selected ? query.consumptionCompatibility(projectId,
-      { artifact_id: selected.artifact_id, version: selected.version }, supportedTypes) : null,
+    compatibility: selected ? query.consumptionCompatibility(projectId, { version_uuid: selected.version_uuid }, supportedTypes) : null,
   };
 }
 
@@ -47,8 +47,7 @@ export function requireArtifactAnalysisRecord(
   record: ArtifactVersionRecord | null,
   access: { project_id: string; reference: ArtifactReference },
 ): ArtifactVersionRecord {
-  if (!record || record.project_id !== access.project_id || record.artifact_id !== access.reference.artifact_id
-    || record.version !== access.reference.version) throw new ActionError("actions.subject_unavailable", "当前项目中找不到这个成果版本");
+  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "当前项目中找不到这个成果版本");
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
     throw new ActionError("actions.subject_unavailable", "这个成果版本已归档或不可用");
   }
@@ -77,7 +76,7 @@ export function artifactAnalysisContext(record: ArtifactVersionRecord, attached:
   const context = subjectContext({
     subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
     revision: JSON.stringify([record.version, record.content_digest, related]), title: record.title,
-    content: importedDocumentText(record) ?? JSON.stringify({ artifact_id: record.artifact_id, version: record.version,
+    content: importedDocumentText(record) ?? JSON.stringify({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
       artifact_type_id: record.artifact_type_id, schema_version: record.schema_version,
       producer: { plugin_id: record.producer_plugin_id,
         binding_signature: record.producer_binding_signature },
@@ -91,19 +90,14 @@ export type ArtifactBrowserRoute =
   | { readonly kind: "index"; readonly reference: null }
   | { readonly kind: "detail" | "export" | "file"; readonly reference: ArtifactReference };
 
-/** Routes require an exact producer-supplied version, never an implicit latest. */
+/** Routes name one exact version by its UUID, never an implicit latest. */
 export function matchArtifactBrowserRoute(pathname: string): ArtifactBrowserRoute | null {
   if (pathname === "/artifacts") return { kind: "index", reference: null };
-  const match = pathname.match(/^\/(api\/)?artifacts\/([^/]+)\/versions\/([^/]+)(\/export|\/file)?$/);
-  if (!match || (Boolean(match[1]) !== Boolean(match[4]))) return null;
-  if (!/^[1-9]\d*$/.test(match[3]!) || !Number.isSafeInteger(Number(match[3]))) {
-    throw artifactsErrors.reference_invalid("成果版本必须是正整数");
-  }
-  let id: string;
-  try { id = decodeURIComponent(match[2]!); }
-  catch { throw artifactsErrors.reference_invalid("成果 ID 编码无效"); }
+  const match = pathname.match(/^\/(api\/)?artifacts\/versions\/([^/]+)(\/export|\/file)?$/);
+  if (!match || (Boolean(match[1]) !== Boolean(match[3]))) return null;
+  if (!isUuid(match[2])) throw artifactsErrors.reference_invalid("成果版本编号无效");
   // `/file` hands back an imported file's original bytes (A3); `/export` the version's JSON record.
-  return { kind: match[4] === "/file" ? "file" : match[1] ? "export" : "detail", reference: { artifact_id: id, version: Number(match[3]) } };
+  return { kind: match[3] === "/file" ? "file" : match[1] ? "export" : "detail", reference: { version_uuid: match[2]! } };
 }
 
 /** Inline in the page only for raster images; everything else, SVG included, is a download. */
@@ -126,7 +120,7 @@ export function importedFileOf(artifact: ArtifactVersionRecord | null): { filena
 
 
 export function artifactVersionPath(reference: ArtifactReference): string {
-  return `/artifacts/${encodeURIComponent(reference.artifact_id)}/versions/${reference.version}`;
+  return `/artifacts/versions/${reference.version_uuid}`;
 }
 
 /** Read-only local interchange; no publication, registration or state change. */

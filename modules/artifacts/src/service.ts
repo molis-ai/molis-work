@@ -20,6 +20,7 @@ import { artifactErrors } from "./errors.js";
 import { ArtifactsRepository } from "./repository.js";
 import { normalizeRegistration } from "./registration.js";
 import { requiredText } from "./validation.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isOwnerKeptVersion, ownerLineId, ownerVersionRegistration } from "./owner-versions.js";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
@@ -85,7 +86,12 @@ export class ArtifactsService<
   }
 
   getArtifactVersion(projectId: string, reference: ArtifactReference): R | null {
-    return this.#repository.getVersion(projectId, reference.artifact_id, reference.version);
+    return this.getVersionByUuid(projectId, reference?.version_uuid);
+  }
+
+  /** One version by its line and number: the 成果库's own lists and the replicas that carry whole lines. */
+  getLineVersion(projectId: string, artifactId: string, version: number): R | null {
+    return this.#repository.getVersion(projectId, artifactId, version);
   }
 
   /** One version of the project by its UUID (batch 111): what every reference outside the 成果库 reads back by. */
@@ -155,8 +161,8 @@ export class ArtifactsService<
   }
 
   existingReferences(projectId: string, references: readonly ArtifactReference[]): ArtifactReference[] {
-    if (!Array.isArray(references) || references.length > 200 || references.some(reference => !reference || typeof reference.artifact_id !== "string" || !reference.artifact_id || !Number.isInteger(reference.version) || reference.version < 1)) throw artifactErrors["artifacts.artifact.input_invalid"]("固定引用查询必须是不超过 200 项的有效版本引用");
-    return references.length ? this.#repository.existingReferences(projectId, references.map(({ artifact_id, version }) => ({ artifact_id, version }))) : [];
+    if (!Array.isArray(references) || references.length > 200 || references.some(reference => !reference || !isUuid(reference.version_uuid))) throw artifactErrors["artifacts.artifact.input_invalid"]("固定引用查询必须是不超过 200 项的有效版本引用");
+    return references.length ? this.#repository.existingReferences(projectId, references.map(({ version_uuid }) => ({ version_uuid }))) : [];
   }
 
   consumptionCompatibility(
@@ -270,17 +276,17 @@ export class ArtifactsService<
           replayed: true,
         };
       }
-      this.#repository.markUnavailable(input.artifact_id, input.version, reason);
+      this.#repository.markUnavailable(artifact.artifact_id, artifact.version, reason);
       const at = this.now();
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${input.artifact_id}:${input.version}:unavailable`,
+        eventId: `event:${this.kind}:${artifact.artifact_id}:${artifact.version}:unavailable`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.unavailable`,
         objectType: this.kind,
-        objectId: `${input.artifact_id}@${input.version}`,
+        objectId: `${artifact.artifact_id}@${artifact.version}`,
         reason,
-        payload: { artifact_id: input.artifact_id, version: input.version },
+        payload: { artifact_id: artifact.artifact_id, version: artifact.version, version_uuid: artifact.version_uuid },
         at,
       });
       return {
@@ -302,16 +308,16 @@ export class ArtifactsService<
         };
       }
       const at = this.now();
-      this.#repository.archiveVersion(input.artifact_id, input.version, input.actor_id, at);
+      this.#repository.archiveVersion(artifact.artifact_id, artifact.version, input.actor_id, at);
       const observedEventCursor = this.options.appendEvent({
-        eventId: `event:${this.kind}:${input.artifact_id}:${input.version}:archived`,
+        eventId: `event:${this.kind}:${artifact.artifact_id}:${artifact.version}:archived`,
         projectId: input.project_id,
         actorId: input.actor_id,
         type: `${this.kind}.archived`,
         objectType: this.kind,
-        objectId: `${input.artifact_id}@${input.version}`,
+        objectId: `${artifact.artifact_id}@${artifact.version}`,
         reason: STORE_EVENT_REASONS[this.kind].archived,
-        payload: { artifact_id: input.artifact_id, version: input.version },
+        payload: { artifact_id: artifact.artifact_id, version: artifact.version, version_uuid: artifact.version_uuid },
         at,
       });
       return {
@@ -344,7 +350,7 @@ export class ArtifactsService<
   }
 
   private requireVersion(projectId: string, reference: ArtifactReference): R {
-    const artifact = this.#repository.getVersion(projectId, reference.artifact_id, reference.version);
+    const artifact = this.getVersionByUuid(projectId, reference?.version_uuid);
     if (!artifact) throw artifactErrors["artifacts.artifact.not_found"]("找不到成果版本");
     return artifact;
   }

@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA } from "../services/project-approvals.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_SUBJECT_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionSubject } from "../platform/actions.js";
@@ -40,7 +41,7 @@ export interface AcceptanceRequirementInput { id: string; statement: string; exp
 
 /** A reference only: the record stays with its owner (the 成果库, the Agent Host) and is read there. */
 export type AcceptanceEvidenceRef =
-  | { kind: "artifact_version"; artifact_id: string; version: number }
+  | { kind: "artifact_version"; version_uuid: string }
   | { kind: "command_receipt"; run_id: string; call_id: string };
 
 /** Engineering evidence and trying the product by hand are told apart and neither stands for the other (PWA-145). */
@@ -185,7 +186,7 @@ const text = { type: "string", minLength: 1 } as const;
 const id = text;
 const SUBJECT = { type: "object", properties: { provider_id: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["provider_id", "subject"] } as const;
 const EVIDENCE = { oneOf: [
-  { type: "object", properties: { kind: { const: "artifact_version" }, artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["kind", "artifact_id", "version"] },
+  { type: "object", properties: { kind: { const: "artifact_version" }, version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }, required: ["kind", "version_uuid"] },
   { type: "object", properties: { kind: { const: "command_receipt" }, run_id: id, call_id: id }, required: ["kind", "run_id", "call_id"] },
 ] } as const;
 const REQUIREMENT = { type: "object", properties: { id, statement: text, expected: text, part: text, requires_person: { type: "boolean" } },

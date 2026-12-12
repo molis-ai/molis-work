@@ -1,4 +1,5 @@
 import type { ArtifactReference } from "./artifact-reference.js";
+import { isUuid } from "../platform/uuid.js";
 import type { TextRef } from "../platform/ui-text.js";
 
 export type ArtifactJsonValue =
@@ -15,6 +16,7 @@ export type ArtifactAvailability = "available" | "unavailable";
 export type ArtifactLifecycleState = "active" | "archived";
 
 export type { ArtifactReference } from "./artifact-reference.js";
+export { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
 
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 
@@ -57,24 +59,15 @@ export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifac
   return { filename: `${artifact.title}.${text ? "txt" : "md"}`, mime: `${text ? "text/plain" : "text/markdown"}; charset=utf-8`, text: payload.content };
 }
 
-/** A subject names one immutable version, including IDs containing path or version delimiters. */
+/** A subject names one immutable version: its UUID. */
 export function artifactSubjectId(reference: ArtifactReference): string {
-  if (typeof reference.artifact_id !== "string" || !reference.artifact_id.trim()
-    || !Number.isSafeInteger(reference.version) || reference.version < 1) {
-    throw new TypeError("Artifact subject requires an ID and an exact positive version");
-  }
-  return JSON.stringify([reference.artifact_id, reference.version]);
+  if (!isUuid(reference.version_uuid)) throw new TypeError("Artifact subject requires the version's UUID");
+  return reference.version_uuid;
 }
 
-/** Reject implicit latest references and noncanonical aliases of the same subject. */
+/** The version a subject id names, or null when it is not one version's UUID (there is no implicit "latest"). */
 export function parseArtifactSubjectId(subjectId: string): ArtifactReference | null {
-  try {
-    const value: unknown = JSON.parse(subjectId);
-    if (!Array.isArray(value) || value.length !== 2 || typeof value[0] !== "string" || !value[0].trim()
-      || !Number.isSafeInteger(value[1]) || value[1] < 1) return null;
-    const reference = { artifact_id: value[0], version: value[1] as number };
-    return artifactSubjectId(reference) === subjectId ? reference : null;
-  } catch { return null; }
+  return isUuid(subjectId) ? { version_uuid: subjectId } : null;
 }
 
 export interface ArtifactProducerIdentity {
@@ -111,11 +104,9 @@ export interface ArtifactIdentityRecord {
 
 /** The fields every immutable version has, in the 成果库 and in process items alike. */
 export interface FixedVersionRecord extends ArtifactReference {
-  /**
-   * The version's own identity (batch 111): what anything outside the 成果库 keeps, as an `AssetRef`, and reads it back by. A version its
-   * owner keeps in its own library (`content_kind: "reference"`) has the owner's UUID; any other version gets one when it is registered.
-   */
-  version_uuid: string;
+  /** The line the version is on (one work object, one import) and its number on it: shown and grouped by, never what names it. */
+  artifact_id: string;
+  version: number;
   project_id: string;
   artifact_type_id: string;
   schema_version: number;
@@ -162,8 +153,13 @@ export interface ArtifactVersionRecord extends FixedVersionRecord {
 export type ProcessItemRecord = FixedVersionRecord;
 
 /** The fields every version is written with, in either store. */
-export interface RecordFixedVersionInput extends ArtifactReference {
-  /** The UUID the version already has: required for a version its owner keeps (the owner's), carried by a replica; minted otherwise. */
+export interface RecordFixedVersionInput {
+  artifact_id: string;
+  version: number;
+  /**
+   * The UUID the version already has: required for a version its owner keeps (the owner's). Otherwise it is worked out from the line, the
+   * number and the content, so the same version has the same UUID on every device.
+   */
   version_uuid?: string;
   project_id: string;
   /** Who produced this version (a person, a workflow, an Agent, an MCP client): provenance, kept as `created_by`. */

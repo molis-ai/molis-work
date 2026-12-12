@@ -9,15 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Arc, Mutex,
 };
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct WebServiceState {
-    pub(crate) owned_child: Mutex<Option<std::process::Child>>,
-    pub(crate) shutting_down: AtomicBool,
+    pub(crate) owned_child: Arc<Mutex<Option<std::process::Child>>>,
+    pub(crate) shutting_down: Arc<AtomicBool>,
 }
 
 /// Match the resident Host's first-ready budget (mcp-web-startup.ts). Cold starts
@@ -329,21 +329,43 @@ fn embedded_is_upgrade(embedded: &Program, installed: Option<&Program>) -> bool 
     }
 }
 
-fn embedded_runtime_upgrade_available(resource_dir: &Path, home: &Path) -> bool {
-    let Some((source, _)) = embedded_molis_work_source(resource_dir) else {
-        return false;
-    };
-    let Some(version) = read_runtime_version(&source.join("package.json")) else {
-        return false;
-    };
+fn read_embedded_program(resource_dir: &Path) -> Option<Program> {
+    let (source, _) = embedded_molis_work_source(resource_dir)?;
+    let version = read_runtime_version(&source.join("package.json"))?;
     let built = read_build_time(&source);
     let profile = built.as_ref().and_then(|_| read_release_profile(&source));
-    let embedded = Program {
+    Some(Program {
         version,
         built,
         profile,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum EmbeddedUse {
+    Upgrade,
+    Current,
+    Unavailable,
+}
+
+fn embedded_use(app: Option<&Program>, installed: Option<&Program>) -> EmbeddedUse {
+    let Some(app) = app else {
+        return EmbeddedUse::Unavailable;
     };
-    embedded_is_upgrade(&embedded, read_installed_program(home).as_ref())
+    if embedded_is_upgrade(app, installed) {
+        return EmbeddedUse::Upgrade;
+    }
+    // A shared version number alone is insufficient to reuse or repair a development build.
+    if app.built.is_some() && app.profile.is_some() && installed == Some(app) {
+        return EmbeddedUse::Current;
+    }
+    EmbeddedUse::Unavailable
+}
+
+impl EmbeddedUse {
+    fn needs_install(self, launcher: &Path) -> bool {
+        self == Self::Upgrade || (self == Self::Current && !launcher.is_file())
+    }
 }
 
 fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), String> {
@@ -630,7 +652,7 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
         .ok_or_else(|| text(words::SERVICE_ALL_LOCAL_PORTS_MOLIS_WORK).to_string())
 }
 
-/// Called only for an eligible install/upgrade. An owned LaunchAgent always has a receipt
+/// Called only for an eligible install/upgrade or the same build. An owned LaunchAgent always has a receipt
 /// (detectWebService). Preserve the synchronous update path for it and any running Host.
 fn embedded_start(resource_dir: &Path, home: &Path, healthy: bool) -> Option<(PathBuf, PathBuf)> {
     if healthy
@@ -686,7 +708,11 @@ fn install_after_start(resource_dir: PathBuf, home: PathBuf) {
         };
         // Recheck after acquiring the lease: another launch may already have installed
         // this build or a newer one. Failure leaves the running App intact and is retried.
-        if embedded_runtime_upgrade_available(&resource_dir, &home) {
+        let choice = embedded_use(
+            read_embedded_program(&resource_dir).as_ref(),
+            read_installed_program(&home).as_ref(),
+        );
+        if choice.needs_install(&web_launcher(&home)) {
             if let Err(error) = install_program(&resource_dir, &home, Stdio::from(lock)) {
                 eprintln!("Desktop CLI installation failed: {error}");
             }
@@ -699,26 +725,21 @@ pub(crate) fn start_molis_work_web(
     resource_dir: Option<&Path>,
     service_state: &WebServiceState,
 ) -> Result<(), String> {
-    start_with_environment(
-        resource_dir,
-        service_state,
-        thread::spawn(service_environment),
-    )
-}
-
-pub(crate) fn start_with_environment(
-    resource_dir: Option<&Path>,
-    service_state: &WebServiceState,
-    environment: thread::JoinHandle<std::collections::BTreeMap<String, String>>,
-) -> Result<(), String> {
+    let environment = thread::spawn(service_environment);
     let home = molis_work_home();
-    let mut bin = web_launcher(&home);
+    let bin = web_launcher(&home);
     adopt_endpoint_port(&home);
     let healthy_before = web_healthy();
-    let had_installed_before = read_installed_program(&home).is_some();
-    let upgrade = resource_dir.filter(|dir| embedded_runtime_upgrade_available(dir, &home));
-    let direct = upgrade.and_then(|dir| embedded_start(dir, &home, healthy_before));
-    let upgraded_runtime = if let Some(resource_dir) = upgrade.filter(|_| direct.is_none()) {
+    let installed = read_installed_program(&home);
+    let choice = embedded_use(
+        resource_dir.and_then(read_embedded_program).as_ref(),
+        installed.as_ref(),
+    );
+    let direct = resource_dir
+        .filter(|_| choice != EmbeddedUse::Unavailable)
+        .and_then(|dir| embedded_start(dir, &home, healthy_before));
+    let install = resource_dir.filter(|_| choice.needs_install(&bin));
+    let upgraded_runtime = if let Some(resource_dir) = install.filter(|_| direct.is_none()) {
         install_or_reuse_healthy(
             || install_embedded_molis_work(resource_dir, &home),
             || healthy_before && web_healthy(),
@@ -726,12 +747,9 @@ pub(crate) fn start_with_environment(
     } else {
         false
     };
-    if upgraded_runtime {
-        if had_installed_before && packaged_test_home().is_none() {
-            let _ = sync_managed_web_service_after_upgrade(&home);
-            adopt_endpoint_port(&home);
-        }
-        bin = web_launcher(&home);
+    if upgraded_runtime && installed.is_some() && packaged_test_home().is_none() {
+        let _ = sync_managed_web_service_after_upgrade(&home);
+        adopt_endpoint_port(&home);
     }
     if web_healthy() {
         if !web_desktop_ready() {
@@ -742,15 +760,7 @@ pub(crate) fn start_with_environment(
         }
         return Ok(());
     }
-    if direct.is_none() && !bin.is_file() {
-        if let Some(resource_dir) = resource_dir {
-            // A first-run App can seed its self-contained Runtime. Existing installs are
-            // only replaced above by a newer version or a later build of the same one, so an
-            // older App can never overwrite a newer local build while the service restarts.
-            install_embedded_molis_work(resource_dir, &home)?;
-            bin = web_launcher(&home);
-        }
-    }
+    // An absent launcher cannot authorize a downgrade or a switch to an unrelated profile.
     if direct.is_none() && !bin.is_file() {
         eprintln!("Molis Work launcher binary missing at {}", bin.display());
         return Err(text(words::SERVICE_MOLIS_WORK_ISNT_FULLY_INSTALLED).into());
@@ -778,7 +788,10 @@ pub(crate) fn start_with_environment(
     };
     let mut command = if let Some((node, entry)) = &direct {
         let mut bundled = Command::new(node);
-        bundled.arg(entry).arg("--desktop-bootstrap");
+        bundled.arg(entry);
+        if choice == EmbeddedUse::Upgrade {
+            bundled.arg("--desktop-bootstrap");
+        }
         bundled
     } else {
         Command::new(&bin)
@@ -797,7 +810,7 @@ pub(crate) fn start_with_environment(
         })?;
     replace_owned_web_child(service_state, child)?;
     wait_for_owned_web(service_state, expected_port)?;
-    if let Some(dir) = upgrade.filter(|_| direct.is_some()) {
+    if let Some(dir) = install.filter(|_| direct.is_some()) {
         install_after_start(dir.to_path_buf(), home);
     }
     Ok(())
@@ -855,8 +868,8 @@ mod embedded_runtime_version_tests {
     }
 
     use super::{
-        embedded_is_upgrade, embedded_runtime_upgrade_available, install_or_reuse_healthy,
-        is_utc_instant, read_installed_program, sync_managed_web_service_after_upgrade, Program,
+        embedded_is_upgrade, embedded_use, install_or_reuse_healthy, is_utc_instant,
+        read_installed_program, sync_managed_web_service_after_upgrade, EmbeddedUse, Program,
         Version,
     };
     use std::{
@@ -879,6 +892,16 @@ mod embedded_runtime_version_tests {
             || panic!("successful install follows normal restart")
         )
         .unwrap());
+    }
+
+    fn embedded_runtime_upgrade_available(
+        resource_dir: &std::path::Path,
+        home: &std::path::Path,
+    ) -> bool {
+        embedded_use(
+            super::read_embedded_program(resource_dir).as_ref(),
+            read_installed_program(home).as_ref(),
+        ) == EmbeddedUse::Upgrade
     }
 
     fn program(version: &str, built: Option<&str>) -> Program {
@@ -948,6 +971,41 @@ mod embedded_runtime_version_tests {
         assert!(child.wait().unwrap().success());
         assert!(super::installation_lease(&home).unwrap().is_some());
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_restart_reuses_only_the_exact_same_packaged_program() {
+        let current = program("0.1.0", Some(B));
+        let selected = embedded_use(Some(&current), Some(&current));
+        assert_eq!(selected, EmbeddedUse::Current);
+        let dir = scratch("web-repair");
+        fs::create_dir_all(&dir).unwrap();
+        let launcher = dir.join("molis-work-web");
+        assert!(selected.needs_install(&launcher));
+        assert!(!EmbeddedUse::Unavailable.needs_install(&launcher));
+        fs::write(&launcher, []).unwrap();
+        assert!(!selected.needs_install(&launcher));
+        assert!(EmbeddedUse::Upgrade.needs_install(&launcher));
+        fs::remove_dir_all(dir).unwrap();
+        for other in [
+            program("0.1.0", Some(A)),
+            program("0.1.1", Some(B)),
+            program_with_profile("0.1.0", Some(B), Some("release")),
+        ] {
+            assert_ne!(
+                embedded_use(Some(&current), Some(&other)),
+                EmbeddedUse::Current
+            );
+        }
+        for unknown in [
+            program("0.1.0", None),
+            program_with_profile("0.1.0", Some(B), None),
+        ] {
+            assert_eq!(
+                embedded_use(Some(&unknown), Some(&unknown)),
+                EmbeddedUse::Unavailable
+            );
+        }
     }
 
     #[test]

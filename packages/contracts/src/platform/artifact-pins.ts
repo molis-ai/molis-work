@@ -112,9 +112,13 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
  */
 export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
 
+export function isFixedArtifact(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid">): boolean {
+  return artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid && isUuid(artifact.version_uuid);
+}
+
 /** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
 export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
-  if (artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid) {
+  if (isFixedArtifact(artifact)) {
     if (!kept) throw new ActionError("actions.unavailable", "这一版由插件自己保存，现在读不到");
     return kept(artifact.version_uuid);
   }

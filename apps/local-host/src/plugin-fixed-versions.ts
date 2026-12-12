@@ -6,6 +6,7 @@ import type { PluginDatabase, PluginInstanceRecord, PluginManifest, PluginStartC
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { ensureStorageSpace, fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { recordedPublishing } from "./publishing-record.js";
 import { portableContent, relatedLineages, restoreLocalSubjects } from "./fixed-local-refs.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { openAssetBlob } from "./asset-reader.js";
@@ -143,12 +144,14 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       return found;
     },
     open,
-    async readJson(versionUuid) {
+    async readJson(versionUuid, artifactTypeId) {
       const handle = open(versionUuid);
       if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
+      const local = reader.get(versionUuid);
+      const type = local?.artifact_type_id ?? recordedPublishing(ports.homeDirectory, partition, versionUuid)?.publication.version.snapshot.type;
+      if (type !== artifactTypeId) throw new ActionError("actions.input_invalid", "固定版本与内容类型不匹配");
       const value: unknown = JSON.parse(new TextDecoder().decode(await handle.bytes()));
-      const local = reader.get(versionUuid)?.local_refs_json;
-      return local ? restoreLocalSubjects(value, local) : value;
+      return local?.local_refs_json ? restoreLocalSubjects(value, local.local_refs_json) : value;
     },
   });
 }

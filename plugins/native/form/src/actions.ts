@@ -1,4 +1,3 @@
-import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -6,7 +5,7 @@ import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
-import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formErrors } from "./error.js";
@@ -93,7 +92,7 @@ function submissionSource(caller: ActionCallContext, claimed: FormSubmit["source
 }
 export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerBinding[] {
   const { read, write, fixed } = ports;
-  const kept = fixed && ((uuid: string) => fixed.readJson(uuid));
+  const kept = fixed && ((uuid: string) => fixed.readJson(uuid, FORM_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
     if (!fixed) throw formErrors.unavailable("当前环境不能发出成果");
@@ -169,7 +168,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       return { artifact, recovered };
     }, { availability: publishable }),
     bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
-      if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid || !isAssetUuid(artifact.version_uuid))
+      if (!isFixedArtifact(artifact))
         throw formErrors.invalid("请指定可读取的问卷固定版本");
       const content = readFixedForm(value);
       return changedWrite(caller, store => {

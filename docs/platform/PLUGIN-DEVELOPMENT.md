@@ -204,9 +204,12 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `ui.icon`：Opt-In 声明随包自带的自定义插件图标 SVG，加载前强制经 `C-05` 净化（剥离脚本、事件属性与外链）。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
 - `market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
-- 要把个人空间里的对象固定一版供项目引用，先在 `artifacts.produces` 声明成果类型。再按[发布声明示例](../../specs/unified-partition-plugins/spec.md#push-declaration)填写 `push.kinds`，每个 `kind` 只列一次。每项的 `pin_action`、`preview_action`、`continue_action` 依次填本插件用 `defineArtifactPinAction`、`defineArtifactPreviewAction`、`defineArtifactContinueAction` 声明的 `capability_id`。固定动作的 `subject_kinds` 必须包含该 `kind`。唯一可选字段是 `local_refs`，每项写 `path` 和 `on_push`（只有 `strip`：固定时由平台去掉这个字段，内容须是 JSON）。解析时拒绝未知字段。
+- 在个人空间固定一版供项目引用时，JSON 对象可以使用 [SDK 笔记示例](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。官方、创作台和外装插件都用 Manifest 的 `plugin_uuid` 标识主人。`definePublishedKind` 一次给出动作、`artifacts.produces` 和 `push.kinds` 中对应的声明。只把可带走的字段写进快照，凭据、投票等绑定留在本地。
+- 已有成果动作或二进制内容按[发布声明](../../specs/unified-partition-plugins/spec.md#push-declaration)填写。每个 `kind` 只列一次，固定、预览、另存分别引用本插件的 `pin_action`、`preview_action`、`continue_action`。固定动作的 `subject_kinds` 必须包含该类型。写动作声明 `scheduling: "concurrent"`，提交前调用 `caller.beforeEffect`。同一另存请求重放返回已有对象，并保留后续编辑。
+- JSON 的 `local_refs` 按 `path` 声明局部字段。`on_push: "strip"` 去掉字段，`on_push: "remap"` 把 `{ kind, id }` 数组换为血缘编号。打开时只显示同时发布到该项目的关联，未发布或已撤回的位置为 `null`。原编号的对应关系留在主人库中。
 
-三个动作的处理器照常写，不用知道「发布」这件事：预览和「从这一版新建」用 `services.fixedVersions.readJson(版本编号)` 或 `open(版本编号)` 取正文，平台只在这一版发布到了当前项目时才给。固定和「从这一版新建」要写自己的库，动作须声明 `scheduling: "concurrent"`，写入时带上 `caller.beforeEffect`。「从这一版新建」收到的 `request_id` 相同时返回已经建好的那一份。插件在项目里停用后，已发布的内容仍按保存时的样子打开，只是不能另存。
+预览和另存用 `services.fixedVersions.readJson(版本编号, 成果类型编号)` 或 `open(版本编号)` 取正文。项目只能读取发布给自己的版本。停用插件后可以查看已发布的内容，重新启用后才能另存。
+
 
 移动和复制用 `defineObjectExportAction` 读出记录，用 `defineObjectPutAction` 放入目标分区。两者的输入输出类型分别是 `molis.placement.export.{input,output}.v1` 和 `molis.placement.put.{input,output}.v1`。这两个动作都不写进 `push`。
 

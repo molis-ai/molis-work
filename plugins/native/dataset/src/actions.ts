@@ -1,4 +1,3 @@
-import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -8,7 +7,7 @@ import { workflowStartPage, objectSchema as object, arraySchema as array, create
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
-import { bindActionHandler as bind, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler as bind, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, type DatasetColumnInput, type DatasetRowInput, type DatasetEditedCell, datasetContent } from "./contract.js";
 import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
 import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
@@ -94,7 +93,7 @@ export interface DatasetActionPorts extends DatasetStores {
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
   const { read, write, fixed } = ports;
-  const kept = fixed && ((uuid: string) => fixed.readJson(uuid));
+  const kept = fixed && ((uuid: string) => fixed.readJson(uuid, DATASET_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
     if (!fixed) throw datasetErrors.unavailable("当前环境不能发出成果");
@@ -151,7 +150,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       return { artifact, recovered };
     }, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
-      if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid || !isAssetUuid(artifact.version_uuid))
+      if (!isFixedArtifact(artifact))
         throw datasetErrors.invalid("需要数据表的固定版本");
       const content = readFixedDataset(value);
       return write(caller, store => {

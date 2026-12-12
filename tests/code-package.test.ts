@@ -336,7 +336,7 @@ test("marshalled fixed versions read on demand, stop on cancellation or revocati
     const first = await versions.fix({ ...draft, content: { json } });
     assert.ok(first.version.size > 256 * 1024);
     const { version } = await versions.fix({ ...draft, content: { bytes, media_type: "application/octet-stream" } });
-    assert.deepEqual(await versions.readJson(first.version.version_uuid), json);
+    assert.deepEqual(await versions.readJson(first.version.version_uuid, draft.artifact_type_id), json);
     assert.deepEqual(versions.get(version.version_uuid), version);
     assert.deepEqual(versions.list("note", "one"), [version, first.version]);
     assert.deepEqual(versions.latest("note", ["one"]), new Map([["one", version]]));

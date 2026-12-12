@@ -3,10 +3,16 @@ import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview,
   defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction,
-  objectOrMissing, sameArtifactFields,
+  isFixedArtifact, objectOrMissing, sameArtifactFields,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ArtifactContinueResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+
+/** Retries name the same project copy. Starting again from the library without a request id creates a new one. */
+export function publishedCopyId(projectId: string | null, versionUuid: string, requestId?: string): string {
+  return requestId ? uuidFromDigest(createHash("sha256")
+    .update(JSON.stringify([projectId, versionUuid, requestId])).digest("hex")) : randomUUID();
+}
 
 /** One JSON snapshot, shared by the pin and the comparison. Only the owner knows what belongs in it. */
 export function definePublishedKind<T extends { title: string }>(spec: {
@@ -39,7 +45,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
       preview(snapshot: T): ReturnType<Parameters<typeof bindArtifactPreview>[2]>;
       save(snapshot: T, caller: ActionExecutionContext, copyId: string): Promise<ArtifactContinueResult["open"]>;
     }): ActionHandlerBinding[] {
-      const readJson = (uuid: string) => fixed.readJson(uuid);
+      const readJson = (uuid: string) => fixed.readJson(uuid, type);
       return [
         bindActionHandler(pin, async ({ subject_id }, caller) => {
           const json = await owner.snapshot(subject_id, caller);
@@ -52,13 +58,8 @@ export function definePublishedKind<T extends { title: string }>(spec: {
         bindArtifactCompare(compare, type, (id, caller) => objectOrMissing(() => owner.snapshot(id, caller)),
           (value, current) => sameArtifactFields({ value }, { value: current }, ["value"]), undefined, readJson),
         bindArtifactContinue(resume, [type], (artifact, caller, value, requestId) => {
-          // Only the owner's kept version can create an object. An inline payload supplied by the caller is not a snapshot.
-          if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid)
-            throw new ActionError("actions.input_invalid", "Expected a fixed version");
-          // A retry names the same new object in this project. A fresh continue from the library has no request id.
-          const copyId = requestId ? uuidFromDigest(createHash("sha256")
-            .update(JSON.stringify([caller.project_id, artifact.version_uuid, requestId])).digest("hex")) : randomUUID();
-          return owner.save(value as T, caller, copyId);
+          if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version");
+          return owner.save(value as T, caller, publishedCopyId(caller.project_id, artifact.version_uuid, requestId));
         }, readJson),
       ];
     },

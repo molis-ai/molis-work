@@ -1,4 +1,3 @@
-import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -7,7 +6,7 @@ import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } fr
 import { randomUUID } from "node:crypto";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
@@ -127,7 +126,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const { fixed } = ports;
-  const kept = fixed && ((uuid: string) => fixed.readJson(uuid));
+  const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
     if (!fixed) throw pptErrors.unavailable("当前环境不能发出成果");
@@ -169,7 +168,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       return { artifact, recovered };
     }, publishable),
     bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
-      if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid || !isAssetUuid(artifact.version_uuid))
+      if (!isFixedArtifact(artifact))
         throw pptErrors.invalid("请指定可读取的演示稿固定版本");
       const deck = fixedDeckContent(value);
       return changedWrite(caller, store => {

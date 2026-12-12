@@ -17,10 +17,10 @@ export function withPartitionLibrary<T>(home: string, partitionId: string, write
 
 export const hasPersonalLibrary = (home: string) => existsSync(partitionDatabasePath(home, PERSONAL_SPACE_PROJECT_ID));
 
-/** What the personal space records of a version and a project, for the permission service: the only ground an asset read is given on. */
-export function recordedPublishing(home: string, partitionId: string, assetUuid: string): "published" | "withdrawn" | undefined {
+/** The personal space owns the target, including withdrawal and the type of the version it published. */
+export function recordedPublishing(home: string, partitionId: string, assetUuid: string) {
   if (!hasPersonalLibrary(home)) return undefined;
-  return withPartitionLibrary(home, PERSONAL_SPACE_PROJECT_ID, false, db => publishingTargets(db).get(partitionId, assetUuid)?.state);
+  return withPartitionLibrary(home, PERSONAL_SPACE_PROJECT_ID, false, db => publishingTargets(db).get(partitionId, assetUuid));
 }
 
 

@@ -17,14 +17,14 @@ const pin = `const note = services.database.get("SELECT text FROM notes WHERE id
   if (!note) throw Object.assign(new Error("gone"), { name: "ActionError", code: "package.not_found", kind: "not_found" });
   const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: { text: note.text, folder_id: "personal-folder", ...(input.subject_id === "note-1" ? { links: [{ kind, id: "private-peer" }] } : {}) } } });
   return { artifact: { version_uuid: kept.version.version_uuid }, recovered: !kept.created };`;
-const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid);
+const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type);
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
-const resume = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid), id = input.request_id;
+const resume = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type), id = input.request_id;
   await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT OR IGNORE INTO notes (id, text) VALUES (?, ?)", [id, content.text]); });
   return { open: { surface: plugin, id, title: input.artifact.title } };`;
 
 const compare = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.artifact.origin.subject.id]);
-  return { state: !note ? "missing" : (await services.fixedVersions.readJson(input.artifact.version_uuid)).text === note.text ? "same" : "changed" };`;
+  return { state: !note ? "missing" : (await services.fixedVersions.readJson(input.artifact.version_uuid, type)).text === note.text ? "same" : "changed" };`;
 
 export function publishingBundle() {
   return codeBundle(undefined, (files, manifest) => {

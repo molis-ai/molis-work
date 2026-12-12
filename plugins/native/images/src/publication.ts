@@ -1,12 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
 import {
   ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview,
   defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction,
-  objectOrMissing, type ActionDefinition, type ActionHandlerBinding,
+  isFixedArtifact, objectOrMissing, type ActionDefinition, type ActionHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
+import { definePublishedKind, publishedCopyId } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_PROJECT_PLUGIN_ID, type ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
@@ -86,10 +84,9 @@ export function bindImagePublications(service: ImagesService, projectId: string,
     bindArtifactCompare(compare, type, id => objectOrMissing(() => service.picture(projectId, id)),
       (value, current) => picture(value).bytes.equals(picture(current).bytes), undefined, readPicture),
     bindArtifactContinue(resume, [type], async (artifact, caller, value, requestId) => {
-      if (artifact.content_kind !== "reference" || artifact.content_ref !== artifact.version_uuid)
+      if (!isFixedArtifact(artifact))
         throw new ActionError("actions.input_invalid", "请指定图片固定版本");
-      const id = requestId ? uuidFromDigest(createHash("sha256")
-        .update(JSON.stringify([projectId, artifact.version_uuid, requestId])).digest("hex")) : randomUUID();
+      const id = publishedCopyId(projectId, artifact.version_uuid, requestId);
       return open(await service.savePicture(id, picture(value), caller));
     }, readPicture),
   ];

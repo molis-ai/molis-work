@@ -154,9 +154,10 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
         const store = subject.kind === "process_item" || subject.kind === "process_items"
           ? runtime.processItems.query
           : runtime.artifacts.query;
+        // A version is named by its UUID; a line and a number (what a run may report it made) are looked up on the line.
         const record = subject.version !== undefined
-          ? store.getArtifactVersion(projectId, { artifact_id: subject.id, version: parsedVersion })
-          : store.latestArtifactVersion(projectId, subject.id);
+          ? store.getLineVersion(projectId, subject.id, parsedVersion)
+          : store.getArtifactVersion(projectId, { version_uuid: subject.id }) ?? store.latestArtifactVersion(projectId, subject.id);
         return record !== null && record.availability === "available";
       });
       if (found === null) return "unverified";

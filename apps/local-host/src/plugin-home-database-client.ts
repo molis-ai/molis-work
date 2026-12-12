@@ -10,7 +10,7 @@ import type {
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
-import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openReadOnlyHomeSqlite, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import { assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-project-journal.js";
@@ -25,6 +25,8 @@ export interface OpenedPluginDatabase {
   client: PluginDatabase;
   sync?: ReturnType<typeof pluginSyncForVerifiedLibrary>;
   contextLedger?: { readonly reader: ContextLedgerDatabase; readonly writer: ContextLedgerDatabase };
+  /** The connections `services.fixedVersions` keeps its record through, for a partition library of a plugin that produces 成果 (batch 111). */
+  fixedVersions?: import("./plugin-fixed-versions.js").FixedVersionsConnections;
   /** Highest journal sequence written in this partition library's `events` table, or `0` when absent or closed. */
   journalCursor?(): number;
   close(): void;
@@ -159,7 +161,9 @@ function libraryServices(options: {
         try { return new LocalSqliteJournal(reader).eventCursor(options.partitionId!); } catch { return 0; }
       }
       : undefined;
-    return { client, ...(sync ? {sync} : {}), ...(contextLedger ? { contextLedger } : {}),
+    const fixedVersions = manifest && options.partitionId !== undefined && (manifest.artifacts?.produces?.length ?? 0) > 0
+      ? { reader: reader as unknown as FixedVersionsDatabase, writer: writer as unknown as FixedVersionsDatabase } : undefined;
+    return { client, ...(sync ? {sync} : {}), ...(contextLedger ? { contextLedger } : {}), ...(fixedVersions ? { fixedVersions } : {}),
       ...(journalCursor ? { journalCursor } : {}),
       close() { if (!closed) { closed = true; options.close(); } },
     };

@@ -135,7 +135,7 @@ async function readSubjectArtifactContext(subjectId: string, actions: BoundActio
     outputs = delivered.length;
     inputs = embeds.filter(embed => embed.relationship === "input" && embed.view.requested).map(embed => {
       const selected = embed.view.selected;
-      return { artifact_id: embed.view.requested!.artifact_id, version: embed.view.requested!.version, title: selected?.title ?? embed.view.requested!.artifact_id,
+      return { version_uuid: embed.view.requested!.version_uuid, title: selected?.title ?? embed.view.requested!.version_uuid,
         state: !selected ? "missing" : selected.availability !== "available" ? "unavailable" : selected.lifecycle_state === "archived" ? "archived" : "available",
         reason: selected?.unavailable_reason ?? null };
     });

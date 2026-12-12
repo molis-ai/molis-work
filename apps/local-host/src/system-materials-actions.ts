@@ -181,7 +181,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     });
     graph?.evaluateAll();
     const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, path) },
-      pin: { mode: "snapshot", version: { artifact_id: saved.artifact_id, version: saved.version } } };
+      pin: { mode: "snapshot", version: { version_uuid: saved.version_uuid } } };
     return { ref, port, snapshot: content };
   }
   return capture;

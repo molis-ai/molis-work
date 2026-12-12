@@ -59,7 +59,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
             content: ref.title.length > 200 && !body.includes(ref.title) ? `${ref.title}\n\n${body}` : body,
             original_file: { filename: ref.original.filename, mime: ref.original.mime },
           });
-      ref.artifact = { artifact_id: registered.artifact_id, version: registered.version };
+      ref.artifact = { version_uuid: registered.version_uuid };
       journey.artifact_references.push(ref.artifact);
       withContextJourneys(home, store => store.save(journey));
     }
@@ -107,8 +107,8 @@ export async function importAdoptedMaterialsAndSummary(options: {
       source_id: "onboarding:" + summaryRequest,
       content: text,
     });
-    journey.artifact_references.push({ artifact_id: artifact.artifact_id, version: artifact.version });
-    handed.push({ version: { artifact_id: artifact.artifact_id, version: artifact.version }, title: summaryTitle });
+    journey.artifact_references.push({ version_uuid: artifact.version_uuid });
+    handed.push({ version: { version_uuid: artifact.version_uuid }, title: summaryTitle });
   }
   return handed;
 }

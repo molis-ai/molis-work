@@ -107,6 +107,21 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
+ * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `services.fixedVersions.readJson`. The 成果库 only
+ * indexes such a version, so the record it hands over has no content of its own.
+ */
+export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
+
+/** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
+export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
+  if (artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid) {
+    if (!kept) throw new ActionError("actions.unavailable", "这一版由插件自己保存，现在读不到");
+    return kept(artifact.version_uuid);
+  }
+  return artifact.payload;
+}
+
+/**
  * The owner's half: the work object a version was pinned from (origin `pinned`, this owner's type), read as it is now and
  * compared with the version's content. `current` reads it in the project holding the version and answers null when it is
  * not there; `elsewhere` then says whether the owner still has it outside that project (it was moved: only a delete is
@@ -114,7 +129,15 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
  */
 export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompareInput, ArtifactCompareResult>, artifactTypeId: string,
   current: (objectId: string, caller: ActionCallContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
-  elsewhere?: (objectId: string, caller: ActionCallContext) => boolean): ActionHandlerBinding {
+  elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
+  if (kept) return bindActionHandler(definition, async (input, caller) => {
+    const artifact = input.artifact;
+    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
+    const objectId = artifact.origin.subject.id;
+    const object = current(objectId, caller);
+    if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
+    return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
+  });
   return bindActionHandler(definition, (input, caller) => {
     const artifact = input.artifact;
     if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
@@ -182,11 +205,12 @@ export function isArtifactContinueAction(action: { input_type?: string; output_t
 
 /** The plugin's half: a new object from the version, for the types it declared; a version it cannot read is refused. */
 export function bindArtifactContinue(definition: ActionDefinition<ArtifactContinueInput, ArtifactContinueResult>, artifactTypeIds: readonly string[],
-  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>): ActionHandlerBinding {
+  start: (artifact: ArtifactVersionRecord, caller: ActionExecutionContext, content: unknown) => ArtifactContinueResult["open"] | Promise<ArtifactContinueResult["open"]>,
+  kept?: KeptVersionReader): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     if (!artifact || !artifactTypeIds.includes(artifact.artifact_type_id) || artifact.availability !== "available") throw new ActionError("actions.input_invalid", "这一版不能在这个插件里继续");
-    return { open: await start(artifact, caller) } satisfies ArtifactContinueResult;
+    return { open: await start(artifact, caller, await artifactContentOf(artifact, kept)) } satisfies ArtifactContinueResult;
   });
 }
 

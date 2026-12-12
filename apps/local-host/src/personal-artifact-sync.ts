@@ -184,7 +184,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     hasReference(projectId: string, reference: { owner: string; collectionId?: string; assetId: string; version?: number }): boolean {
       check();
       if (reference.owner !== 'artifacts' || !projects().get(projectId)?.enabled) return false;
-      return withProject(projectId, store => reference.version !== undefined && !!openProjectVersionStores(store).artifacts.query.getArtifactVersion(projectId,{artifact_id:reference.assetId,version:reference.version}), true);
+      return withProject(projectId, store => reference.version !== undefined && !!openProjectVersionStores(store).artifacts.query.getLineVersion(projectId,reference.assetId,reference.version), true);
     },
   };
 }

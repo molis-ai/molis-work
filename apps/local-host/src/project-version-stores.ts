@@ -45,7 +45,7 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
       const { owner_actor_id, availability, lifecycle_state, source_supersedes_version: _source, ...record } = asset;
       const result = artifacts.commands.registerVersion({ ...record, project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, team_share_authorized: false,
         metadata: { ...normalizeArtifactMetadata(record.metadata), restore_source_owner_actor_id: owner_actor_id } });
-      const version = { artifact_id: asset.artifact_id, version: asset.version };
+      const version = { version_uuid: result.artifact.version_uuid };
       if (availability === "unavailable") artifacts.commands.markUnavailable({ project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version, reason: "原成果不可用，需要重新连接来源" });
       if (lifecycle_state === "archived") artifacts.commands.archiveVersion({ project_id: projectId, actor_id: WORK_ASSET_RESTORE_ACTOR_ID, ...version });
       return result;

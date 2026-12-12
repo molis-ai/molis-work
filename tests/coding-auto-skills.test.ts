@@ -1,4 +1,4 @@
-import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -193,14 +193,14 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const afterDefault = definitions.prompts.view(autoKey);
   assert.ok(afterDefault.last_used, "default Coding round recorded a prompt_uses row for coding.auto-skill-catalog");
   assert.equal(afterDefault.last_used?.user_revision, null);
-  definitions.prompts.save(autoKey, "自定义自动技能目录\n\n仅在必要时选用与当前任务直接相关的自动技能。", "web-user");
+  definitions.prompts.save(autoKey, "自定义自动技能目录\n\n仅在必要时选用与当前任务直接相关的自动技能。", allowedEditor("web-user"));
   from = mark();
   await startRound("按自定义技能提示整理这次会议纪要");
   const overriddenPack = JSON.stringify(roundRequests(from)[0]?.messages);
   assert.match(overriddenPack, /自定义自动技能目录/u, "Settings override title reaches the next Coding round");
   assert.match(overriddenPack, /仅在必要时选用与当前任务直接相关的自动技能/u, "Settings override body reaches the next Coding round");
   assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, 1, "prompt_uses records the overridden user_revision");
-  definitions.prompts.reset(autoKey, "web-user");
+  definitions.prompts.reset(autoKey, allowedEditor("web-user"));
 
   // d. With nothing set to 「自动」 there is no material and no Skill tool on the round.
   const revised = (await client.invoke(person, action(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] };

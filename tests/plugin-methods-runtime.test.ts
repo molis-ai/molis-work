@@ -1,4 +1,4 @@
-import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, bodiesOf, allowedEditor } from "./fixtures/agent-prompts.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
@@ -181,7 +181,7 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
       assert.deepEqual(registry.roles().filter(role => role.owner_id === AGENT_ID).map(role => [role.role_id, role.name, role.prompt_keys]), [["checker", "核对员", [`${AGENT_ID}/probe-role`]]]);
       const [prompt] = registry.prompts.views().filter(view => view.owner_id === AGENT_ID);
       assert.equal(prompt?.kind, "agent");
-      registry.prompts.save(prompt!.key, "按清单逐项核对，先列出缺的", "tester");
+      registry.prompts.save(prompt!.key, "按清单逐项核对，先列出缺的", allowedEditor("tester"));
       assert.equal(registry.prompts.inForce(AGENT_ID, text.prompt_id, text).body, "按清单逐项核对，先列出缺的", "a run gets the person's version");
       await first.platform.runtime.stop(first.installId(AGENT_ID));
       // Stopped, it stays in the person's settings as not running (PG-051 Q1 b), with the edit kept.
@@ -217,7 +217,7 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       assert.deepEqual([...ids(first), ...ids(second)], [AGENT_PROBE, AGENT_PROBE], "one installation per plugin UUID, in each project");
       const registry = homeAgentDefinitions(home);
       const [view] = registry.prompts.views().filter(item => item.owner_id === AGENT_PROBE);
-      registry.prompts.save(view!.key, "先列出缺的", "tester");
+      registry.prompts.save(view!.key, "先列出缺的", allowedEditor("tester"));
       await first.platform.runtime.stop(ids(first)[0]!);
       assert.deepEqual(listed(home, AGENT_PROBE), ["triage"], "the other installation still runs: its method stays");
       assert.deepEqual(promptsOf(home), ["probe-role:enabled"]);

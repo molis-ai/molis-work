@@ -1,7 +1,7 @@
 import type { PromptCall, PromptDeclaration, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { promptHash, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
 
 /** One role's prompt as a definition hands it to the Host: declared, with its body. */
 export function agentPrompt(prompt_id: string, body: string, extra: Partial<PromptDefinition> = {}): PromptDefinition {
@@ -35,3 +35,6 @@ export const declaredPrompts = {
   },
   recordUse(): void {},
 };
+
+/** Someone the Home lets change every prompt: for a test of what an edit does, not of who may make it. */
+export const allowedEditor = (actor_id: string): PromptEditor => ({ actor_id, mayEdit: () => true });

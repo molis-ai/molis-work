@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -105,7 +106,7 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       const promptKey = `${pluginId}/${prompt.prompt_id}`;
       assert.equal(definitions.prompts.view(promptKey).default_body, prompt.body);
       const edited = `User instructions for ${prompt.prompt_id}: ` + "Preserve evidence. ".repeat(240);
-      definitions.prompts.save(promptKey, edited, "owner");
+      definitions.prompts.save(promptKey, edited, allowedEditor("owner"));
       await draftText(options, { ...named, prompt: prompt.prompt_id }, { pluginId });
       assert.match(JSON.stringify(bodies.at(-1).system), new RegExp(prompt.prompt_id));
       assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited.trim()), "the whole text, up to its closing blank");
@@ -127,7 +128,7 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
     await entered.promise;
     assert.equal(fresh.prompts.uses(key).length, 1, "preparation records no use while authorization is pending");
     rememberUiLocale(otherHome, "zh");
-    fresh.prompts.save(key, "A later prompt edit", "owner");
+    fresh.prompts.save(key, "A later prompt edit", allowedEditor("owner"));
     held.resolve(); await draft;
     const frozen = JSON.stringify(bodies.at(-1).system);
     assert.match(frozen, /Write a Git commit message/);

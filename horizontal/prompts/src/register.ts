@@ -12,6 +12,15 @@ export type PromptDatabase = ReturnType<typeof openHomeBlockDatabase>;
 /** How many uses of one prompt are kept. */
 export const PROMPT_USES_KEPT = 200;
 
+/**
+ * Who is changing a prompt, and whether they may change this one. The Host answers from its permission service; the register asks for every
+ * write and decides nothing about people itself.
+ */
+export interface PromptEditor {
+  readonly actor_id: string;
+  mayEdit(key: string): boolean;
+}
+
 export const promptKey = (ownerId: string, promptId: string): string => `${ownerId}/${promptId}`;
 
 /** What settings call a prompt, in the reader's language. The register holds keys; the Host owns the language files. */
@@ -145,24 +154,24 @@ export class PromptRegister {
   }
 
   /** Save the person's version: the last save wins, as on any one-person machine. */
-  save(key: string, body: string, actorId: string, locale?: string): PromptView {
-    const { owner, prompt } = this.editable(key);
+  save(key: string, body: string, by: PromptEditor, locale?: string): PromptView {
+    const { owner, prompt } = this.editable(key, by);
     if (typeof body !== "string" || !body.trim()) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
-    this.edits.write(key, { body, base_hash: this.hashOf(prompt), actor_id: actorId });
+    this.edits.write(key, { body, base_hash: this.hashOf(prompt), actor_id: by.actor_id });
     return this.viewOf(owner, prompt, locale);
   }
 
   /** Back to the shipped default. The person's versions stay in the history. */
-  reset(key: string, actorId: string, locale?: string): PromptView {
-    const { owner, prompt } = this.editable(key);
-    if (this.edit(key)) this.edits.write(key, { body: null, base_hash: this.hashOf(prompt), actor_id: actorId });
+  reset(key: string, by: PromptEditor, locale?: string): PromptView {
+    const { owner, prompt } = this.editable(key, by);
+    if (this.edit(key)) this.edits.write(key, { body: null, base_hash: this.hashOf(prompt), actor_id: by.actor_id });
     return this.viewOf(owner, prompt, locale);
   }
 
   /** Keep an edit that came from a file, with the default it was written against. */
-  bringIn(key: string, edit: { body: string; base_hash: string }, actorId: string): number {
-    this.editable(key);
-    return this.edits.write(key, { ...edit, actor_id: actorId });
+  bringIn(key: string, edit: { body: string; base_hash: string }, by: PromptEditor): number {
+    this.editable(key, by);
+    return this.edits.write(key, { ...edit, actor_id: by.actor_id });
   }
 
   /** The hash of the default a prompt ships now. */
@@ -239,9 +248,10 @@ export class PromptRegister {
     };
   }
 
-  private editable(key: string): { owner: PromptOwnerRegistration; prompt: PromptDefinition } {
+  private editable(key: string, by: PromptEditor): { owner: PromptOwnerRegistration; prompt: PromptDefinition } {
     const found = this.registered(key);
     if (found.prompt.class === "internal") throw promptErrors.internal("这段 Prompt 由系统使用，不能改写", { key });
+    if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有改动", { key });
     return found;
   }
 

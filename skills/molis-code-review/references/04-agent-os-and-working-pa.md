@@ -11,7 +11,7 @@
 
 - **唯一执行入口**：列出全仓每一处生产 AI 调用点（多轮对话、单次补全、结构化抽取、生图、OCR、语音转写、子代理与定时任务），核实 100% 经 Local Host -> `horizontal/agent-host` -> `@prologue/sdk` 执行，单 Home 单常驻执行进程，无任何直连模型厂商或旧执行器旁路。
 - **运行中快照与下一轮更新**：追踪 Character / Skill / 提示词在跨两轮运行期间被修改时的行为——**正在运行的一轮必须保持启动时的定义快照不被中途悄悄改写**，下一轮独立推进或跨轮等待恢复时读取最新生效定义，但**停止与撤权（`C-09`）必须当场立即生效**。
-- **零版本号体系**：Skill、Character 与判断规则均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
+- **零版本号体系**：Skill、Character、判断规则与提示词均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
 
 ### 1.2 提示词治理（`horizontal/prompts`）与单语单点注入
 

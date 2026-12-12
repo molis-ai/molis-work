@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -164,7 +165,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     });
   });
   const definitions = homeAgentDefinitions(source.home);
-  definitions.prompts.save(promptKey, personalPrompt, owner);
+  definitions.prompts.save(promptKey, personalPrompt, allowedEditor(owner));
   const blueprints = new AdoptionStore(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
@@ -197,7 +198,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     await pin(3, '1');
     const prompt = definitions.prompts.view(promptKey).user;
     assert.ok(prompt);
-    definitions.prompts.save(promptKey, 'Recheck the saved facts.', owner);
+    definitions.prompts.save(promptKey, 'Recheck the saved facts.', allowedEditor(owner));
     const title = { literal: 'Updated planning' };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });

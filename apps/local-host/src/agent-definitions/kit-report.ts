@@ -1,5 +1,6 @@
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, type KitReport, type KitReportedEntry, type KitRoleRef, type KitSource, type KitUsage } from "@molis-ai/molis-work-contracts/platform/kit-report";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentDefinitionRegistration, AgentRoleRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -107,7 +108,7 @@ export function projectAgentDefinitionEntries(_home: string, definitions: AgentD
 }
 
 /** The register's actions for the person: its AI kit report (`kit:read`), and taking their prompt edits out and back (§4.9). */
-export function agentDefinitionsActionProvider(home: string, source: ProjectPluginHost): ActionProviderRegistration {
+export function agentDefinitionsActionProvider(home: string, source: ProjectPluginHost, permissions: () => UnifiedPermissionService | undefined): ActionProviderRegistration {
   return { provider: { provider_id: KIT_AGENT_DEFINITIONS_PROVIDER_ID, title: "提示词与角色", title_text: { owner: "workbench", key: "workbench.provider.agent-definitions" }, kind: "system" }, definitions: [agentDefinitionsKitReport, ...Object.values(promptOverrideActions)],
-    handlers: [bindActionHandler(agentDefinitionsKitReport, (_input, caller) => agentDefinitionsKitEntries(home, source, caller)), ...promptOverrideHandlers(() => homeAgentDefinitions(home).prompts)] };
+    handlers: [bindActionHandler(agentDefinitionsKitReport, (_input, caller) => agentDefinitionsKitEntries(home, source, caller)), ...promptOverrideHandlers(() => homeAgentDefinitions(home).prompts, permissions)] };
 }

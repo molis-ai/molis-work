@@ -1,4 +1,4 @@
-import { instructionPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { instructionPrompt, declarationsOf, bodiesOf, allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -29,7 +29,7 @@ test("developer diagnostics say what each source registered and what is not in e
   try {
     const registry = homeAgentDefinitions(home);
     registry.register(registration(definitionOf("A", "1.0.0"), "disabled"));
-    registry.prompts.save("b1/summary", "B", "person");
+    registry.prompts.save("b1/summary", "B", allowedEditor("person"));
     registry.register(registration(definitionOf("A2", "2.0.0"), "disabled"));
 
     const report = registry.diagnostics();

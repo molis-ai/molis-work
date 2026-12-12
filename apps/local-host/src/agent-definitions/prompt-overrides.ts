@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import type { PromptRegister } from "@molis-ai/molis-work-service-prompts";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PromptEditor, PromptRegister } from "@molis-ai/molis-work-service-prompts";
+import { promptEditor } from "./instructions.js";
 
 // The person's prompt edits taken out and brought back (specs/capability-pack/contract-design.md §4.9): a file of their own data, never a
 // package. Bringing it back is a preview, then a confirmation of the rows they pick; each row is saved the way the 「提示词」 page saves.
@@ -50,11 +52,16 @@ export const promptOverrideActions = {
  * The three actions over one register. Previews are held in memory for the person and project that made them, used once, with no clock:
  * a newer preview by the same person in the same project takes the place of the earlier one, so what is held never grows past one each.
  */
-export function promptOverrideHandlers(prompts: () => PromptRegister, now = () => Date.now()): ActionHandlerBinding[] {
+export function promptOverrideHandlers(prompts: () => PromptRegister, permissions: () => UnifiedPermissionService | undefined, now = () => Date.now()): ActionHandlerBinding[] {
   const held = new Map<string, Held>();
   const side = (key: string) => ({ workspace_id: "prompts", workspace_name: "提示词", path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: 1 });
   const refuseInternal = (keys: readonly string[]) => {
     for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过导入改写", { key });
+  };
+  /** Every picked prompt is one the caller may change, or none is brought back. */
+  const refuseUneditable = (keys: readonly string[], by: PromptEditor) => {
+    refuseInternal(keys);
+    for (const key of keys) if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有导回任何一条", { key });
   };
   const viewOf = (ownerId: string, promptId: string): PromptView | undefined =>
     prompts().has(ownerId, promptId) ? prompts().view(`${ownerId}/${promptId}`) : undefined;
@@ -88,19 +95,19 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, now = () =
       const picked = input.row_ids.map(row_id => ({ row_id, row: preview.rows.get(row_id) }));
       const refused = picked.find(({ row }) => row?.status !== "applicable" && row?.status !== "default_changed");
       if (refused) throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id: refused.row_id, status: refused.row?.status ?? "unknown" });
-      const keys = picked.map(({ row }) => row!.key);
-      refuseInternal(keys);
+      const keys = picked.map(({ row }) => row!.key), by = promptEditor(caller, permissions());
+      refuseUneditable(keys, by);
       held.delete(input.preview_id);
       await caller.beforeEffect();
-      // Asked again after the wait, for every picked row, so a batch never stops halfway at a prompt that became internal meanwhile.
-      refuseInternal(keys);
+      // Asked again after the wait, for every picked row, so a batch never stops halfway at a prompt that became internal, or no longer theirs to change, meanwhile.
+      refuseUneditable(keys, by);
       const applied: Array<{ key: string; revision: number }> = [], skipped: Array<{ row_id: string; reason: string }> = [];
       for (const { row_id, row } of picked) {
         // An edit made since the preview is replaced, as a save on the 「提示词」 page would. Which default it was written against is kept.
         try {
-          applied.push({ key: row!.key, revision: prompts().bringIn(row!.key, { body: row!.body, base_hash: row!.base_hash }, caller.actor_id) });
+          applied.push({ key: row!.key, revision: prompts().bringIn(row!.key, { body: row!.body, base_hash: row!.base_hash }, by) });
         } catch (error) {
-          if (error instanceof ActionError && error.code === "prompts.internal") throw error;
+          if (error instanceof ActionError && (error.code === "prompts.internal" || error.code === "prompts.edit_not_allowed")) throw error;
           skipped.push({ row_id, reason: error instanceof ActionError ? error.code : "failed" });
         }
       }

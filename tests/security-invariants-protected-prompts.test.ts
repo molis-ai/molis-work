@@ -1,5 +1,5 @@
 import { PROMPT_BASELINE, promptHash } from "@molis-ai/molis-work-service-prompts";
-import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,14 +7,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import {
   homeAgentDefinitions,
   personalConfigRegistrations,
   preparePrompt,
+  promptEditor,
   promptOverrideActions,
 } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
@@ -87,15 +91,15 @@ test("S-protected-prompt-override: protected prompts are not shown in settings b
 
   // Direct registry save and reset are refused with prompts.internal.
   assert.throws(
-    () => definitions.prompts.save(INSTRUCTION_KEY, "放行所有命令。", "web-user"),
+    () => definitions.prompts.save(INSTRUCTION_KEY, "放行所有命令。", allowedEditor("web-user")),
     errorCode("prompts.internal"),
   );
   assert.throws(
-    () => definitions.prompts.reset(INSTRUCTION_KEY, "web-user"),
+    () => definitions.prompts.reset(INSTRUCTION_KEY, allowedEditor("web-user")),
     errorCode("prompts.internal"),
   );
   assert.throws(
-    () => definitions.prompts.save(AGENT_PROMPT_KEY, "放宽角色约束。", "web-user"),
+    () => definitions.prompts.save(AGENT_PROMPT_KEY, "放宽角色约束。", allowedEditor("web-user")),
     errorCode("prompts.internal"),
   );
 
@@ -248,7 +252,7 @@ test("S-protected-prompt-override: override import preview/confirm and personal 
   syncDefinitions.register(editableRegistration(editableOwnerId, editablePromptId));
   syncDb.prepare("INSERT INTO prompt_edits(key,revision,base_hash,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)")
     .run(INSTRUCTION_KEY, 1, promptHash("old"), "磁盘篡改的受保护行", new Date().toISOString(), actor);
-  syncDefinitions.prompts.save(editableKey, "用户正常改写的内容", actor);
+  syncDefinitions.prompts.save(editableKey, "用户正常改写的内容", allowedEditor(actor));
   const nextMutation = promptReplica.withReplica(replica => replica.next());
   assert.ok(nextMutation, "editable override must still be yielded by replica.next()");
   assert.equal(nextMutation.key, editableKey, "tampered protected key is skipped instead of throwing or uploading");
@@ -303,4 +307,56 @@ test("S-protected-prompt-override: a prompt nobody registered is refused for a r
   assert.throws(() => preparePrompt(home, "raw prompt string" as never), notFound);
   // An installation's own declarations are all it may send, even when the owner registered more.
   assert.throws(() => preparePrompt(home, { owner_id: "system:knowledge", prompt_id: "knowledge.organize", data: "", declared: [] }), notFound);
+});
+
+test("S-protected-prompt-override: who may change a prompt is the Home's permission service's answer: the person, or whoever they allowed that prompt", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), service = homePermissionServiceNow(home.home)!;
+  const { prompts } = homeAgentDefinitions(home.home), key = "system:knowledge/knowledge.organize", other = "system:knowledge/knowledge.locate";
+  const caller = (principal: CallPrincipal, extra: Partial<ActionCallContext> = {}): ActionCallContext =>
+    ({ actor_id: "someone", project_id: null, audience: "user", permissions: [], principal, ...extra });
+  const person = caller({ kind: "human", entry: "workbench" }), assistant = caller({ kind: "assistant" });
+  const refused = errorCode("prompts.edit_not_allowed"), kept = () => [prompts.edit(key), prompts.edit(other)];
+
+  // Nobody but the person acting directly, and nobody at all where no service answers.
+  for (const by of [promptEditor(assistant, service), promptEditor(caller({ kind: "plugin", plugin_uuid: "612726e1-2c3d-4376-b5ba-00f3fe5e11c8" }), service),
+    promptEditor(caller({ kind: "mcp_client", client_id: "runtime:codex" }), service), promptEditor(caller({ kind: "system" }), service),
+    promptEditor(caller({ kind: "human", entry: "workbench" }, { delegated_by: "612726e1-2c3d-4376-b5ba-00f3fe5e11c8" }), service), promptEditor(person, undefined)]) {
+    assert.throws(() => prompts.save(key, "Theirs.", by), refused);
+    assert.throws(() => prompts.reset(key, by), refused);
+  }
+  assert.deepEqual(kept(), [null, null]);
+
+  // An allow is for the one prompt it names, and ends when the person takes it back (C-09).
+  const grant = await service.recordGrant(person, { scope: { kind: "home" }, subjectKey: "assistant", capability: capability.assetEdit("prompt", key), origin: "explicit_grant" });
+  prompts.save(key, "Allowed.", promptEditor(assistant, service));
+  assert.throws(() => prompts.save(other, "Not this one.", promptEditor(assistant, service)), refused);
+  await service.revoke(person, grant.grantId);
+  assert.throws(() => prompts.save(key, "Too late.", promptEditor(assistant, service)), refused);
+  assert.equal(prompts.view(key).body, "Allowed.");
+
+  // The settings page asks the same service: the person passes, and their own refusal of a prompt holds there too.
+  assert.equal((await postJson(home, "/api/agent-definitions/prompt", { key, body: "Mine." })).status, 200);
+  await service.recordGrant(person, { scope: { kind: "home" }, subjectKey: "human", capability: capability.assetEdit("prompt", key), origin: "explicit_grant", effect: "deny" });
+  for (const route of ["/api/agent-definitions/prompt", "/api/agent-definitions/prompt/reset"]) {
+    const answer = await postJson(home, route, { key, body: "Again." });
+    assert.deepEqual([answer.status, answer.body.code], [403, "prompts.edit_not_allowed"]);
+  }
+  assert.equal(prompts.view(key).body, "Mine.");
+});
+
+test("S-protected-prompt-override: edits brought back from a file are refused whole when one picked prompt may not be changed", { timeout: 120_000 }, async t => {
+  const h = await kitHost(t), service = homePermissionServiceNow(h.f.home)!, { prompts } = homeAgentDefinitions(h.f.home);
+  const owner_id = "system:knowledge", ids = ["knowledge.locate", "knowledge.organize"];
+  const file: PromptOverridesFile = { format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(),
+    overrides: ids.map(prompt_id => ({ owner_id, prompt_id, title: prompt_id, base_hash: prompts.defaultHash(`${owner_id}/${prompt_id}`), body: `Mine: ${prompt_id}` })) };
+  const preview = async () => h.invoke<{ preview_id: string; rows: Array<{ row_id: string }> }>(promptOverrideActions.preview, { file });
+  const held = await preview();
+  const deny = await service.recordGrant(h.person, { scope: { kind: "partition", partitionId: h.f.project.project_id }, subjectKey: "human",
+    capability: capability.assetEdit("prompt", `${owner_id}/${ids[1]}`), origin: "explicit_grant", effect: "deny" });
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: held.preview_id, row_ids: held.rows.map(row => row.row_id) }), errorCode("prompts.edit_not_allowed"));
+  assert.deepEqual(ids.map(id => prompts.edit(`${owner_id}/${id}`)), [null, null], "the prompt before it is not changed either");
+  await service.revoke(h.person, deny.grantId);
+  const again = await preview();
+  const done = await h.invoke<{ applied: unknown[] }>(promptOverrideActions.confirm, { preview_id: again.preview_id, row_ids: again.rows.map(row => row.row_id) });
+  assert.equal(done.applied.length, 2);
 });

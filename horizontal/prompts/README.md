@@ -37,6 +37,7 @@ pnpm --filter @molis-ai/molis-work-service-prompts build
 - 不负责：正文写什么（各主人负责）、标题与用途用哪种语言显示（Host 传入 `PromptWords`）、调哪个模型、发送与授权、技能正文（仍在 Agent 定义登记）、设置页界面。
 - 公开入口：`@molis-ai/molis-work-service-prompts`（`src/index.ts`，经 `dist` 导出）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。方向：不依赖 Host、模块或插件（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 修改权：`save`、`reset`、`bringIn` 都要 `PromptEditor`，登记处对每一次写入问一次 `mayEdit(key)`，答「否」就以 `prompts.edit_not_allowed` 拒绝，什么都不写。答案由 Host 从统一权限服务取（`asset:edit:prompt:<key>`，默认只有本人）。同步写入不经过这里，用的是本人对这次同步的授权。
 - 不变量：（安全不变量 [S-protected-prompt-override](../../docs/system/security-invariants/S-protected-prompt-override.md)）
   - 没有登记的一律拒绝，从不原样放行。
   - `internal` 的提示词不显示、不导出、不同步，任何改写都拒绝；库被直接改过也不生效。

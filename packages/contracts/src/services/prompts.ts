@@ -84,6 +84,8 @@ export const promptErrors = defineErrorCodes("prompts", {
   instruction_role_unknown: "invalid",
   /** An `internal` prompt cannot be saved, reset, imported, or overwritten through sync. */
   internal: "forbidden",
+  /** The Home's permission service does not let this caller change the prompt (`asset:edit:prompt:<key>`). */
+  edit_not_allowed: "forbidden",
   /** A prompt overrides preview is unknown, already used, or another person's or another project's. */
   overrides_preview_unknown: "not_found",
   /** A confirmation names a preview row that cannot be applied: the prompt is gone, or the row changes nothing. */

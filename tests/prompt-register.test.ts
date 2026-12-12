@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -37,7 +38,7 @@ test("one edit serves every language, a changed default is noticed by its hash, 
   register.register(owner([prompt("write")]));
   const key = `${PLUGIN}/write`;
   assert.equal(register.view(key).default_updated, false);
-  const saved = register.save(key, "Mine.", ACTOR);
+  const saved = register.save(key, "Mine.", allowedEditor(ACTOR));
   assert.deepEqual([saved.effective, saved.user?.revision, saved.user?.base_hash, saved.default_updated], ["user", 1, promptHash("Do write."), false]);
   for (const language of ["简体中文", "English", "日本語"]) {
     assert.equal(register.prepare(call("write", "", { language })).system, `Mine.\n\n${replyLanguageLine(language)}`);
@@ -45,9 +46,9 @@ test("one edit serves every language, a changed default is noticed by its hash, 
   register.register(owner([prompt("write", { body: "Do it better." })]));
   assert.equal(register.view(key).default_updated, true, "nobody raised a version");
   assert.equal(register.view(key).body, "Mine.", "the person's version still runs");
-  const reset = register.reset(key, ACTOR);
+  const reset = register.reset(key, allowedEditor(ACTOR));
   assert.deepEqual([reset.effective, reset.body, reset.default_updated], ["default", "Do it better.", false]);
-  assert.equal(register.save(key, "Again.", ACTOR).user?.revision, 3, "a reset is a revision of its own");
+  assert.equal(register.save(key, "Again.", allowedEditor(ACTOR)).user?.revision, 3, "a reset is a revision of its own");
 });
 
 test("S-protected-prompt-override an internal prompt is not shown and refuses saving, resetting, importing and sync", () => {
@@ -56,9 +57,9 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   const key = `${PLUGIN}/gate`;
   assert.deepEqual(register.views().map(view => view.prompt_id), ["write"]);
   assert.throws(() => register.view(key), code("prompts.not_found"));
-  assert.throws(() => register.save(key, "open", ACTOR), code("prompts.internal"));
-  assert.throws(() => register.reset(key, ACTOR), code("prompts.internal"));
-  assert.throws(() => register.bringIn(key, { body: "open", base_hash: promptHash("x") }, ACTOR), code("prompts.internal"));
+  assert.throws(() => register.save(key, "open", allowedEditor(ACTOR)), code("prompts.internal"));
+  assert.throws(() => register.reset(key, allowedEditor(ACTOR)), code("prompts.internal"));
+  assert.throws(() => register.bringIn(key, { body: "open", base_hash: promptHash("x") }, allowedEditor(ACTOR)), code("prompts.internal"));
   // A row written around the register changes nothing that runs.
   db.prepare("INSERT INTO prompt_edits(key,revision,base_hash,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)").run(key, 1, promptHash("x"), "open", "2026-12-11T00:00:00.000Z", ACTOR);
   assert.equal(register.inForce(PLUGIN, "gate").body, "Do gate.");
@@ -72,6 +73,18 @@ test("S-protected-prompt-override an internal prompt is not shown and refuses sa
   assert.equal(register.edit(key), null);
   // Either account closes it: another installation of the same owner that calls it editable does not open it.
   assert.equal(register.inForce(PLUGIN, "gate", prompt("gate")).body, "Do gate.");
+});
+
+test("only someone who may change a prompt saves, resets or brings in an edit of it, and a refusal leaves everything as it was", () => {
+  const { register } = open(), key = `${PLUGIN}/write`, asked: string[] = [];
+  register.register(owner([prompt("write")]));
+  register.save(key, "Mine.", allowedEditor(ACTOR));
+  const other = { actor_id: "other", mayEdit: (wanted: string) => { asked.push(wanted); return false; } };
+  assert.throws(() => register.save(key, "Theirs.", other), code("prompts.edit_not_allowed"));
+  assert.throws(() => register.reset(key, other), code("prompts.edit_not_allowed"));
+  assert.throws(() => register.bringIn(key, { body: "Theirs.", base_hash: promptHash("x") }, other), code("prompts.edit_not_allowed"));
+  assert.deepEqual(asked, [key, key, key], "asked about this prompt, every time");
+  assert.deepEqual([register.view(key).body, register.view(key).user?.revision], ["Mine.", 1]);
 });
 
 test("what is not registered is refused, and an installation sends only what it declares itself", () => {
@@ -89,7 +102,7 @@ test("what is not registered is refused, and an installation sends only what it 
 test("an uninstalled plugin's prompts leave the list, and the person's edit is there again when it returns", () => {
   const { register } = open(), key = `${PLUGIN}/write`;
   register.register(owner([prompt("write")]), "install-a");
-  register.save(key, "Mine.", ACTOR);
+  register.save(key, "Mine.", allowedEditor(ACTOR));
   register.unregister(PLUGIN, "install-a");
   assert.deepEqual(register.views(), []);
   register.register(owner([prompt("write")]), "install-b");

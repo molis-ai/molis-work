@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
@@ -198,8 +199,8 @@ test('the person\'s versions of both onboarding instructions are what the model 
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
   const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireSystem(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
   const definitions = homeAgentDefinitions(dir);
-  definitions.prompts.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
-  definitions.prompts.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
+  definitions.prompts.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', allowedEditor('person'));
+  definitions.prompts.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', allowedEditor('person'));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true })); // after the served Host has closed
   const post = async (path: string, body: unknown) => {
@@ -547,7 +548,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });
   });
-  homeAgentDefinitions(dir).prompts.save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, "person");
+  homeAgentDefinitions(dir).prompts.save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, allowedEditor("person"));
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true }));
   const route = "/api/onboarding/context", journey = `${route}/${id}`;

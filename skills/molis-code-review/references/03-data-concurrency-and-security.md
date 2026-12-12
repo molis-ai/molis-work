@@ -38,7 +38,7 @@
 6. **个人空间跨空间双向开关**：
    - `space:cross` + `space:use:<partitionId | "all">` 必须唯一读写自 UPS（核查 `personal-cross-space-http.ts` 与所有消费端，确认旧 `assistant.overview_grants` 等私有矩阵零残留）；未勾选时仅拦插件调用方、对助理/工作流/外部 MCP 按既有权限放行（`D4`）。
 7. **四大用户自有资产修改权（取代版本锁）**：
-   - `Skill`、`Character`、`judgment-rule`、`memory` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
+   - `Skill`、`Character`、`judgment-rule`、`memory`、`prompt` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
    - 核查两张静态特例表未被私扩：`ASSET_MANAGE_PERMISSIONS` 仅限 `judgment-rule -> functions:manage`（且插件仅可新建/修改/停用，**删除仅限本人界面**）；`ASSISTANT_ON_REQUEST` 仅限本人直接开口的当前空间对 `assistant` 放行 `memory` `destructive`（`memory.erase`），插件/工作流/MCP/子任务一律硬拒。
 8. **外部 AI 会话读取范围**：
    - `horizontal/sessions` 的来源读取范围（`sessions:scope:*`）与逐项目 AI 读取开关（`sessions:read`）是否 100% 持久化于 UPS，且关闭瞬间触发 `onRevoked` 掐断在途流式读取与 `@session` 引用。

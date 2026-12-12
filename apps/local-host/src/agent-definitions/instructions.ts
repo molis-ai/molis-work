@@ -1,5 +1,8 @@
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PreparedPrompt, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import { hostAssetEditPermission } from "../board-permission.js";
 import { modelRoundLocale, replyLanguage } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
@@ -7,6 +10,12 @@ import { homeAgentDefinitions } from "./builtin-registrations.js";
 /** The Home's prompt register, with what the system and the running plugins ship already in it. */
 export function homePrompts(homeDirectory: string): PromptRegister {
   return homeAgentDefinitions(homeDirectory).prompts;
+}
+
+/** A caller as the register asks about them: who may change a prompt is the Home's permission service's answer (`asset:edit:prompt:<key>`). */
+export function promptEditor(caller: ActionCallContext, permissions: UnifiedPermissionService | undefined): PromptEditor {
+  const mayEdit = hostAssetEditPermission(permissions, "prompt");
+  return { actor_id: caller.actor_id, mayEdit: key => mayEdit(key, caller) };
 }
 
 /**

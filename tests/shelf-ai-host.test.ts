@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -88,7 +89,7 @@ test("Shelf Action -> registered prompt override -> shared Prologue -> result an
   const { item } = await f.actions.invoke(a.admit, { text: "周五交付，预算 12 万元。", title: "计划"});
   // Shelf's instructions are registered by its running definition (PG-051): the person edits them once it runs.
   const registered = definitions.prompts.view(key);
-  definitions.prompts.save(registered.key, "OVERRIDDEN_SHELF: summarize the supplied material.", "owner");
+  definitions.prompts.save(registered.key, "OVERRIDDEN_SHELF: summarize the supplied material.", allowedEditor("owner"));
   const outcome = await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id, option_id: "short" });
   assert.equal(outcome.job.runtime, "prologue"); assert.equal(outcome.job.execution?.state, "completed");
   assert.equal(outcome.job.execution?.configuredModel, "text"); assert.deepEqual(outcome.job.execution?.reportedModels, ["actual-fixture-model"]);

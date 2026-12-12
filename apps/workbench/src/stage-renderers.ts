@@ -18,11 +18,10 @@ export function createWorkbenchStageRenderers(ports: {
   readText: RendererLocale["readText"];
   dateTimeLocale: RendererLocale["dateTimeLocale"];
   currentLocale: RendererLocale["currentLocale"];
-  listJoin: RendererLocale["listJoin"];
   settingsContextHref: (path: string, project: { project_id: string } | null) => string;
   helpers: ReturnType<typeof createRendererHelpers>;
 }) {
-  const { readText, dateTimeLocale, currentLocale, listJoin } = ports;
+  const { readText, dateTimeLocale, currentLocale } = ports;
   const { prefixLocalLinks, formatDate, renderList } = ports.helpers;
   const primitives: StagePagePrimitives = {
     escape: escapeHtml, text: readText, icon,
@@ -41,7 +40,7 @@ export function createWorkbenchStageRenderers(ports: {
       ...(view?.stage_data && pluginId in view.stage_data ? { data: view.stage_data[pluginId] } : {}),
       ...(view?.stage_request?.[pluginId] ? { request: view.stage_request[pluginId] } : {}), primitives,
       context: { project: view?.project ?? null, demo: view?.demo ?? false, cli_availability: view?.cli_availability ?? {} },
-      drawing: { mount: mountContributionsOf(pluginId), currentLocale, listJoin, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
+      drawing: { mount: mountContributionsOf(pluginId), currentLocale, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
         renderReference: createArtifactReferenceRenderer({ escape: escapeHtml, icon, text: readText }),
         creatableKinds: creatableKinds(view ? shownPagePlugins(view) : [], directory),
         settingsContextHref: ports.settingsContextHref,

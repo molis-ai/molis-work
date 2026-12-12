@@ -51,13 +51,15 @@ export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"e
 }
 
 /** Uses only the packed public SDK, never repository implementation paths. */
-export const samplePluginSource = `import { definePlugin, defineAction, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+export const samplePluginSource = `import { definePlugin, defineAction, defineErrorCodes, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
 /** Where the sample says its results come from. */
-const SAMPLE_SOURCE = "Tom's R&D notes";
+const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
+/** The sample's own error codes. A refusal a person may see names its words (\`key\`); the message is English, for developers to debug. */
+const sampleErrors = defineErrorCodes("sample", { result_missing: "not_found" });
 const resultType = manifest.artifacts.produces[0];
 const resultMachine = defineStateMachine({
   ...manifest.state_machines[0],
@@ -82,7 +84,7 @@ export default definePlugin({
     }
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
-      if (!result) throw new Error("Published result could not be read");
+      if (!result) throw sampleErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
       return { version_uuid: result.version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
@@ -107,10 +109,10 @@ export default definePlugin({
         surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
       },
       render() {
-        // The words live in locales/<language>.json (en/zh/ja by default); \`t\` reads the active language from the page with no language branches. Values like ' and & are escaped for HTML by \`t\`.
+        // The words live in locales/<language>.json (en/zh/ja by default); \`t\` reads the active language from the page with no language branches. Values like ' and & are escaped for HTML by \`t\`, and a list is joined the way the page's language joins one.
         const count = savedResult()?.count ?? 0;
         return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { name: SAMPLE_SOURCE }) + "</p></section>";
+          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) }) + "</p></section>";
       },
     });
     const provider = {

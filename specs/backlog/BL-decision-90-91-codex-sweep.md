@@ -32,7 +32,7 @@
 
 6. 命令文件 64 KB（`packages/plugin-sdk/src/prompt-commands.ts:24`，安全不变量 `S-prompt-commands`）：**保留**，登记进 CQ §4 上限表；列表里已明确显示「太大、读不了」。 · 已修（Codex）
 
-## 文档对账转来（2026-12-11，见 PR #3024 `specs/backlog/BL-docs-code-divergence-1211.md`）
+## 文档对账转来（2026-12-11，见 PR #3024 [BL-docs-code-divergence-1211](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-docs-code-divergence-1211.md)）
 
 - H3 `apps/local-host/src/character-import-scan.ts:155-156` 导入角色时静默截名称 200 / 描述 8000（本人的 Skill 与提示词，决定 91）；`packages/contracts/src/modules/character-import.ts:23` 规则、Skill、文件条数上限按 CQ §4 A7 去掉，字节上限若算 L5 就登记。 · 已修（Codex）
 - H6 `apps/local-host/src/browser/surface-node-types.ts:2-3`、`browser/programs/surface-nodes.ts:52-60` 网页文本 6000 字截断不标出；`browser-page.ts:16` `MAX_CAPTURE_CHARS` 只说「只取了开头」没有续读；交给模型的观察文字是中文（CQ §8 R2/R6）。 · 已修（Codex）

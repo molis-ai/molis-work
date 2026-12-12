@@ -52,8 +52,6 @@
 
 [BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记写死整改收尾时按附录 B 复查 main 查出的 102 处中、低影响项（高影响已修好），待排批次。
 
-[BL-docs-code-divergence-1211](backlog/BL-docs-code-divergence-1211.md) 记 12-11 文档与代码对账查出、尚未有人覆盖的 40 余处背离（插件一视同仁、写死上限、Context over Control、死代码），按负责会话分组；裁定见[决定 92](post-anticorruption-roadmap/reference/decisions.md#decision-92)。
-
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
 
 ### 状态与状态机

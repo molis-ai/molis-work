@@ -189,9 +189,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
 });
 
 // Materials are exact references (materials-ui-contract §2); a fixed report is named by its subject and pinned to its version.
-type Piece = { ref: { subject: { kind: string; id: string }; pin: { mode: string; version?: { artifact_id: string; version: number } } }; title: string };
+type Piece = { ref: { subject: { kind: string; id: string }; pin: { mode: string; version?: ArtifactReference } }; title: string };
 const pick = (reference: ArtifactReference, title: string): Piece => ({
-  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } }, title });
+  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title });
 
 // W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version (capacity 200 per C14).
 test("200 materials refuse a new delivery without committing receipts; removing one permits acceptance and actual consumption", { timeout: 120_000 }, async t => {
@@ -219,7 +219,7 @@ test("200 materials refuse a new delivery without committing receipts; removing 
       origin: template.origin,
       content: { kind: "inline", payload: template.payload },
     }).artifact;
-    references.push(pick({ artifact_id: seeded.artifact_id, version: seeded.version }, `Fixed report ${index}`));
+    references.push(pick({ version_uuid: seeded.version_uuid }, `Fixed report ${index}`));
   }
   body(await fixture.call("/sessions/A", { materials: references }, "PATCH"));
   const deliveredRun = await start(fixture, target, "The new delivered report."), result = body<{ delegation: { deliveries: Array<{ delivery_id: string; artifact: ArtifactReference }> } }>(
@@ -234,8 +234,8 @@ test("200 materials refuse a new delivery without committing receipts; removing 
   assert.equal(material.length, 200); assert.deepEqual([material.at(-1)!.ref.subject.kind, material.at(-1)!.ref.subject.id], ["artifact", artifactSubjectId(delivery.artifact)]);
   const consumed = await start(fixture, "A", "Read all accepted materials.");
   const frozen = (await fixture.adapter.read(consumed)).frozen.text_materials;
-  assert.ok(frozen.some(item => (item.source_artifact_id === delivery.artifact.artifact_id && item.source_version === delivery.artifact.version)
-    || item.overflow_materials?.some(entry => entry.source_artifact_id === delivery.artifact.artifact_id && entry.source_version === delivery.artifact.version)));
+  assert.ok(frozen.some(item => (item.source_version_uuid === delivery.artifact.version_uuid)
+    || item.overflow_materials?.some(entry => entry.source_version_uuid === delivery.artifact.version_uuid)));
   // Already present at capacity: taking this exact version records acceptance and never adds a duplicate.
   const next = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Existing", task: "Produce one report." }));
   const existingRun = await start(fixture, next.session.session_id, "Existing fixed report."), existing = pick(body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${next.session.session_id}/runs/${existingRun.run_id}/report`, {})).reference, "Existing fixed report");

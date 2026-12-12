@@ -33,11 +33,11 @@ const until = async (what: string, check: () => Promise<boolean> | boolean, ms =
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "两步", steps: [
+const plan = { source: { version_uuid: "66d8a367-2421-44ac-ac6d-1dcbbe7ed01a" }, title: "两步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts（属于 B 的范围）", acceptance: "b 的测试通过", depends_on: [] },
 ] };
-const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
 
 test("sessions hand work over, tell everyone whose work overlaps, and are stopped from waiting on each other in a circle", { timeout: 90_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-collab-handoff-")); await mkdir(join(root, "src"));

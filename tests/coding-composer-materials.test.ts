@@ -86,7 +86,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   const s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(first.phase, "completed", first.stop_reason);
-  assert.equal(first.frozen.text_materials[0]!.source_version, 1);
+  assert.equal(first.frozen.text_materials[0]!.source_version_uuid, picked.ref.pin.version.version_uuid);
   assert.ok(JSON.stringify(f.requests).includes("青松与白鹭"));
   const raw = "  本人补充：请带上来源。\r\n保留这段原话。  ", inputId = randomUUID();
   const send = { kind: "steer", run_id: first.ref.run_id, text: raw, key: `send.${inputId}`, mode: "after-run", materials: [picked], original_input: { input_id: inputId, text: raw, use: "supplement" } };
@@ -122,8 +122,7 @@ test("Decision 91: a selected document keeps its full title when it is too long 
     source: "file", filename: "wide-title.md", title, content: "这是材料正文。",
   });
   assert.equal(imported.status, 201, JSON.stringify(imported.body));
-  const { artifact_id, version } = imported.body;
-  const reference = { artifact_id, version };
+  const reference = { version_uuid: imported.body.version_uuid };
   const picked = { ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title };
   const completed = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(completed.phase, "completed", completed.stop_reason);

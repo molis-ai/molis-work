@@ -1,3 +1,9 @@
+import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
+import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
+import { registration as diff } from "@molis-ai/molis-work-plugin-diff/registration";
+import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { registration as schedule } from "@molis-ai/molis-work-plugin-schedule/registration";
+import { registration as issues } from "@molis-ai/molis-work-plugin-issues/registration";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 // W3-05-2: a 成果 type is declared with a display name and the plugin's own actions (AGENTS.md「成果库」, specs/artifact-positioning
@@ -63,6 +69,12 @@ test("a type with every action it can name, produced and consumed, parses", () =
 });
 
 const publishNote = { kind: "note", pin_action: ref(pin), preview_action: ref(preview), continue_action: ref(resume) };
+test("execution and routing plugins do not offer objects for publication", () => {
+  for (const { manifest } of [coding, git, diff, inbox, schedule, issues]) {
+    assert.equal(parsePluginManifest(manifest).push, undefined, manifest.plugin_uuid);
+  }
+});
+
 const publishing = (...kinds: unknown[]) => ({ ...producing(noteType()), push: { kinds } });
 
 test("push accepts a producer's three artifact roles with or without local references", () => {

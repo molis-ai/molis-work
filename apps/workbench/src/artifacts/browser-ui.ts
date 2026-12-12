@@ -60,7 +60,7 @@ function directory({ view, routePrefix, primitives: p, typeTitle, languagePrevie
     const mark = attention ? "alert" : "check";
     const tone = attention ? "attention" : "ready";
     const rows = versions.map((artifact) => {
-      const selected = view.selected?.artifact_id === artifact.artifact_id && view.selected.version === artifact.version;
+      const selected = view.selected?.version_uuid === artifact.version_uuid;
       const title = artifact.title;
       const status = artifact.lifecycle_state === "archived"
         ? uiText.text("workbench.browser-ui.archived")
@@ -133,7 +133,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const { view, routePrefix, primitives: p, languagePreview } = model;
   const artifact = view.selected;
   if (embedded && !artifact && view.requested) return `<article class="artifact-embed artifact-missing" role="status">
-    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${p.escape(view.requested.version_uuid)}</a></h3>
+    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${uiText("workbench.browser-ui.artifact-version-not-found")}</a></h3>
     <p>${uiText("workbench.browser-ui.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
   if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status"' : ""}>
     <h1>${uiText(view.requested ? "workbench.browser-ui.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>

@@ -36,6 +36,7 @@ import {
   PAGES_CLIENT_FACTORY_SCRIPT,
   pagesActions,
   pagesManifest,
+  PAGES_SUBJECT_KIND,
 } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -250,17 +251,24 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
 test("W5-01-PAGES-05 promote through the HTTP route and through the action write the same 成果 line in the project", async t => {
   const f = await servePages(t);
   const created = await f.http<{ document: { id: string } }>("", { title: "发出去", goal_id: "CORE" });
-  const promoted = await f.http<{ artifact: { artifact_id: string; version: number } }>(`/${created.document.id}/promote`, { goal_id: "CORE" });
-  assert.equal(promoted.artifact.artifact_id, `pages-${created.document.id}`);
-  const versionOf = (artifactId: string) => f.host.withProject(f.project.reference, runtime =>
-    runtime.artifacts.query.getArtifactVersion(f.project.project_id, { artifact_id: artifactId, version: 1 }));
-  assert.equal((await versionOf(promoted.artifact.artifact_id))?.artifact_id, promoted.artifact.artifact_id);
+  const promoted = await f.http<{ artifact: { version_uuid: string }; ordinal: number }>(`/${created.document.id}/promote`, { goal_id: "CORE" });
+  const versionOf = (reference: { version_uuid: string }) => f.host.withProject(f.project.reference, runtime =>
+    runtime.artifacts.query.getArtifactVersion(f.project.project_id, reference));
+  const indexed = await versionOf(promoted.artifact);
+  assert.equal(promoted.ordinal, 1);
+  assert.ok(indexed?.origin.kind === "pinned");
+  assert.deepEqual(indexed.origin.subject, { kind: PAGES_SUBJECT_KIND, id: created.document.id });
+  assert.equal(indexed.content_ref, promoted.artifact.version_uuid);
+  const same = await f.bound.invoke(pagesActions.promote, { id: created.document.id, goal_id: "CORE" });
+  assert.deepEqual(same.artifact, promoted.artifact);
 
   const action = await f.bound.invoke(pagesActions.create, { title: "Action 文档", goal_id: "CORE" });
   const pinned = await f.bound.invoke(pagesActions.promote, { id: action.document.id, goal_id: "CORE" });
-  assert.equal(pinned.artifact.artifact_id, `pages-${action.document.id}`);
-  assert.equal(pinned.document.artifact_id, pinned.artifact.artifact_id);
-  assert.ok(await versionOf(pinned.artifact.artifact_id));
+  const other = await versionOf(pinned.artifact);
+  assert.ok(other?.origin.kind === "pinned");
+  assert.deepEqual(other.origin.subject, { kind: PAGES_SUBJECT_KIND, id: action.document.id });
+  assert.equal(pinned.document.fixed_ordinal, 1);
+  assert.notEqual(other.artifact_id, indexed.artifact_id);
 });
 
 test("再次打开库不改已有内置规则的 instructions", async () => {
@@ -442,15 +450,15 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
           params: { name: promoteName, arguments: { id: page.document.id, goal_id: "CORE", expected_version: read.document.version } },
         }) as { result: { isError: boolean; content: Array<{ text: string }> } };
         assert.equal(promoted.result.isError, false, promoted.result.content[0]?.text);
-        const body = JSON.parse(promoted.result.content[0]?.text ?? "{}") as { artifact: { artifact_id: string } };
-        assert.equal(body.artifact.artifact_id, `pages-${page.document.id}`);
+        const body = JSON.parse(promoted.result.content[0]?.text ?? "{}") as { artifact: { version_uuid: string }; ordinal: number };
+        assert.equal(body.ordinal, 1);
         const verify = new LocalProjectDatabase(databasePath);
         try {
           const library = openProjectVersionStores(verify);
-          assert.ok(library.artifacts.query.getArtifactVersion(project.project_id, {
-            artifact_id: body.artifact.artifact_id,
-            version: 1,
-          }));
+          const found = library.artifacts.query.getArtifactVersion(project.project_id, body.artifact);
+          assert.ok(found?.origin.kind === "pinned");
+          assert.deepEqual(found.origin.subject, { kind: PAGES_SUBJECT_KIND, id: page.document.id });
+          assert.equal(found.content_ref, body.artifact.version_uuid);
         } finally {
           verify.close();
         }

@@ -2,6 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -38,7 +39,7 @@ async function publicationFixture(t: TestContext) {
   const f = await openTestHome(t), project = await f.createProject("Delegated publication", [builtinPluginUuid("pages")]);
   const person = await f.host.localPersonContext(project.reference);
   const bound = bindActionClient(f.host.actionClient(project.reference), () => person);
-  const artifacts = (id: string) => f.host.withProject(project.reference, runtime => runtime.artifacts.query.listArtifactVersions(project.project_id, "pages-" + id));
+  const artifacts = (id: string) => f.host.withProject(project.reference, runtime => runtime.artifacts.query.listArtifacts(project.project_id).filter(row => row.origin.kind === "pinned" && row.origin.subject.id === id));
   return { bound, artifacts };
 }
 
@@ -112,11 +113,12 @@ test("APR-07/08: indirect publication and historical restoration require confirm
   assert.equal(restored.title, "Original"); assert.equal(restored.goal_id, "original-goal");
   const { document } = await f.bound.invoke(pagesActions.create, { title: "Original", goal_id: "original-goal" });
   const pinned = await f.bound.invoke(pagesActions.artifactPin, { subject_id: document.id });
-  assert.equal(pinned.artifact.version, 1);
-  assert.equal((await f.artifacts(document.id)).length, 1);
+  const versions = await f.artifacts(document.id);
+  assert.equal(versions.length, 1);
+  assert.deepEqual([versions[0]!.version_uuid, versions[0]!.version], [pinned.artifact.version_uuid, 1]);
   const stored = (await f.bound.invoke(pagesActions.get, { id: document.id })).document;
   assert.equal(stored.goal_id, "original-goal");
-  assert.equal(stored.artifact_version, 1);
+  assert.equal(stored.fixed_ordinal, 1);
 });
 
 test("APR-08: Pages presentation reads names once, excludes bodies and other projects, and retains current permissions", async t => {
@@ -145,20 +147,22 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   assert.equal(current.items[0]!.revision, "2"); assert.doesNotMatch(JSON.stringify(current), /Secret/);
 });
 
-test("APR-07/08: publication pins the document's current association, and an explicit pin uses the same Goal on both sides", async t => {
+test("APR-07/08: a pin preserves the current Goal unless explicitly cleared and keeps local IDs out of fixed content", async t => {
   const f = await publicationFixture(t);
   const { document: original } = await f.bound.invoke(pagesActions.create, { title: "Approved", goal_id: "original-goal", body: body("Approved text") });
   const { document: edited } = await f.bound.invoke(pagesActions.update, { id: original.id, goal_id: "other-goal" });
   // A pin without a Goal takes the association the document has now, not the one it was created with.
   const first = await f.bound.invoke(pagesActions.promote, { id: original.id });
-  assert.equal(first.artifact.version, 1); assert.equal(first.document.goal_id, "other-goal");
-  assert.equal(((await f.artifacts(original.id))[0]?.payload as { goal_id?: string } | undefined)?.goal_id, "other-goal");
-  const { document: saved, artifact } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
-  assert.equal(artifact.version, 2);
-  assert.equal(saved.goal_id, ""); assert.equal(saved.publication_pending, undefined);
+  assert.equal(first.ordinal, 1); assert.equal(first.document.goal_id, "other-goal");
+  assert.deepEqual(first.document, { ...edited, fixed_ordinal: 1 });
+  const fixed = async () => (await f.bound.invoke(artifactsActions.read, { reference: first.artifact, with_content: true })).selected;
+  assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
+  const { document: saved, artifact, ordinal, recovered } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
+  assert.deepEqual([artifact, ordinal, recovered], [first.artifact, 1, true]);
+  assert.equal(saved.goal_id, ""); assert.equal("publication_pending" in saved, false);
   assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, saved);
-  const version = (await f.artifacts(original.id)).find((entry: { version: number }) => entry.version === 2);
-  assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
+  assert.deepEqual((await f.artifacts(original.id)).map(version => version.version_uuid), [artifact.version_uuid]);
+  assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
 });
 
 test("APR-07/08: actual Pages writes still reject wrong targets without side effects, never overwrite a later body from an older read, and ignore undeclared fields", async t => {

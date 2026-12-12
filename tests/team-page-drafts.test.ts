@@ -8,6 +8,7 @@ import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/act
 import {ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {teamPageDraft, recoverPageDrafts} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-recovery-drafts.js';
+import {insertedText} from '../apps/local-host/dist/team-draft-text.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));
@@ -57,4 +58,16 @@ test('T7 recovery refuses a Home or database owned by another tenant', t => {
   copyFileSync(homeSqlitePath(foreign, 'home'), homeSqlitePath(recipient, 'home'));
   assert.throws(() => [...pendingTeamDrafts(recipient, tenant.spaceId)], /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual([...pendingTeamDrafts(foreign, otherTenant.spaceId)].map(draft => draft.text), ['other tenant pending draft']);
+});
+
+test('recovered text keeps a mid-sentence edit whole, in any language, never a few of its letters', () => {
+  for (const [next, previous, typed] of [
+    ['Deploy on Tuesday after review.', 'Deploy on Monday.', 'Tuesday after review'],
+    ['火曜日のレビュー後にデプロイする。', '月曜日にデプロイする。', '火曜日のレビュー後'],
+    ['周二评审后再发布。', '周一发布。', '评审后再'],
+  ]) {
+    const kept = insertedText(next, previous);
+    assert.ok(kept.includes(typed), `${JSON.stringify(kept)} keeps ${typed}`);
+  }
+  assert.equal(insertedText('same', 'same'), '');
 });

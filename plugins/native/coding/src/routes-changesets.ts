@@ -186,9 +186,10 @@ const ROUTES: RouteMaker[] = [
       if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
+      const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
       const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: CODING_COMMIT_DRAFT.prompt_id, output: COMMIT_DRAFT_OUTPUT,
-        material: commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds }), ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: rounds.map(round => round.number) };
+        material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

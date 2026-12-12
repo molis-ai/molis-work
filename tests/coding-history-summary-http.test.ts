@@ -302,7 +302,14 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     assert.equal(worktree.body.message, modelText, "a wrong field type also keeps the paid reply");
     assert.deepEqual(worktree.body.rounds, [2]);
     modelText = JSON.stringify({ title: "只有标题", bullets: [] });
-    assert.equal((await commitDraft()).body.message, "只有标题");
+    earlier[0] = inDirectory(1, "给习惯加归档", root);
+    const original = earlier[1]!;
+    earlier[1] = inDirectory(2, "详细说明".repeat(14_525), root);
+    const large = await commitDraft();
+    assert.equal(large.body.message, "只有标题");
+    assert.ok(!drafts.at(-1)!.material.includes("f-r1.ts"));
+    assert.deepEqual(large.body.rounds, [2], "report only the rounds that reached the model");
+    earlier[1] = original;
     modelText = "接着上次的归档工作。";
     const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && record.state !== "uninstalled");
     assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");

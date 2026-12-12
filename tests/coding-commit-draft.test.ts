@@ -19,7 +19,7 @@ const change = (path: string, before: string | null, after: string, execution = 
   review: { review_id: "r", before_text: before, after_text: after, decision: "approved", execution } }] }) as never;
 
 test("提交说明的材料：计划标题、每轮的要求与结论、实际落盘的改动；没落盘的不算；太长时先舍最早的轮次", () => {
-  const material = commitDraftMaterial({ planTitle: "让 @ 引用支持无扩展名文件", rounds: [
+  const { material } = commitDraftMaterial({ planTitle: "让 @ 引用支持无扩展名文件", rounds: [
     { number: 4, run: run("按计划执行", "改了 mentionedPaths"), change: change("src/mentions.ts", "a\nfilter(/[./]/)\nc\n", "a\nfilter(none)\nc\n") },
     { number: 5, run: run("删掉旧配置", "删除 legacy.cfg"), change: change("legacy.cfg", "old=1\n", "", "applied", "deleted") },
     { number: 9, run: run("只提到裸名字又读不到时不要留空标题", "加了 parts 为空时原样返回"), change: change("src/rejected.ts", "x\n", "y\n", "not-applied") },
@@ -28,7 +28,7 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   assert.match(material, /#### src\/mentions\.ts \(modified, \+1 −1\)\n.*- filter\(\/\[\.\/\]\/\)\n\+ filter\(none\)/s);
   assert.match(material, /#### legacy\.cfg \(deleted, \+0 −1\)\n- old/);
   assert.doesNotMatch(material, /rejected\.ts/, "a write that never landed is not described as a change");
-  const long = commitDraftMaterial({ rounds: Array.from({ length: 20 }, (_, index) => index + 1).map(number => ({ number, run: run("第 " + number + " 轮的要求", "x"), change: change("f" + number + ".ts", null, "y\n".repeat(20_000)) })) });
+  const { material: long } = commitDraftMaterial({ rounds: Array.from({ length: 20 }, (_, index) => index + 1).map(number => ({ number, run: run("第 " + number + " 轮的要求", "x"), change: change("f" + number + ".ts", null, "y\n".repeat(20_000)) })) });
   assert.ok(long.length <= 58_100);
   assert.doesNotMatch(long, /### Round 1\n/, "the oldest round goes first"); assert.match(long, /### Round 20/);
 });

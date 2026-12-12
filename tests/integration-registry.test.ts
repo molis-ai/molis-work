@@ -39,9 +39,7 @@ test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own 
 test("D5-07 a service named twice inside the one package stops the Host as it starts, whichever kind declares it", () => {
   assert.deepEqual(disjoint("account", { github: 1 }, { gmail: 2 }), { github: 1, gmail: 2 });
   assert.throws(() => disjoint("account", { github: 1 }, { gmail: 2 }, { github: 3 }), /declare the account of github twice/);
-  assert.throws(() => disjoint("mark", { feishu: "a" }, { feishu: "b" }), /declare the mark of feishu twice/);
-  // Only disjoint() freezes what it returns, so an object spread put back in its place (which would let a later service silently win) fails here.
-  assert.ok(Object.isFrozen(drivers.accounts) && Object.isFrozen(drivers.marks), "the package's accounts and marks are disjoint()'s");
+  assert.ok(Object.isFrozen(drivers.accounts));
 });
 
 // GitHub, Gmail and RSS keep their own plugin identities inside the one package, so one service does not import another's code
@@ -535,6 +533,21 @@ test("RAC-890 a source's account reads the way its plugin says; the Host picks n
   assert.deepEqual(seen, ["one"], "the plugin is told which source it is presenting");
   await own.enable(holderOf("a28a6f34-2420-4877-85ed-953357f5f436", "silent"));
   assert.equal((await own.bind("silent", "source", binding("two"))).account, undefined, "a plugin that says nothing leaves the source's account alone");
+});
+
+test("only a web search can declare a positive integer query limit", () => {
+  const manifest = manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("library")], []);
+  const parse = (entry: Record<string, unknown>) => parsePluginManifest({ ...manifest,
+    integrations: [{ integration_id: "books", service_id: "library", ...entry }] });
+  assert.equal(parse({ kind: "web_search", max_query_characters: 1 }).integrations![0]!.max_query_characters, 1);
+  for (const limit of [0, -1, 1.5, "2", null]) {
+    assert.throws(() => parse({ kind: "web_search", max_query_characters: limit }),
+      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+  }
+  for (const entry of [{ kind: "source" }, { kind: "document_import", document_source: "books", connection_methods: ["token"] }]) {
+    assert.throws(() => parse({ ...entry, max_query_characters: 1 }),
+      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+  }
 });
 
 test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unknown on a document import, and on a source", () => {

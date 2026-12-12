@@ -11,18 +11,24 @@ import { aliasPluginDatabaseOwner } from "./plugin-transaction.js";
  * which names the plugin, the service and the method, never what the call was given.
  */
 export function servicesUntilStopped(context: PluginStartContext, stopped: () => boolean, calls: StoppedServiceCalls): PluginStartContext {
-  if (!context.services) return context;
+  const source = context.services;
+  if (!source) return context;
   const instance = { install_id: context.install_id, installation_generation: context.installation_generation };
-  const services = inertAfterStop(context.services, stopped, call => {
-    if (calls.note(instance, call)) {
-      hostLog.warn("plugins", "stopped_service_call", undefined, { plugin_id: context.plugin_id, install_id: context.install_id, service: call.service, method: call.method });
+  // Wrap the service tree once, when the activation first asks for it.
+  let services: PluginStartContext["services"];
+  return Object.freeze({ ...context, get services() {
+    if (services) return services;
+    const guarded = inertAfterStop(source, stopped, call => {
+      if (calls.note(instance, call)) {
+        hostLog.warn("plugins", "stopped_service_call", undefined, { plugin_id: context.plugin_id, install_id: context.install_id, service: call.service, method: call.method });
+      }
+    });
+    // The database copy needs the same ExtensionHost write-halves and transaction owner.
+    if (source.database && guarded.database) {
+      aliasPluginDatabaseOwner(guarded.database, source.database);
+      const writes = pluginDatabaseWrites(source.database);
+      if (writes) registerDatabaseWrites(guarded.database, writes);
     }
-  });
-  // `inertAfterStop` clones `services.database` into a new frozen object; carry its ExtensionHost write-halves and transaction owner alias across.
-  if (context.services.database && services.database) {
-    aliasPluginDatabaseOwner(services.database, context.services.database);
-    const writes = pluginDatabaseWrites(context.services.database);
-    if (writes) registerDatabaseWrites(services.database, writes);
-  }
-  return Object.freeze({ ...context, services });
+    return services = guarded;
+  } });
 }

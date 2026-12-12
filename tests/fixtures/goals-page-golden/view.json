@@ -6146,22 +6146,22 @@
   }
  ],
  "shown_plugins": [
-  "goals",
-  "inbox",
-  "feed",
-  "issues",
-  "cognia",
-  "plugin-builder",
-  "images",
-  "jelly",
-  "shelf",
-  "lingguang",
-  "todo",
-  "pages",
-  "form",
-  "dataset",
-  "ppt",
-  "workflows"
+  "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
+  "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
+  "04e96c4f-993a-405f-8b01-d65d1b47ef51",
+  "1af96624-4c5a-46a1-a53e-e5e5c6fdb973",
+  "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
+  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca",
+  "9be7b865-e8f0-45b5-9a69-56d79237ad94",
+  "180d8725-84a4-4575-b313-1b2bc156db5b",
+  "system.shelf",
+  "1664eed4-14e6-4a1d-816d-0583cff24bab",
+  "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+  "94020ba8-1177-4976-a21a-f2ee58b702e2",
+  "320281a5-951e-4d88-8059-982a0578e75e",
+  "2c190cf4-acdf-4090-b805-ddfbc6327da3",
+  "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
+  "738c293f-f4f6-4752-9526-2580d65c2ae4"
  ],
  "feed": {
   "sources": [],
@@ -6851,7 +6851,7 @@
   }
  },
  "stage_data": {
-  "schedule": {
+  "4bf2ba62-9fbf-4992-afb8-a439d8224336": {
    "jobs": [
     {
      "job_id": "job_00000000-0000-4000-8000-000000000123",

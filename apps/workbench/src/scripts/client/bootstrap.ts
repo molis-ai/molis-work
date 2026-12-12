@@ -1,3 +1,4 @@
+import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PANE_MESSAGES_SCRIPT } from "./pane-messages.js";
 
 /** Page-local state: a saved directory from another version is not restored, and the page opens at the root. */
@@ -43,8 +44,8 @@ export const CLIENT_BOOTSTRAP_SCRIPT = `  (() => {
     addEventListener("message", event => {
       if (event.origin !== location.origin || event.data?.type !== "molis:side-main-open") return;
       const from = event.data.from, plugin = event.data.plugin, itemId = event.data.itemId, title = event.data.title;
-      if (typeof from !== "string" || !/^[a-z][a-z0-9-]{0,100}$/u.test(from)
-        || typeof plugin !== "string" || !/^[a-z][a-z0-9-]{0,100}$/u.test(plugin)
+      if (typeof from !== "string" || !${WORK_SURFACE}.test(from)
+        || typeof plugin !== "string" || !${WORK_SURFACE}.test(plugin)
         || typeof itemId !== "string" || !itemId || itemId.length > 1000
         || (title !== undefined && (typeof title !== "string" || title.length > 1000))) return;
       const source = event.source;

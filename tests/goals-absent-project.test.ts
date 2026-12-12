@@ -55,7 +55,7 @@ test("RAC-400 PEQ-01 a project without Goals draws its page, its settings (the g
   // The plugin list carries the Host's marks: with the agreement taken back, Goals is one to add again (a tile "not added"), never one the
   // project has, and there is no link into it.
   assert.match(page, new RegExp(`class="plugin-rail-tile is-available" data-plugin-tile="${builtinPluginUuid("goals")}"`), "Goals is one to add, not one the project has");
-  assert.doesNotMatch(page, new RegExp(`class="plugin-rail-tile(?: is-kept)?" data-plugin-tile="${builtinPluginUuid("goals")}"|data-work-surface-open="goals"`), "the project's plugin list does not hold Goals");
+  assert.doesNotMatch(page, new RegExp(`class="plugin-rail-tile(?: is-kept)?" data-plugin-tile="${builtinPluginUuid("goals")}"|data-work-surface-open="${builtinPluginUuid("goals")}"`), "the project's plugin list does not hold Goals");
   // PEQ-01: the project's guidance is the platform's (contract-design §9), so a project without Goals still lists and draws it.
   const settings = await fetch(`${env.prefix}/settings/guidance`).then(response => response.text());
   assert.match(settings, /class="guidance-document"/, "PEQ-01: the guidance page is drawn without Goals");
@@ -125,7 +125,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   });
   const initialHtml = await fetch(prefix + "/").then(r => r.text());
   assert.match(initialHtml, /data-desktop-surface="home"/, "PEQ-07: new project lands on Project Home");
-  assert.doesNotMatch(initialHtml, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: goals.css is not linked when Goals is absent");
+  assert.doesNotMatch(initialHtml, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|molis-work-plugins\/${builtinPluginUuid("goals")}\.css`), "PEQ-08: goals.css is not linked when Goals is absent");
   assert.doesNotMatch(initialHtml, /id="molis-work-data"/, "PEQ-01: no Goals bootstrap when Goals is absent");
 
   // Save platform project guidance before adding Goals (PEQ-01).
@@ -190,14 +190,14 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(decidedView.requirements[0]?.person, "accepted", "PEQ-02: requirement accepted before removing Goals");
 
   const withGoalsHtml = await fetch(prefix + "/").then(r => r.text());
-  assert.doesNotMatch(withGoalsHtml, /data-plugin-shell-style="goals"/, "SLIM-06: framed Goals never injects a shell stylesheet link");
-  assert.match(withGoalsHtml, /data-work-surface="goals"[^>]*data-plugin-client="goals"/, "PEQ-08: Goals mounts as a standard framed plugin surface when enabled");
+  assert.doesNotMatch(withGoalsHtml, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "SLIM-06: framed Goals never injects a shell stylesheet link");
+  assert.match(withGoalsHtml, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("goals")}"[^>]*data-plugin-client="${builtinPluginUuid("goals")}"`), "PEQ-08: Goals mounts as a standard framed plugin surface when enabled");
   assert.match(withGoalsHtml, /移除后保留的目标/);
 
   // Remove Goals: succeeds (PEQ-01/PEQ-12), removes Goals framed surface and bootstrap, refuses Goals routes, keeps DB rows (PEQ-02).
   assert.equal((await changePlugin("DELETE", builtinPluginUuid("goals"))).status, 200, "PEQ-01: Goals can be removed from a project");
   const removedHtml = await fetch(prefix + "/").then(r => r.text());
-  assert.doesNotMatch(removedHtml, /data-plugin-shell-style="goals"|data-work-surface="goals"|id="molis-work-data"/, "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
+  assert.doesNotMatch(removedHtml, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|data-work-surface="${builtinPluginUuid("goals")}"|id="molis-work-data"`), "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
   assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
 
   // PEQ-01: Project arrival brief, platform guidance, co-installed plugins (Pages/Coding/Feed/Inbox), and MCP context_resolve all work after removing Goals.
@@ -238,9 +238,9 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.ok(restoredJson.goals.some(g => g.goal_id === "PEQ-KEEP-2" && g.title === "被依赖的目标"), "PEQ-02: second Goal preserved across remove and re-add");
 
   const boardJson = await fetch(`${prefix}/api/board`).then(r => r.json()) as {
-    stage_data?: { goals?: { collection?: { snapshot?: { relations?: Array<{ from_goal_id: string; to_goal_id: string; type: string; state: string }> } } } };
+    stage_data?: { [plugin: string]: { collection?: { snapshot?: { relations?: Array<{ from_goal_id: string; to_goal_id: string; type: string; state: string }> } } } };
   };
-  const relations = boardJson.stage_data[builtinPluginUuid("goals")]?.collection?.snapshot?.relations ?? [];
+  const relations = boardJson.stage_data?.[builtinPluginUuid("goals")]?.collection?.snapshot?.relations ?? [];
   assert.ok(relations.some(rel => rel.from_goal_id === "PEQ-KEEP-1" && rel.to_goal_id === "PEQ-KEEP-2" && rel.type === "depends_on" && rel.state === "active"),
     `PEQ-02: Goal relation preserved across remove and re-add (got ${JSON.stringify(relations)})`);
 

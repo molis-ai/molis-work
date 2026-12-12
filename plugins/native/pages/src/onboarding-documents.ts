@@ -1,3 +1,4 @@
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -74,7 +75,7 @@ export async function importOnboardingDocuments(input: OnboardingDocumentsInput,
   for (const [index, body] of parts.entries()) {
     const request_id = input.request_id + (parts.length > 1 ? ":" + (index + 1) : "");
     const made = await ports.importPart(request_id, input.request_hash, { title: partTitle(input.title, index + 1, parts.length), body });
-    out.push({ subject: { kind: PAGES_SUBJECT_KIND, id: made.id }, open: { surface: "pages", id: made.id, title: input.title } });
+    out.push({ subject: { kind: PAGES_SUBJECT_KIND, id: made.id }, open: { surface: PAGES_PLUGIN_ID, id: made.id, title: input.title } });
   }
   return { parts: out };
 }

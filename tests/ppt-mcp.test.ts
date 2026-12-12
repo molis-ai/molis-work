@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { PPT_ACTION_PERMISSIONS, PPT_PROJECT_PLUGIN_ID, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { PPT_ACTION_PERMISSIONS, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
@@ -16,7 +16,7 @@ import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 // whole test at two files at once): the budget only stops a hang, it is not a speed check.
 test("PPT standard MCP shares exports, concurrent edits and fixed publication across processes",{timeout:120_000},async t=>{
   const resident=await openTestHome(t),home=resident.home,clients:Client[]=[];
-  const projects={a:await resident.createProject('PPT A',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)]),b:await resident.createProject('PPT B',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)])};
+  const projects={a:await resident.createProject('PPT A',[PPT_PLUGIN_ID]),b:await resident.createProject('PPT B',[PPT_PLUGIN_ID])};
   const grant=residentMcpGrants();
   const connect=async(project:string,access='write')=>{
     const ref=projects[project as keyof typeof projects],actor=`runtime:fixture-${access}`;

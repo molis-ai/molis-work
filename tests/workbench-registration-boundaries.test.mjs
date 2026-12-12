@@ -10,7 +10,7 @@ import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 /** Feed's generated catalog entry: its registration with its own workbench entry beside it. */
-const FEED_ENTRY = "  { ...feedRegistration, project_plugin_id: feedWorkbench.project_plugin_id, workbench: feedWorkbench },\n";
+const FEED_ENTRY = "  { ...feedRegistration, workbench: feedWorkbench },\n";
 
 // W5-02: the catalog lists each plugin's own src/registration.ts; the gates' reader takes the entry there, and only for a listed one.
 test("W5-02-REG-03 the catalog reader takes each listed plugin's own registration, and nothing the catalog does not list", () => {

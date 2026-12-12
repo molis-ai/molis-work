@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantReviewDisplay } from "@molis-ai/molis-work-ui-host";
@@ -7,7 +8,7 @@ import { pageText } from "./fixtures/page-text.js";
 
 const say = pageText("zh");
 const object = (title: string): AssistantWorkView["objects"][number] => ({ title, subject: { kind: "page", id: "page-1" }, relation: "material", state: "current",
-  open: { surface: "pages", id: "page-1" }, recorded_revision: null, current_revision: null, recorded_at: "" });
+  open: { surface: builtinPluginUuid("pages"), id: "page-1" }, recorded_revision: null, current_revision: null, recorded_at: "" });
 
 test("PAS-15 S-24: Assistant words, code, object titles and links cannot become executable markup", () => {
   const title = '<img src=x onerror="window.injected=1">';

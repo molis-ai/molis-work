@@ -1,3 +1,4 @@
+import { GIT_PLUGIN_ID } from "./manifest.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   UiContribution,
@@ -106,7 +107,6 @@ export interface GitUiModel {
 export const gitUiDescriptor: UiContributionDeclaration = {
   contribution_id: GIT_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "git",
   label: "Git",
   surfaces: [
     { surface_id: "changes", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -129,7 +129,7 @@ export const gitUiContribution: UiContribution<GitUiModel | CompanionStageModel>
 
 /** Git's stage in the project page: its browser beside a note while no change is open. */
 export function renderGitStage(model: CompanionStageModel): string {
-  return renderCompanionBrowserStage({ surface: "git", label: "Git", icon: "git-branch", route_prefix: model.route_prefix, manage: uiText.text("git.stage.manage"),
+  return renderCompanionBrowserStage({ surface: GIT_PLUGIN_ID, label: "Git", icon: "git-branch", route_prefix: model.route_prefix, manage: uiText.text("git.stage.manage"),
     empty: { title: uiText.text("git.stage.empty-title"), body: uiText.text("git.stage.empty-body") }, directory: renderGitBrowserDirectory(), result: renderGitBrowserResult() });
 }
 

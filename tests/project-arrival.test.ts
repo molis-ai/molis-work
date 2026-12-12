@@ -1,3 +1,4 @@
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +89,7 @@ test("a summary becomes one sentence: its first paragraph, without headings or e
   assert.equal(descriptionFromSummary("## 项目概览\n\n**核心**：整理发布清单，\n并核对版本。\n\n第二段不要。"), "核心：整理发布清单， 并核对版本。", "a heading is a title, not the description");
   assert.equal(descriptionFromSummary("# 背景\n本项目要把发布流程梳理清楚。"), "本项目要把发布流程梳理清楚。");
   assert.equal(descriptionFromSummary("# 只有标题\n\n## 另一个标题"), null);
-  assert.equal(descriptionFromSummary("张总要求周五前发 [新版方案](/projects/p/?openPlugin=pages) ，预算等小李确认。[S1][S2]"), "张总要求周五前发 新版方案 ，预算等小李确认。", "citations and links read as their words");
+  assert.equal(descriptionFromSummary(`张总要求周五前发 [新版方案](/projects/p/?openPlugin=${PAGES_PLUGIN_ID}) ，预算等小李确认。[S1][S2]`), "张总要求周五前发 新版方案 ，预算等小李确认。", "citations and links read as their words");
   assert.equal(descriptionFromSummary("把 **发布** 流程\n梳理清楚。\n\n另一段"), "把 发布 流程 梳理清楚。");
   assert.equal(descriptionFromSummary("   \n\n  "), null);
   assert.equal(descriptionFromSummary(""), null);

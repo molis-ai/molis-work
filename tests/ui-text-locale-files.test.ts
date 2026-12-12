@@ -299,10 +299,10 @@ test("FSS-53 FSS-60 a real bundle installation serves its words to its own autho
 test("FSS-53 built-in registrations use the same declared language files as a plugin project", () => {
   // The platform's framed surfaces (the studio, 47-1 C; Shelf, 44B) declare their files the same way, each in its own package.
   const SURFACE_PACKAGES: Record<string, string> = { "plugin-builder": "horizontal/plugin-studio", shelf: "modules/shelf" };
-  const entries = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ entry, directory: path.join("plugins/native", entry.project_plugin_id) })),
-    ...HOST_FRAMED_SURFACES.map(entry => ({ entry, directory: SURFACE_PACKAGES[entry.project_plugin_id]! }))];
+  const entries = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ entry, directory: path.join("plugins/native", entry.manifest.ui.locales!.text_prefix!) })),
+    ...HOST_FRAMED_SURFACES.map(entry => ({ entry, directory: SURFACE_PACKAGES[entry.manifest.ui.locales!.text_prefix!]! }))];
   assert.ok(entries.length > 1);
-  assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.project_plugin_id).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");
+  assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.manifest.ui.locales!.text_prefix!).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");
   for (const { entry, directory } of entries) {
     assert.ok(entry.manifest.ui.locales, entry.manifest.plugin_uuid);
     const available = new Set(entry.manifest.ui.locales.available);

@@ -1,3 +1,4 @@
+import { JELLY_PLUGIN_ID } from "./contract.js";
 import { syncError } from "./sync-errors.js";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -66,6 +67,6 @@ export const jellySync: PluginSyncDeclaration = {
   protocol_version: 1,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "entries",
-      adapter: { projection: "owner", conflict: "keep-both", location: { surface: "jelly", project: false } },
+      adapter: { projection: "owner", conflict: "keep-both", location: { surface: JELLY_PLUGIN_ID, project: false } },
       title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
 };

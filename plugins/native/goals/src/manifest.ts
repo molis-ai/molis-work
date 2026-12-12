@@ -13,8 +13,6 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 export { GOALS_PLUGIN_ID };
-/** What the project database stores for this Plugin. */
-export const GOALS_PROJECT_PLUGIN_ID = "goals";
 /** The one job Goals keeps: the board and the decision reminders catch up once when a project opens (it writes Attention, which only an action or a job may). */
 export const GOALS_CATCH_UP_JOB = "goals-catch-up";
 

@@ -65,9 +65,9 @@ async function open(t: TestContext) {
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
-  const child = atLeast(await pluginFrameBrowser(t, browser, "feed"));
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=feed` }, browser.sessionId));
+  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");
   const target = { kind: "slot", slot_id: "github", record_key: source };
   const account = (name: string) => withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "github", displayName: name, token: "fixture-value-" + name }));
@@ -236,7 +236,7 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
   // C3-4: the page puts the card's header outside its frame: the account shows, the card does not show whole.
   await child.evaluate(`document.getElementById("card").style.top = "-120px"`);
   await p.ready();
-  const visible = await browser.evaluate<{ x: number; y: number } | null>(`(() => { const frame = document.querySelector("iframe[data-plugin-frame=feed]").getBoundingClientRect();
+  const visible = await browser.evaluate<{ x: number; y: number } | null>(`(() => { const frame = document.querySelector("iframe[data-plugin-frame='${builtinPluginUuid("feed")}']").getBoundingClientRect();
     const control = document.querySelector(${JSON.stringify(p.control(use))}), box = control.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
     return y > frame.top + 4 && y < frame.bottom - 4 && control.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })()`);
   if (visible) {
@@ -364,7 +364,7 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   await browser.waitFor(`(() => { const { focused, ended } = window.connectionsLanding; return focused !== null && ended !== null && ended > focused; })()`);
   await browser.evaluate(`document.querySelector('[data-settings-return-bar]').scrollIntoView({ behavior: 'instant', block: 'center' })`);
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
-  await browser.waitFor("document.body.dataset.desktopSurface === 'feed'", 15_000);
+  await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`, 15_000);
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "choose"`, 15_000);
   assert.equal(await reads(), before + 1, "the card reads its target once more");
   assert.deepEqual(await p.writes(), [], "nothing is put on the place for the person");
@@ -432,7 +432,7 @@ async function smallestWindowCard(t: TestContext, forge = false) {
   if (!browser) return null;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const account = imageAccount(homeDirectory);
-  const images = await pluginFrameBrowser(t, browser, "images");
+  const images = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   const { evaluate, waitFor, click } = images;
   await command("Emulation.setDeviceMetricsOverride", { width: 460, height: 560, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId, 20_000));
@@ -467,8 +467,8 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     };
     requestAnimationFrame(each);
   })()`);
-  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=images]')");
-  await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
+  await browser.waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]')`);
+  await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   await waitFor("document.querySelector('[data-images-new]')");
   await click('[data-images-new]');
   await click(IMAGES_SERVICES);

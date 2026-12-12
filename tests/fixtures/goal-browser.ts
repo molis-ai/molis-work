@@ -444,7 +444,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   const onEvent = context
     ? (method: string, listener: CdpListener) => { const stop = browser.on(method, listener); sharedListeners.push(stop); return stop; }
     : browser.on.bind(browser);
-  const goals = await pluginFrameBrowser(t, { command, on: onEvent, evaluate, sessionId }, "goals");
+  const goals = await pluginFrameBrowser(t, { command, on: onEvent, evaluate, sessionId }, builtinPluginUuid("goals"));
   async function openGoalFrame(selector: string) {
     await goals.clientReady();
     await goals.evaluate(`(() => {
@@ -459,7 +459,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
    * Goal shown now (its Frame, its document, or the `/goals/<id>` page); a Goal already showing its work view stays as it is. */
   async function openGoalWork(goalId?: string) {
     let frameState: { frameGoal: string; docGoal: string; expandedGoal: string; workVisible: boolean } | null = null;
-    if (await evaluate<boolean>(`location.protocol.startsWith("http") && Boolean(document.querySelector('iframe[data-plugin-frame="goals"]'))`)) {
+    if (await evaluate<boolean>(`location.protocol.startsWith("http") && Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("goals")}"]'))`)) {
       await goals.clientReady();
       frameState = await goals.evaluate<{ frameGoal: string; docGoal: string; expandedGoal: string; workVisible: boolean }>(`(() => {
         const shown = [...document.querySelectorAll('[data-goal-frame-surface]')].find(surface => !surface.hidden && surface.dataset.frameGoal);
@@ -482,14 +482,14 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       const own = http && location.pathname.match(/\\/goals\\/([^/]+)$/) && decodeURIComponent(location.pathname.match(/\\/goals\\/([^/]+)$/)[1]) === id;
       const path = own ? location.pathname : http ? (location.pathname.match(/^\\/projects\\/[^/]+\\//)?.[0] ?? '/') + 'goals/' + encodeURIComponent(id) : '/';
       const params = new URLSearchParams(http ? location.search : '');
-      Object.entries({ openPlugin: 'goals', openItem: id, openView: 'work' }).forEach(([name, value]) => params.set(name, value));
+      Object.entries({ openPlugin: '${builtinPluginUuid("goals")}', openItem: id, openView: 'work' }).forEach(([name, value]) => params.set(name, value));
       return path + '?' + params.toString() + (own ? location.hash : ''); })()`);
     if (target) await navigate(() => command("Page.navigate", { url: origin + target }, sessionId));
     await goals.clientReady();
     await goals.waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {
-    await evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="goals"]')?.click()`);
+    await evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
     await goals.clientReady();
     await goals.evaluate(`document.querySelector("[data-board-view-tab=list]")?.click()`);
     await goals.waitFor("document.querySelector('[data-goal-canvas-shell]') && !document.querySelector('[data-goal-canvas-shell]').hidden && document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.getBoundingClientRect().width > 0");

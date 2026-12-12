@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "../../contract.js";
 import { admitFiles, admitFolderEntry, showAdmissionError } from "./admit.js";
 import { renderBar } from "./bar.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -20,7 +21,8 @@ const isExternalFileDrag = (event: Event): boolean => {
   const types = dragTypes(event);
   return !types.includes("application/x-molis-shelf") && types.includes("Files");
 };
-const insideShelfDrop = (event: Event): boolean => Boolean(closest(event, "[data-shelf], [data-plugin-section=shelf]"));
+const shelfDropSelector = `[data-shelf], [data-plugin-section="${SHELF_PLUGIN_ID}"]`;
+const insideShelfDrop = (event: Event): boolean => Boolean(closest(event, shelfDropSelector));
 
 /** A drop of files or folders from outside: every entry goes to the shelf, and the failures are reported together. */
 async function dropFiles(page: ShelfPage, event: Event): Promise<void> {
@@ -143,7 +145,7 @@ function markDrop(page: ShelfPage, on: boolean): void {
 export function installDocument(page: ShelfPage): void {
   const { lifetime, bench } = page;
   // The page's drop-zone program says when a file drag is over Shelf's directory or page and when it has really left.
-  window.molisDropZone?.("[data-shelf], [data-plugin-section=shelf]", (on) => markDrop(page, on), (types) => !bench.hidden && types.includes("Files") && !types.includes("application/x-molis-shelf"));
+  window.molisDropZone?.(shelfDropSelector, (on) => markDrop(page, on), (types) => !bench.hidden && types.includes("Files") && !types.includes("application/x-molis-shelf"));
   const accepts = (event: Event): boolean => !bench.hidden && isExternalFileDrag(event) && insideShelfDrop(event);
   lifetime.listen(document, "dragenter", (event) => { if (accepts(event)) event.preventDefault(); });
   lifetime.listen(document, "dragover", (event) => {

@@ -1,3 +1,4 @@
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { feedDisplayTitle } from "./display-title.js";
 import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -18,7 +19,7 @@ export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.s
  * and only this owner decrypts them on request, so they never enter the plain-text index.
  */
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries", 
-  [{ kind: "feed_item", title: "Feed 材料", surface: "feed", glyph: "inbox" }, { kind: "source", title: "来源", surface: "feed", glyph: "inbox" }], "Feed 材料与来源", ["feed:read"]);
+  [{ kind: "feed_item", title: "Feed 材料", surface: FEED_PLUGIN_ID, glyph: "inbox" }, { kind: "source", title: "来源", surface: FEED_PLUGIN_ID, glyph: "inbox" }], "Feed 材料与来源", ["feed:read"]);
 
 export function createFeedContentHandlers(feed: FeedApplication, board: string, hydrate: FeedHydrate, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>, categories: SourceCategories = async () => new Map()) {
   return [createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject), feedArtifactPreviewHandler, ...bindWorkflowContentHandlers(feedContentActions, {
@@ -45,18 +46,18 @@ export function createFeedContentHandlers(feed: FeedApplication, board: string, 
     const items = [...feed.reads.items(board)].filter(item => item.disposition !== "archived").map((item): SearchEntry => {
       const summary = searchText([item.summary, item.source_label, item.author, ...(item.tags ?? [])].filter(Boolean).join(" · "), 1000);
       return { subject: { kind: "feed_item", id: item.item_id }, revision: searchRevisionOf([String(item.revision), item.updated_at, item.disposition, item.title, summary]), title: feedDisplayTitle(item),
-        summary, updated_at: item.updated_at || item.imported_at, content: "summary", open: { surface: "feed", id: item.item_id } };
+        summary, updated_at: item.updated_at || item.imported_at, content: "summary", open: { surface: FEED_PLUGIN_ID, id: item.item_id } };
     });
     const sources = feed.sources.list(board).filter(source => !isHandInSource(source.source_id)).map((source): SearchEntry => ({
       subject: { kind: "source", id: source.source_id }, revision: searchRevisionOf([source.updated_at, source.name, source.description ?? "", source.status]), title: source.name,
-      summary: searchText(source.description, 600), updated_at: source.updated_at, content: "summary", open: { surface: "feed", id: source.source_id } }));
+      summary: searchText(source.description, 600), updated_at: source.updated_at, content: "summary", open: { surface: FEED_PLUGIN_ID, id: source.source_id } }));
     return [...items, ...sources];
   }), bindActionHandler(feedSubjectAction, async (input, caller) => {
     const item = await hydrate(feed.getFeedItem(board, input.subject_id));
     if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "材料已归档，请回到原记录查看");
     return subjectContextPage({ subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item),
       content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || "",
-      ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: "feed", id: item.item_id } }, input, caller);
+      ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id } }, input, caller);
   }), bindActionHandler(feedSourceSubjectAction, (input, caller) => {
     const source = feed.sources.list(board).find(source => source.source_id === input.subject_id);
     if (!source) throw new ActionError("actions.subject_unavailable", "来源已不存在");

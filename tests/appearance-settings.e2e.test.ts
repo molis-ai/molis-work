@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -47,7 +48,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await issue.go(`/projects/${b.projectId}/?settings=appearance`);
   await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length && typeof molisWorkRestoreAppearance === 'function'`);
-  await b.click('[data-side-tab="plugin:issues/capture"]');
+  await b.click(`[data-side-tab="plugin:${builtinPluginUuid("issues")}/capture"]`);
   await issue.composerFocused();
   const originalFrame = await issue.frame.frameId();
   await issue.type("保留这段 Issue 草稿");

@@ -33,7 +33,7 @@ export interface WorkflowLink {
 
 export interface WorkflowStation {
   readonly station_id: string;
-  /** Project plugin id of an existing plugin (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
+  /** Workflow content station id (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
   readonly plugin: string;
   readonly content?: WorkflowContentBinding;
   /** An action step: the exact registered action it runs and how its input is filled from what arrives. */
@@ -432,9 +432,7 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
   return { prompt_id: "workflows.ai-handoff", data: [
-    `上一步：${from}；下一步：${to}。`,
-    `这段交接的要求：${link.instructions.trim()}`,
-    "",
+    JSON.stringify({ from, to, instructions: link.instructions.trim() }),
     fencedMaterials({
       title: input.title,
       ...(input.source ? { source: input.source } : {}),

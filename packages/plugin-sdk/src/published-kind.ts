@@ -34,19 +34,22 @@ export function definePublishedKind<T extends { title: string }>(spec: {
       preview: { capability_id: preview.capability_id }, compare: { capability_id: compare.capability_id } },
     push: { kind, pin_action: pin.capability_id, preview_action: preview.capability_id, continue_action: resume.capability_id },
     bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson">, owner: {
-      snapshot(id: string): T;
+      snapshot(id: string, caller: ActionExecutionContext): T | null | Promise<T | null>;
+      sourceRevision?(snapshot: T): string;
       preview(snapshot: T): ReturnType<Parameters<typeof bindArtifactPreview>[2]>;
       save(snapshot: T, caller: ActionExecutionContext, copyId: string): Promise<ArtifactContinueResult["open"]>;
     }): ActionHandlerBinding[] {
       const readJson = (uuid: string) => fixed.readJson(uuid);
       return [
-        bindActionHandler(pin, async ({ subject_id }) => {
-          const json = owner.snapshot(subject_id);
-          const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id, title: json.title || title, content: { json } });
+        bindActionHandler(pin, async ({ subject_id }, caller) => {
+          const json = await owner.snapshot(subject_id, caller);
+          if (!json) throw new ActionError("actions.missing", "原件不存在");
+          const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,
+            ...(owner.sourceRevision ? { source_revision: owner.sourceRevision(json) } : {}), title: json.title || title, content: { json } });
           return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
         }),
         bindArtifactPreview(preview, type, (_, value) => owner.preview(value as T), readJson),
-        bindArtifactCompare(compare, type, id => objectOrMissing(() => owner.snapshot(id)),
+        bindArtifactCompare(compare, type, (id, caller) => objectOrMissing(() => owner.snapshot(id, caller)),
           (value, current) => sameArtifactFields({ value }, { value: current }, ["value"]), undefined, readJson),
         bindArtifactContinue(resume, [type], (artifact, caller, value, requestId) => {
           // Only the owner's kept version can create an object. An inline payload supplied by the caller is not a snapshot.

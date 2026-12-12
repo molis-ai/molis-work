@@ -1,7 +1,7 @@
 export const ACTION_TEXT = {
-  "work-brief.artifacts.pin": ["work-brief.artifacts.pin.title", "work-brief.artifacts.pin.description"],
-  "work-brief.artifacts.compare": ["work-brief.artifacts.compare.title", "work-brief.artifacts.compare.description"],
-  "work-brief.artifacts.continue": ["work-brief.artifacts.continue.title", "work-brief.artifacts.continue.description"],
+  "io.molis.work.work-brief.brief.pin": ["work-brief.artifacts.pin.title", "work-brief.artifacts.pin.description"],
+  "io.molis.work.work-brief.brief.compare": ["work-brief.artifacts.compare.title", "work-brief.artifacts.compare.description"],
+  "io.molis.work.work-brief.brief.continue": ["work-brief.artifacts.continue.title", "work-brief.artifacts.continue.description"],
   "work-brief.briefs.list": ["work-brief.actions.briefs-list.title", "work-brief.actions.briefs-list.description"],
   "work-brief.versions.list": ["work-brief.actions.versions-list.title", "work-brief.actions.versions-list.description"],
   "work-brief.briefs.get": ["work-brief.actions.briefs-get.title", "work-brief.actions.briefs-get.description"],
@@ -16,5 +16,5 @@ export const ACTION_TEXT = {
   "work-brief.presentation.overview": ["work-brief.actions.presentation-overview.title", "work-brief.actions.presentation-overview.description"],
   "work-brief.search.entries": ["work-brief.actions.search-entries.title", "work-brief.actions.search-entries.description"],
   "work-brief.subject.read": ["work-brief.actions.subject-read.title", "work-brief.actions.subject-read.description"],
-  "work-brief.artifacts.preview": ["work-brief.actions.artifacts-preview.title", "work-brief.actions.artifacts-preview.description"],
+  "io.molis.work.work-brief.brief.preview": ["work-brief.actions.artifacts-preview.title", "work-brief.actions.artifacts-preview.description"],
 } as const;

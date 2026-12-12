@@ -128,13 +128,13 @@ export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "c
  * "missing").
  */
 export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompareInput, ArtifactCompareResult>, artifactTypeId: string,
-  current: (objectId: string, caller: ActionCallContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
+  current: (objectId: string, caller: ActionExecutionContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
   elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
   if (kept) return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
     const objectId = artifact.origin.subject.id;
-    const object = current(objectId, caller);
+    const object = await current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
   });

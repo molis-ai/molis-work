@@ -38,6 +38,9 @@ export function writeBriefOverview(writer: OverviewRowsWriter | PluginDatabaseTr
     summary: sentences.slice(brief.title.trim() ? 0 : 1, 4).join("\n") || null, updated_at: brief.updated_at });
 }
 
+// Two independently created home briefs have random IDs but must conflict on one sync key.
+export const briefSyncId = (scope: string, id: string) => scope === "home" ? "home" : id;
+
 function briefOf(row: PluginSqlRow, partitionId: string, versions?: PluginFixedVersionsClient): BriefRecord {
   const fixed: Record<string, BriefFixed> = {};
   for (const v of versions?.list(BRIEF_KIND, text(row.id)) ?? []) {
@@ -104,7 +107,8 @@ export class BriefStore {
   }
 
   create(input: { brief_id: string; scope: BriefScope; title: string }, at: string): BriefRecord {
-    this.tx.run("INSERT INTO briefs (id, scope, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [input.brief_id, input.scope, input.title, at, at]);
+    this.tx.run("INSERT INTO briefs (id, sync_id, scope, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title, at, at]);
     return briefOf(this.db.get("SELECT * FROM briefs WHERE id = ?", [input.brief_id])!, this.partitionId, this.fixed);
   }
 

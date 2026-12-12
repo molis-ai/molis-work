@@ -19,7 +19,7 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     title TEXT NOT NULL,
     current_version INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
-    sync_id TEXT GENERATED ALWAYS AS (CASE WHEN scope = 'home' THEN 'home' ELSE id END) STORED,
+    sync_id TEXT NOT NULL UNIQUE,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );

@@ -1,15 +1,15 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefActions } from "./actions.js";
 import { WORK_BRIEF_DATABASE } from "./database.js";
-import { briefArtifactPreview, briefPin, briefContinue, briefCompare } from "./fix.js";
-import { BRIEF_KIND, BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
+import { briefPublication } from "./fix.js";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workBriefSync } from "./replication.js";
 import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
 
-const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, briefArtifactPreview, briefPin, briefContinue, briefCompare];
+const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, ...briefPublication.actions];
 
 /**
  * Work Brief: a partition's brief (how each source stands, sentences with what they stand on, what waits for the person, next steps), its
@@ -42,12 +42,9 @@ export const workBriefManifest: PluginManifest = {
   home: { refresh: {} },
   sync: workBriefSync,
   capabilities: { provides: [] },
-  push: { kinds: [{ kind: BRIEF_KIND, pin_action: briefPin.capability_id, preview_action: briefArtifactPreview.capability_id,
-    continue_action: briefContinue.capability_id }] },
+  push: { kinds: [briefPublication.push] },
   artifacts: {
-    produces: [{ artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION, title: "简报", title_text: { key: "work-brief.artifacts.type-title" },
-      pin: { capability_id: briefPin.capability_id }, compare: { capability_id: briefCompare.capability_id },
-      preview: { capability_id: briefArtifactPreview.capability_id } }],
+    produces: [briefPublication.produces],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },

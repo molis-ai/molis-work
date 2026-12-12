@@ -732,7 +732,7 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   // Defense-in-depth: a second home brief under another id arriving alongside the existing one fails cleanly without raw SQLite errors.
   const otherId = "brief-other";
   // The key has the delivered brief's shape (this partition's), naming another id.
-  const otherKey = JSON.stringify([projectId, "brief", otherId]);
+  const otherKey = JSON.stringify([projectId, JSON.stringify([projectId, "brief", otherId])]);
   assert.notEqual(otherKey, delivered[0]);
   const otherEvent = {
     key: otherKey, operationId: "second-home-op", base: 0, revision: ++revision,

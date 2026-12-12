@@ -3,7 +3,7 @@ import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platf
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { workBriefErrors } from "./error.js";
 import { WORK_BRIEF_PROJECT_PLUGIN_ID } from "./identity.js";
-import { writeBriefOverview } from "./store.js";
+import { briefSyncId, writeBriefOverview } from "./store.js";
 import { checkProducer, id, list, object, parse, portableBody, requireBriefSync, stamp, text, version } from "./replication-content.js";
 
 const collection = "briefs";
@@ -43,7 +43,7 @@ const inScope = (row: Record<string, unknown>): boolean => row.scope === "topic"
 function portableRoot(value: unknown, key: BriefKey) {
   const row = object(value, root, []);
   requireBriefSync(id(row.id) && row.id !== "home" && inScope(row) && text(row.title)
-    && (row.scope === "home" ? "home" : row.id) === key.briefId
+    && briefSyncId(String(row.scope), row.id) === key.briefId
     && version(row.current_version, 0) && stamp(row.created_at) && stamp(row.updated_at));
   return row as SyncPortableRow;
 }
@@ -143,9 +143,9 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
       const { record, rows } = incoming, briefId = String(record.id);
       requireBriefSync(!db.prepare("SELECT 1 FROM briefs WHERE id = ? AND scope <> ?").get(briefId, record.scope));
       const revision = Math.max(Number(row?.version ?? 0), Number(high?.version ?? 0)) + 1;
-      db.prepare(`INSERT INTO briefs (${root.join(", ")}, version) VALUES (${[...root.map(() => "?"), "?"].join(", ")})
+      db.prepare(`INSERT INTO briefs (${root.join(", ")}, version, sync_id) VALUES (${[...root.map(() => "?"), "?", "?"].join(", ")})
         ON CONFLICT(id) DO UPDATE SET ${root.slice(2).map(column => `${column} = excluded.${column}`).join(", ")}, version = excluded.version`)
-        .run(...root.map(column => record[column] ?? null), revision);
+        .run(...root.map(column => record[column] ?? null), revision, selected.briefId);
       for (const table of childTables) {
         const columns = children[table];
         db.prepare(`DELETE FROM ${table} WHERE brief_id = ?`).run(briefId);

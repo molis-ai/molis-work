@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -639,4 +640,28 @@ test("B112-01 editing a recurring series from an exception only propagates field
     assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
     assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
   }
+});
+
+test("published notes and calendar entries are independent, including a series with a private override", async t => {
+  const { personal, project, publish } = await publishingProject(t, jellyManifest);
+  const { note } = await personal.invoke(a.saveNote, { title: "Trip", day: "2026-09-07", body: "**train**" });
+  const copy = await (await publish("jelly_note", note.id)).save();
+  assert.equal((await project.invoke(a.note, { id: copy })).note.body, "**train**");
+  await project.invoke(a.saveNote, { id: copy, title: "Schedule", body: "new" });
+  assert.equal((await personal.invoke(a.note, { id: note.id })).note.title, "Trip");
+  const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
+  const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
+  const { item } = await personal.invoke(a.createItem, { item: event });
+  const one = await (await publish("jelly_item", item.id)).save();
+  const saved = (await project.invoke(a.item, { id: one })).item!;
+  assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
+  const { series } = await personal.invoke(a.createSeries, { series: { ...event, weekdays: [1, 3] } });
+  const day = "2026-09-09";
+  await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
+    patch: { title: "Remote", category_id: category.id, reminder_minutes: 15 } });
+  const weekly = await publish("jelly_item", series.id);
+  assert.ok(!weekly.file.data.includes(category.id));
+  const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
+  assert.deepEqual(repeated.weekdays, [1, 3]);
+  assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
 });

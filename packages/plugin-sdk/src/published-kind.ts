@@ -35,7 +35,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
     push: { kind, pin_action: pin.capability_id, preview_action: preview.capability_id, continue_action: resume.capability_id },
     bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson">, owner: {
       snapshot(id: string): T;
-      preview(snapshot: T): { media_type: string; text: string };
+      preview(snapshot: T): ReturnType<Parameters<typeof bindArtifactPreview>[2]>;
       save(snapshot: T, caller: ActionExecutionContext, copyId: string): Promise<ArtifactContinueResult["open"]>;
     }): ActionHandlerBinding[] {
       const readJson = (uuid: string) => fixed.readJson(uuid);

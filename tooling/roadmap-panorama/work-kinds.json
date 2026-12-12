@@ -46,7 +46,7 @@
   "batch-42-item-1": {"title": "Skill 创作与改进完整路径", "also": ["A"], "group": "C"},
   "batch-44-item-8": {"title": "叙事与命名", "kind": "文档治理"},
   "batch-47-item-1": {"title": "正式插件交付的平台前置", "also": ["E"], "group": "C1"},
-  "batch-56-item-3": {"title": "`56-3` · N22 全量动作输入推导迁移与绝对门禁收口（严格两波按单包独立小 PR）", "kind": "文档治理"},
+  "batch-56-item-3": {"title": "`56-3` · 动作输入只写一份：类型从 schema 读、防回潮检查、手册与冗余收尾", "kind": "文档治理"},
   "batch-57-item-1": {"title": "个人工作完整路径（网页端 + macOS 桌面端 WebKit 双端总验收）", "kind": "验收运维", "also": ["B", "E"], "group": "F"},
   "batch-58-item-1": {"title": "子代理公共交互组件", "also": ["D", "B", "C2"], "group": "A"},
   "batch-59-item-1": {"title": "子代理双入口接入", "also": ["B"], "group": "A"},

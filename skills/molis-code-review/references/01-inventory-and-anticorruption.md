@@ -40,7 +40,7 @@
   - 重点看默认分支、提前返回、异常处理、异步 `await` 后继续执行、事务提交前后与 `finally` 清理。**给每条重要约束举一个会使它失效的具体输入或执行顺序，再找本来应该挡住它的代码。**
   - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合。
 - **各语言易漏语义核查（定位到具体语句，结合 Biome/Grit 与 `native-checks`）**：
-  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作处理器入参是否用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X` 强转；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
+  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`，存储与路由用到的输入类型也从 schema 读、没有第二份同形接口；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
   - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则；是否零 `better-sqlite3`、零 `ALTER TABLE` / `ensureSqliteColumn`。
   - **Rust / Swift**：桌面壳、Sync Worker 与 Swift Helper（`materials` / `computer`）跨进程传递错误时保留或剥离了哪些信息，环境变量净化是否严守白名单，是否零警告通过 `cargo clippy -D warnings` 与 `swiftc -typecheck`。
   - **Shell / Node / Python 脚本**：何时退出（缺工具退 `2` 不退 `0`）、输出是否刷盘写完、失败会留下什么残留目录或进程（停进程只按 `pid`，禁 `pkill`/`killall`），是否通过 `shellcheck --severity=warning` 与 `python3 -I` `ast.parse`。

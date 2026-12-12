@@ -13,7 +13,7 @@ export function comparePageKeys([time, id]: readonly [string, string], [otherTim
 
 export function pageWindow(request: PageRequest, invalid: (message: string) => Error) {
   const size = request.page_size ?? DEFAULT_PAGE_SIZE;
-  if (!Number.isSafeInteger(size) || size < 1) throw invalid(t.text("ppt.list.invalid-size"));
+  if (!Number.isSafeInteger(size)) throw invalid(t.text("ppt.list.invalid-size"));
   let after: [string, string] | null = null;
   if (request.cursor != null) {
     let key: unknown;

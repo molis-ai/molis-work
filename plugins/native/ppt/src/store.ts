@@ -1,3 +1,4 @@
+import type { PptCreate, PptUpdate } from "./action-schema.js";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow } from "./pagination.js";
@@ -7,6 +8,8 @@ import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } f
 import { pptErrors } from "./error.js";
 import { PPT_DATABASE } from "./database.js";
 export { PPT_DATABASE };
+
+type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type PptRow = {
   id: string;
@@ -77,7 +80,7 @@ export class PptStore {
     return fromRow(row, this.partition);
   }
 
-  create(input: { title?: string }): PptRecord {
+  create(input: PptCreate): PptRecord {
     const now = new Date().toISOString();
     const record: PptRecord = {
       id: crypto.randomUUID(),
@@ -98,18 +101,7 @@ export class PptStore {
     return record;
   }
 
-  update(id: string, patch: {
-    title?: string;
-    description?: string;
-    color_primary?: string;
-    color_background?: string;
-    color_text?: string;
-    slides?: readonly PptSlideInput[];
-    /** The deck version the page or tool read; slides saved with it keep what was added or changed after it. */
-    read_version?: number;
-    /** The slides the person added or changed since that read; without it, every sent slide that differs counts. */
-    edited?: readonly string[];
-  }): PptRecord {
+  update(id: string, patch: ReadonlyFields<Omit<PptUpdate, "id">>): PptRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: PptRecord = {

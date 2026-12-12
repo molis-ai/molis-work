@@ -12,6 +12,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { offeredTools } from "./fixtures/external-checks.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
@@ -149,7 +150,7 @@ async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
 
 /** A declared action is selected from the actual request's granted tool list, never from a guessed tool name. */
 function actionTool(request: ModelRequest, title: string, input: unknown) {
-  const tool = request.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(title));
+  const tool = offeredTools(request.tools ?? []).find(item => item.name.startsWith("molis-action-") && item.description?.includes(title));
   assert.ok(tool, `${title} is offered by the real Coding grant directory`); return { name: tool.name, input };
 }
 

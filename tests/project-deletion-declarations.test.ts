@@ -55,9 +55,10 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Batch 113 P3a removes `task-grants`: a task reads by the space's default, so there is no grant ledger to clear (D-23).
     // Wave A2 (`SLIM-05`) + Wave B3a (`SLIM-09`): `outbound-mcp`, `functions`, `characters`, `blueprints`, and `external-sessions`
     // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
+    // Batch 111 adds `asset-blobs`: the bodies of fixed versions kept for this project.
     assert.deepEqual(owners.map(owner => owner.id), [
       ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
-        "cognia", "issues", "jelly"].map(builtinPluginUuid), "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "outbound-mcp", "plugin-originals", "conversation-attachments",
+        "cognia", "issues", "jelly"].map(builtinPluginUuid), "artifacts", "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "outbound-mcp", "plugin-originals", "conversation-attachments",
       "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [

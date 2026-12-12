@@ -1,3 +1,4 @@
+import type { FormCreate, FormImportAnswers, FormSubmit, FormUpdate } from "./action-schema.js";
 import { createHash } from "node:crypto";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -20,6 +21,8 @@ import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
 import { FORM_DATABASE } from "./database.js";
 export { FORM_DATABASE };
+
+type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type FormRow = {
   id: string;
@@ -108,7 +111,7 @@ export class FormStore {
     return fromRow(row, this.partition);
   }
 
-  create(input: { title?: string; source_text?: string }): FormRecord {
+  create(input: FormCreate & Pick<FormRecord, "source_text">): FormRecord {
     const now = new Date().toISOString();
     const record: FormRecord = {
       id: crypto.randomUUID(),
@@ -131,15 +134,7 @@ export class FormStore {
     return record;
   }
 
-  update(id: string, patch: {
-    title?: string;
-    description?: string;
-    questions?: readonly FormQuestionInput[];
-    /** The form version the page or tool read; a question list saved with it keeps what was added or changed after it. */
-    read_version?: number;
-    /** The questions the person added or changed since that read; without it, every sent question that differs counts. */
-    edited?: readonly string[];
-  }): FormRecord {
+  update(id: string, patch: ReadonlyFields<Omit<FormUpdate, "id">>): FormRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: FormRecord = {
@@ -246,7 +241,7 @@ export class FormStore {
    * default) or the audience that called. Whoever imports, what comes in is recorded as `file`. While the form is not
    * collecting, only the person imports; any other caller is refused as a whole, before a file is read.
    */
-  importAnswers(id: string, files: readonly { name: string; content: string }[],
+  importAnswers(id: string, files: Readonly<FormImportAnswers["files"]>,
     options: { source?: Exclude<FormSubmissionSource, "file"> } = {}): { imported: number; skipped: number; rejected: { name: string; reason: string }[] } {
     return this.atomically(() => {
       const form = this.get(id);
@@ -254,7 +249,7 @@ export class FormStore {
       let imported = 0, skipped = 0;
       const rejected: { name: string; reason: string }[] = [];
       for (const file of files) {
-        const name = String(file.name ?? "") || "答卷";
+        const name = file.name || "答卷";
         try {
           const parsed = JSON.parse(file.content) as Record<string, unknown>;
           if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("不是 Molis 问卷答卷文件");
@@ -367,8 +362,8 @@ export class FormStore {
     return this.update(id, { questions: [...current.questions, question] });
   }
 
-  submit(id: string, answers: Readonly<Record<string, string>>,
-    options: { requestId?: string; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
+  submit(id: string, answers: FormSubmit["answers"],
+    options: { requestId?: FormSubmit["request_id"]; source?: Exclude<FormSubmissionSource, "file"> } = {}): FormSubmissionRecord {
     return this.atomically(() => {
       const form = this.get(id);
       const source = options.source ?? "preview";

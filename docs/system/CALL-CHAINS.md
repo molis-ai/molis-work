@@ -138,7 +138,7 @@
 
 下表是 Runtime 管理的插件（后两种）的链路；第一种只有第 1、7 行里「成员关系」的那一半。
 
-第 4 步中，`extensionCodeDefinition`（`apps/local-host/src/installed-code-definition.ts`）只为声明了视图、事件订阅、后台任务、输入端口、动作场景、分区数据库、同步或总览投影的插件立即加载 worker。其他实例先按 Manifest 注册，首次调用与空闲卸载后的调用共用 `restarted` → `start(context)` → `assertContributionMatchesManifest`，再按 ID 找到处理器。加载前只检查平台侧权限和账号，加载后执行动作前还要检查插件给出的可用性与本人限制。
+第 4 步默认调用 `extensionCodeDefinition`（`apps/local-host/src/installed-code-definition.ts`）的 `start(context)`，安装、升级、启用、重启和创作台试运行都立即执行代码。打开或后台唤醒分区时，`openingPartition` 随启动控制经过 Supervisor、Runtime 到达执行器，只有未声明视图、事件订阅、后台任务、输入端口、动作场景、分区数据库、同步和总览投影的定义提供 `startOnFirstUse`，可先按 Manifest 登记。首次调用和空闲卸载后的调用共用 `restarted`，按需登记的实例在加载时用 `assertContributionMatchesManifest` 核对实现，再按 ID 找到处理器，执行动作前复核权限、账号、插件可用性和本人限制。
 
 | # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
 | --- | --- | --- | --- | --- | --- | --- |

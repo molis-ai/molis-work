@@ -2,7 +2,7 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
 /**
  * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
  * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
- * Manifest, its methods' and roles' bodies). An instance that has nothing to do until a call arrives loads its worker on that call.
+ * Manifest, its methods' and roles' bodies). A partition opening can defer its worker until a call. An explicit start runs the code.
  * Stopping an instance in one partition drops everything the Host handed it there (C-09).
  *
  * A worker that ended without being stopped (it kept the Host waiting too long, or crashed) is started again on the next use of the
@@ -74,6 +74,7 @@ interface ExtensionCodeSpec {
 interface Instance {
   readonly key: string;
   readonly context: PluginStartContext;
+  readonly deferred: boolean;
   host?: ExtensionHost;
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
@@ -98,11 +99,16 @@ function loadsOnFirstUse(manifest: PluginManifest): boolean {
     && !manifest.sync && !manifest.overview_projection;
 }
 
-type PartitionCodeDefinition = PluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
+export interface HostPluginDefinition extends PluginDefinition {
+  /** Only the Host opening a partition can register the Manifest in place of running the code. */
+  startOnFirstUse?: PluginDefinition['start'];
+}
+
+type PartitionCodeDefinition = HostPluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
 
 function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const { manifest, entry } = spec;
-  const deferred = loadsOnFirstUse(manifest);
+  const canDefer = loadsOnFirstUse(manifest);
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
   const own = `${manifest.plugin_uuid}/${++serial}`;
@@ -173,7 +179,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   function endWorker(instance: Instance): Promise<void> {
     return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
-      if (deferred) {
+      if (canDefer) {
         if (latest === instance.loaded) latest = [...instances.values()].find(other => other !== instance && live(other))?.loaded;
         instance.loaded = undefined;
         instance.contribution = undefined;
@@ -200,10 +206,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }
       const contribution = await startLoaded(loaded, instance.context);
       const host = assertWorkerLive(instance);
-      if (deferred) {
-        assertContributionMatchesManifest(manifest, contribution);
-        host.unloadWhenIdle(instance.key, () => endWorker(instance));
-      }
+      // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
+      if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
+      if (canDefer) host.unloadWhenIdle(instance.key, () => endWorker(instance));
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
@@ -280,6 +285,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const [group, index, ...rest] = path;
       if (group === 'actions' && typeof index === 'number') {
         const id = instance.contribution!.actions![index]!.capability_id;
+        if (canDefer && rest[0] === 'availability') return handler(instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? available);
         return handler(instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
       }
       if (group === 'routes' && typeof index === 'number') {
@@ -310,6 +316,30 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }))
     : undefined;
 
+  async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
+    const key = keyOf(context);
+    if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
+    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, stopped: false };
+    instances.set(key, instance);
+    try {
+      if (deferred) {
+        // A restored installation must have a confined launch here before its actions can be offered.
+        await ports.host();
+        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        held.set(instance, ports.hold?.(definition, context.install_id));
+        return declared(instance);
+      }
+      await load(instance);
+      return routed(instance, instance.contribution, [], new WeakMap()) as PluginContribution;
+    } catch (error) {
+      if (instances.get(key) === instance) instances.delete(key);
+      instance.stopped = true;
+      await endWorker(instance);
+      held.get(instance)?.();
+      throw error;
+    }
+  }
+
   const definition: PartitionCodeDefinition = {
     manifest,
     execution: 'sandbox',
@@ -317,10 +347,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
     ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
-    // A deferred instance keeps its package declarations across worker unloads.
-    get event_types() { return deferred ? declaredEventTypes : latest?.event_types ?? declaredEventTypes; },
-    get instructions() { return deferred ? spec.instructions : latest?.instructions ?? spec.instructions; },
-    get agent_skills() { return deferred ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
+    // An idle worker can go away without withdrawing its package declarations.
+    get event_types() { return canDefer ? declaredEventTypes : latest?.event_types ?? declaredEventTypes; },
+    get instructions() { return canDefer ? spec.instructions : latest?.instructions ?? spec.instructions; },
+    get agent_skills() { return canDefer ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
 
     async preparePartitionSync() {
       if (!needsPassiveWorker || (passiveLoaded && passiveHost?.running(passiveKey))) return;
@@ -349,29 +379,8 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       },
     } : {}),
 
-    async start(context) {
-      const key = keyOf(context);
-      if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-      const instance: Instance = { key: `${key}/${++serial}`, context, stopped: false };
-      instances.set(key, instance);
-      try {
-        if (deferred) {
-          // A platform without a confined launch must refuse the installation even before the first call.
-          await ports.host();
-          if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-          held.set(instance, ports.hold?.(definition, context.install_id));
-          return declared(instance);
-        }
-        await load(instance);
-        return routed(instance, instance.contribution, [], new WeakMap()) as PluginContribution;
-      } catch (error) {
-        if (instances.get(key) === instance) instances.delete(key);
-        instance.stopped = true;
-        await endWorker(instance);
-        held.get(instance)?.();
-        throw error;
-      }
-    },
+    start: context => start(context, false),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext) => start(context, true) } : {}),
 
     async stop(context) {
       const key = keyOf(context);

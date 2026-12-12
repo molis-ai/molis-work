@@ -31,6 +31,7 @@
 - 先看人要完成的任务，再按[场景](../design/DESIGN.md#composition)选择部件。插件视图可以为业务设计专用布局。[插件视图指南](../../skills/molis-plugin-dev/ui.md)说明宿主合同与常见接法。
 - 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 按 `local_access` 分档的 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见[创作台](../../horizontal/plugin-studio/README.md)与[设计指南](../design/DESIGN.md#surfaces)。
 - [动作合同](../../specs/action-architecture/spec.md)以统一动作服务为目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
+- 动作收什么只写一份，就是它的 `input_schema`：平台按它检查每次调用，处理器和存储的 TypeScript 类型也从它读，不写 `input as X`，也不另写一份同形接口。写法与样例见[作者指南](../../skills/molis-plugin-dev/authoring.md#one-schema-per-action-input)。
 
 插件创作台生成包与手写/外部安装包走完全一致的运行时契约：
 - 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在按 `local_access` 分档的 `ExtensionHost`（至多 4 个进程，A9）的独立 worker 中（`execution: "sandbox"`）。
@@ -109,7 +110,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 ## 作者 API 与公共测试入口
 
-声明了 `ui.views`、`events.subscribes`、`background.jobs`、`ports.inputs`、`action_scenes`、`databases.partition`、`sync` 或 `overview_projection` 的插件随分区启动就会执行 `start(context)`。其他插件的动作也会立即登记，但第一次调用动作、路由、来源绑定、来源展示或网页搜索时才加载代码，并发调用共用一次加载。按需加载的 worker 空闲 10 分钟后可被回收，再次调用会重新执行 `start`，需要保留的数据请写入存储。
+安装、升级、启用、重启和创作台试运行都会立即执行 `start(context)`，启动错误会当场报告。打开或后台唤醒分区时，声明了 `ui.views`、`events.subscribes`、`background.jobs`、`ports.inputs`、`action_scenes`、`databases.partition`、`sync` 或 `overview_projection` 的插件立即执行 `start`，其他插件先登记声明，首次调用动作、路由、来源绑定、来源展示或网页搜索时再加载，并发调用共用一次加载。允许按需加载的 worker 空闲 10 分钟后可被回收，再次调用会重新执行 `start`，需要保留的数据请写入存储。
 
 作者从 `@molis-ai/molis-work-plugin-sdk` 导入 `definePlugin` / `pollingSource` 及公开类型，在 `start(context)` 中使用 `context.services`：
 
@@ -188,7 +189,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `BoundActionClient.invoke` 的第三个控制参数仅限 Host 内部传递取消、`beforeEffect` 和带来源的 `page_context`；不会进入业务 JSON。父调用和子调用的取消信号都保留。
 - 浏览器同源 Referrer 与助理页面快照当前标为 `client_reported`，不代表屏幕内容已经核实；缺页面时为空，不从用户正文推断。
 
-新增包、SDK 类型、公开 API 与动作快照、Home 库归属及 purge 清单须同步维护。资源按插件自己的客户端包加载；新增资源需要独立预算审阅，不能抬高既有资源上限。实现与验收见 [Issue V0](../../specs/archive/issue-home-v0/spec.md)。
+新增包、SDK 类型、Home 库归属及 purge 清单须同步维护；改公开 API 或动作声明时在 PR 写明对插件作者的影响。资源按插件自己的客户端包加载；新增资源需要独立预算审阅，不能抬高既有资源上限。实现与验收见 [Issue V0](../../specs/archive/issue-home-v0/spec.md)。
 
 ## 双实例插件（第 109-3 批已退役）
 
@@ -204,7 +205,12 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `file_handlers`：Opt-In 声明本插件可处理的文件扩展名/类型，由工作台文件拖放与导入入口统一发现并分发（不按插件名硬编码）。
 - `ui.icon`：Opt-In 声明随包自带的自定义插件图标 SVG，加载前强制经 `C-05` 净化（剥离脚本、事件属性与外链）。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
-- `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：按需 Opt-In 声明，供跨分区推送、市场分类与依赖联动使用。
+- `market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
+- 要把个人空间里的对象固定一版供项目引用，先在 `artifacts.produces` 声明成果类型。再按[发布声明示例](../../specs/unified-partition-plugins/spec.md#push-declaration)填写 `push.kinds`，每个 `kind` 只列一次。每项的 `pin_action`、`preview_action`、`continue_action` 依次填本插件用 `defineArtifactPinAction`、`defineArtifactPreviewAction`、`defineArtifactContinueAction` 声明的 `capability_id`。固定动作的 `subject_kinds` 必须包含该 `kind`。唯一可选字段是 `local_refs`，每项写 `path` 和 `on_push`（只有 `strip`：固定时由平台去掉这个字段，内容须是 JSON）。解析时拒绝未知字段。
+
+三个动作的处理器照常写，不用知道「发布」这件事：预览和「从这一版新建」用 `services.fixedVersions.readJson(版本编号)` 或 `open(版本编号)` 取正文，平台只在这一版发布到了当前项目时才给。固定和「从这一版新建」要写自己的库，动作须声明 `scheduling: "concurrent"`，写入时带上 `caller.beforeEffect`。「从这一版新建」收到的 `request_id` 相同时返回已经建好的那一份。插件在项目里停用后，已发布的内容仍按保存时的样子打开，只是不能另存。
+
+移动和复制用 `defineObjectExportAction` 读出记录，用 `defineObjectPutAction` 放入目标分区。两者的输入输出类型分别是 `molis.placement.export.{input,output}.v1` 和 `molis.placement.put.{input,output}.v1`。这两个动作都不写进 `push`。
 
 ## Runtime 流式路由
 

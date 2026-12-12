@@ -19,4 +19,5 @@
 
 - 写事实和长期规矩，不重抄其他手册，不记录单次修复流水账。
 - `horizontal/permissions` 归属平台产品服务（可持策略与审批记录，不拥有业务事实）；`tooling/*` 不进生产载荷（`tooling/design-board` 仅作开发期 `devDependency`）。
-- 跨模块 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 同步登记；动作处理器输入优先用 `InferActionInput<typeof schema>` + `bindActionHandler`，不再新增 `input as X` 强转。
+- 跨模块 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 同步登记。
+- 动作收什么只写在它的 schema 里：处理器、存储与路由的输入类型都从 schema 读（`InferActionInput` + `bindActionHandler`），不写 `input as X`，不另写同形接口，也不重复 schema 已经做的检查。例外只有两种：`packages/contracts` 的公开合同保留手写接口，由 `inputSchemaFor` 与 schema 核对；运行时才知道形状的输入保持 `unknown`，原样转发。写法见[插件作者指南](../../skills/molis-plugin-dev/authoring.md#one-schema-per-action-input)。

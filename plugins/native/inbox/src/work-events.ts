@@ -1,5 +1,5 @@
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineWorkEventsAction, assertWorkEventWindow, bindActionHandler, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
@@ -7,8 +7,8 @@ import { inboxStatusLabel } from "./projection.js";
 
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"], ["attention-created"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
-  return { ...inboxWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
-    assertWorkEventWindow(value as WorkEventWindow);
+  return bindActionHandler(inboxWorkEventsAction, async (window, caller) => {
+    assertWorkEventWindow(window);
     const entries = ports.entries().filter(entry => entry.status === "open" || entry.status === "in_progress");
     const { items, sources } = await briefsOf(caller, entries);
     const events = await Promise.all(entries.map(async (entry): Promise<WorkEvent | null> => {
@@ -45,5 +45,5 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
         needs_attention: true, open: target };
     }));
     return { source: { surface: "inbox", title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
-  } };
+  });
 }

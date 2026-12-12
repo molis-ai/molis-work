@@ -16,6 +16,8 @@
 | --- | --- |
 | [src/index.ts](src/index.ts) | `PlacementService` 保留描述、关联、移动恢复与位置索引；同文件函数处理 Goal 查询、复制/转成与位置显示，操作仍绑定原实例的读取与提交 |
 
+| [src/publishing.ts](src/publishing.ts) | `PublishingService`（第 111 批）：把个人空间的一版发布给项目、发新版、换版、只读打开、另存、撤回，以及中途退出或别的设备记下后的续做 |
+| [src/publishing-store.ts](src/publishing-store.ts) | 发布的四张表：个人空间记「发给了谁」，项目记「引用和可选的各版」；在本人设备之间的同步由 Host 接（`apps/local-host/src/publishing-replica.ts`） |
 | [src/project-copy-preview.ts](src/project-copy-preview.ts) | `previewProjectCopy`：从公开 owner 端口读取已选择项目及明确依赖，给出无正文预览和确认指纹 |
 | [src/project-copy-identity.ts](src/project-copy-identity.ts) | `projectCopyIdentities`：从持久操作身份确定独立的新项目及对象身份 |
 

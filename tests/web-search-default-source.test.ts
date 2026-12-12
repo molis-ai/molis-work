@@ -187,6 +187,9 @@ test("an installed search provider resolves in its partition and loads only for 
       } } },
     }; } };
   ` }) });
+  assert.equal(workerLoads(), 1);
+  loads.mock.resetCalls();
+  await h.reopen();
   const registry = await homeIntegrationRegistry(h.home);
   const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" },
     registry.connectionDeclarer(service)).connection_id);
@@ -291,6 +294,9 @@ test("one installed package opens its service, source, search, action, page and 
   assert.equal((await setting()).value, "Travel");
   assert.deepEqual(await invoke("fixture.notes.list", {}), [{ id: "1", text: "Travel" }]);
   assert.equal((await search.query({ query: "maps" })).results[0]?.title, "Travel");
+  // It declares no route of its own; starting it again is the platform's, offered for every plugin.
+  await h.web.post(prefix + "/api/plugins/" + plugin_id + "/restart", {});
+  assert.equal((await setting()).value, "Travel");
 
   await h.web.post(prefix + "/api/plugin-trust/installed/disable", { plugin_id });
   assert.equal(listed(), false);

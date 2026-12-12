@@ -13,7 +13,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, createHostPermissions, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  codeClientKey, codeClientRequest, installedCodeClient, PLUGIN_STOP_HOOK_MS, PARTITION_PLUGIN_IDLE_MS, readCodePackage,
+  codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, PARTITION_PLUGIN_IDLE_MS, readCodePackage,
 } from "@molis-ai/molis-work-app-local-host";
 import { installedLocalAccess } from "../apps/local-host/dist/installed-local-access.js";
 import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
@@ -21,6 +21,15 @@ import { connectorControl } from "./fixtures/connector-control.js";
 import { serviceAction } from "./fixtures/code-package-services.js";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
+import { versionsAction, versionsBundle } from "./fixtures/code-package-fixed-versions.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginFixedVersionsFor } from "../apps/local-host/dist/plugin-fixed-versions.js";
+import { encode } from "../apps/local-host/dist/extension-host/marshal.js";
+import { Peer, type PeerSide } from "../apps/local-host/dist/extension-host/peer.js";
+import type { CallMessage } from "../apps/local-host/dist/extension-host/protocol.js";
+import { person } from "./fixtures/home-sandbox.js";
 
 const PLUGIN = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", PUBLISHED_AT = "2026-12-03T00:00:00.000Z";
 type Release = Parameters<typeof codePackageDefinition>[0];
@@ -113,6 +122,8 @@ test("a project opens with its actions registered and loads once for concurrent 
   const count = () => loads.mock.calls.filter(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID).length;
   const author = packageAuthor();
   await h.install(codeBundle(author));
+  assert.equal(count(), 1);
+  loads.mock.resetCalls();
   await h.reopen();
   const list = await h.operation("notes.list");
   assert.ok(list);
@@ -127,6 +138,23 @@ test("a project opens with its actions registered and loads once for concurrent 
   assert.equal(count(), before + 1);
 });
 
+test("a broken release fails at install and upgrade, and reopening the partition loads no worker for it", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const author = packageAuthor();
+  const broken = codeBundle(author, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('broken release');"; });
+  await assert.rejects(h.install(broken), { code: "actions.execution_failed" });
+  assert.deepEqual(await h.plugins(), []);
+  await h.install(codeBundle(author));
+  assert.ok(await h.operation("notes.list"));
+  await assert.rejects(h.install(broken), { code: "actions.execution_failed" });
+
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  await h.reopen();
+  assert.ok((await h.plugins())[0]);
+  assert.ok(!loads.mock.calls.some(call => call.arguments[2].plugin_uuid === PACKAGE_PLUGIN_ID));
+});
+
 test("the first call must pass the loaded action's owner and availability checks before its handler runs", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });
   t.after(() => h.close());
@@ -137,6 +165,7 @@ test("the first call must pass the loaded action's owner and availability checks
         { capability_id: "fixture.notes.list", availability() { return { available: false, code: "notes.busy", reason: String(calls) }; }, handle() { calls++; return []; } },
       ] }; } };`;
   }));
+  await h.reopen();
   const add = await h.operation("notes.add"), list = await h.operation("notes.list");
   assert.ok(add && list);
   await assert.rejects(h.client.invoke({ ...caller, actor_id: "other" }, add, { text: "blocked" }), { code: "actions.owner_mismatch" });
@@ -151,9 +180,17 @@ test("disabling a plugin during its first load ends the worker and refuses later
   const h = await installedPackageHost({ catalog: true });
   t.after(() => h.close());
   await h.install(codeBundle(packageAuthor(), (files, declared) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = "export default { start() { return new Promise(() => {}); } };";
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
+      if (services.storage.get("started")) return new Promise(() => {});
+      services.storage.set("started", "yes");
+      return { actions: [
+        { capability_id: "fixture.notes.list", handle: () => [] },
+        { capability_id: "fixture.notes.add", handle: () => true },
+      ] };
+    } };`;
     return { ...declared, actions: declared.actions!.map(d => ({ ...d, action: { ...d.action, scheduling: "concurrent" } })) };
   }));
+  await h.reopen();
   const list = await h.operation("notes.list");
   assert.ok(list);
   const started = Promise.withResolvers<() => boolean>();
@@ -194,7 +231,7 @@ test("withdrawing local access during the first load ends the worker before the 
     });
   const here = context("revoke");
   t.after(() => definition.stop!(here));
-  const contribution = await definition.start(here);
+  const contribution = await definition.startOnFirstUse!(here);
   const failed = assert.rejects(async () => action(contribution, "counter.count")(), { code: "extension_host.plugin_stopped" });
   const key = await loading.promise;
   assert.ok(host.running(key));
@@ -208,7 +245,7 @@ test("availability stays cold, concurrent calls find their action by id and the 
   const definition = await installed(COUNTER);
   const here = context("first");
   t.after(() => definition.stop!(here));
-  const contribution = await definition.start(here);
+  const contribution = await definition.startOnFirstUse!(here);
   const availability = contribution.actions!.find(h => h.capability_id === "counter.count")!.availability!;
   assert.equal((await availability(caller)).available, true);
   assert.equal(loads.mock.callCount(), 0);
@@ -226,13 +263,30 @@ test("availability stays cold, concurrent calls find their action by id and the 
   assert.equal(loads.mock.callCount(), 2);
 });
 
+test("a worker loaded for an explicit start also unloads when idle and restarts on the next action", async t => {
+  const loads = t.mock.method(host, "load");
+  const definition = await installed(COUNTER);
+  const here = context("explicit");
+  t.after(() => definition.stop!(here));
+  const contribution = await definition.start(here);
+  assert.equal(loads.mock.callCount(), 1);
+  const count = action(contribution, "counter.count");
+  assert.deepEqual(await count(), { starts: 1, calls: 1, project: "explicit" });
+  await host.sweepIdle(Date.now());
+  assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
+  assert.equal((await contribution.actions![0]!.availability!(caller)).available, true);
+  assert.equal(loads.mock.callCount(), 1);
+  assert.deepEqual(await count(), { starts: 1, calls: 1, project: "explicit" });
+  assert.equal(loads.mock.callCount(), 2);
+});
+
 test("binding a source loads its worker and the returned driver remains callable across a sweep", async t => {
   const loads = t.mock.method(host, "load");
   const declared = integrationPackage(undefined, { pluginId: PLUGIN }).payload.manifest;
   const definition = await installed(integrationCode(declared), declared);
   const here = context("source");
   t.after(() => definition.stop!(here));
-  const contribution = await definition.start(here);
+  const contribution = await definition.startOnFirstUse!(here);
   assert.equal(loads.mock.callCount(), 0);
   const bound = await contribution.sources!["example-feed"]!({ source_id: "inbox", connection_id: null, credential_ref: null, has_account: false, config: {} });
   assert.equal(loads.mock.callCount(), 1);
@@ -250,7 +304,7 @@ test("a route without a page loads on first request and stays alive while stream
   } }] }; } };`, manifest({ routes: [{ route_id: "run", method: "POST", path: "/run", stream: "ndjson" }] }));
   const here = context("stream");
   t.after(() => definition.stop!(here));
-  const contribution = await definition.start(here);
+  const contribution = await definition.startOnFirstUse!(here);
   assert.equal(loads.mock.callCount(), 0);
   const progress = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   const result = contribution.routes![0]!.handle({ method: "POST", pathname: "/run", actor_id: "me", params: {}, query: {},
@@ -268,7 +322,7 @@ test("an undelivered declaration fails the first call by name and leaves no work
   const definition = await installed("export default { start() { return {}; } };");
   const here = context("missing");
   t.after(() => definition.stop!(here));
-  const contribution = await definition.start(here);
+  const contribution = await definition.startOnFirstUse!(here);
   const count = action(contribution, "counter.count");
   await assert.rejects(async () => count(), { code: "plugin.contribution_unredeemed", message: /counter.count/ });
   assert.ok(!host.running(loads.mock.calls[0]!.arguments[0]));
@@ -389,4 +443,141 @@ test("a code package's page code is answered only to the plugin frame's script l
   assert.equal(codeClientRequest({ origin: "null", "sec-fetch-dest": "empty" }), false, "a fetch from an opaque origin");
   assert.equal(codeClientRequest({ "sec-fetch-dest": "document" }), false, "a navigation");
   assert.equal(codeClientRequest({}), false, "a request that says nothing about itself");
+});
+
+test("an installed code package fixes JSON and bytes, lists versions and reads a large version whole and in pieces", async t => {
+  const h = await openTestHome(t), project = await createPackageProject(h, "Notes");
+  await project.install(versionsBundle());
+  const call = await versionsAction(h, project.project_id);
+  const { first, second, same, ...read } = await call("fix") as { first: PluginFixVersionResult; second: PluginFixVersionResult; same: PluginFixVersionResult };
+  const id = second.version.version_uuid;
+  const bytes = Uint8Array.from({ length: 300_013 }, (_, i) => i % 251);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(first.created, true);
+  assert.equal(second.created, true);
+  assert.equal(second.version.ordinal, 2);
+  assert.deepEqual(same, { ...second, created: false });
+  assert.deepEqual(read, { json: { text: "First" }, got: id, listed: [id, first.version.version_uuid], latest: [["one", second.version]],
+    info: { asset_uuid: id, size: bytes.length, sha256: hash, local: true, media_type: "application/octet-stream" }, hash });
+  const streamed = await call("stream", { id }) as { pieces: number; hash: string };
+  assert.ok(streamed.pieces > 1);
+  assert.equal(streamed.hash, hash);
+});
+
+// Cross the real wire format without starting an OS worker.
+function marshalling(signal?: AbortSignal) {
+  const answers: CallMessage[] = [];
+  const side: Omit<PeerSide<string>, "send"> = {
+    scope: () => ({ token: "call", binding: "read" }), next: () => answers.shift()!,
+    accept(_call, entry) {
+      assert.ok(entry);
+      return { ...entry, run: body => body() };
+    },
+    servesWhileWaiting: () => true, adapt: () => assert.fail("Unexpected adapter"),
+  };
+  const sender: Peer<string> = new Peer({ ...side, send(message) {
+    if (message.t === "answer") answers.push(structuredClone(message));
+    else receiver.dispatch(structuredClone(message));
+  } });
+  const receiver: Peer<string> = new Peer({ ...side, send: message => sender.dispatch(structuredClone(message)) });
+  sender.table.signalOf = () => signal;
+  const cross = <T>(value: T) => receiver.receive(structuredClone(encode(value, sender.table, "read"))) as T;
+  return { cross, end: () => sender.table.drop("read") };
+}
+
+test("marshalling closes an async iterable on break, cancellation or call end, including a pending pull", { timeout: 5_000 }, async () => {
+  for (const how of ["break", "cancel", "end", "pending"]) {
+    const controller = new AbortController();
+    const { cross, end } = marshalling(controller.signal);
+    const closed = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let pulls = 0;
+    const source = cross({
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield ++pulls;
+          pulls++;
+          await resume.promise;
+          yield pulls;
+        } finally { closed.resolve(); }
+      },
+    });
+    if (how === "break") {
+      for await (const item of source) { assert.equal(item, 1); break; }
+    } else {
+      const reader = source[Symbol.asyncIterator]();
+      assert.deepEqual(await reader.next(), { done: false, value: 1 });
+      assert.equal(pulls, 1);
+      const pending = how === "pending" ? reader.next() : undefined;
+      if (how === "cancel") controller.abort();
+      else end();
+      resume.resolve();
+      if (pending) assert.equal((await pending).done, true, "a late piece is not delivered");
+      if (how === "cancel") {
+        await closed.promise;
+        await assert.rejects(reader.next(), { name: "AbortError" });
+      }
+    }
+    await closed.promise;
+    end();
+  }
+});
+
+test("marshalled fixed versions read on demand, stop on cancellation or revocation and check the digest at EOF", async t => {
+  const manifest = readCodePackage(versionsBundle().payload).manifest;
+  const plugin_id = manifest.plugin_uuid, project_id = "notes", grants = manifest.permissions.map(row => row.permission);
+  const record = { plugin_id, install_id: "notes-install", installation_generation: "g1", grants, deployment: "local" as const,
+    state: "running" as const, execution: "sandbox" as const, selected_entrypoint: "./index.mjs", manifest_digest: "notes",
+    publisher_id: manifest.publisher!.publisher_id, recovery_count: 0, last_error_code: null,
+    installed_at: "2026-12-01", updated_at: "2026-12-01", uninstalled_at: null, retain_private_data: true };
+  const requireGrant = (permission: string) => assert.ok(grants.includes(permission));
+  const scope = partitionPluginScope(home, project_id, plugin_id, record.install_id);
+  const library = openPartitionPluginDatabase(scope, home, manifest, requireGrant, record);
+  t.after(() => library.close());
+  let allowed = true;
+  const { cross, end } = marshalling();
+  t.after(end);
+  const versions = cross(pluginFixedVersionsFor({ homeDirectory: home, partitionId: project_id, manifest,
+    context: { ...record, project_id, provider_id: plugin_id, requireGrant },
+    connections: library.fixedVersions!, database: library.client, assertActive() {}, record: () => record,
+    permissions: () => ({ check: () => allowed ? { verdict: "allow", via: "scope_default" }
+      : { verdict: "deny", floorId: "C-11", reasonKey: "revoked" } }),
+  })!);
+  const definition = manifest.actions!.find(row => row.operation === "command")!;
+  const call = <T>(run: () => Promise<T>, signal?: AbortSignal) => runInPluginAction({ ...record, definition,
+    caller: { ...person(project_id), permissions: grants, signal, async beforeEffect() {} } }, run);
+  const bytes = new Uint8Array(300_013).fill(7);
+  const draft = { object_kind: "note", object_id: "one", title: "A note", artifact_type_id: "example.note", schema_version: 1 };
+  const id = await call(async () => {
+    const json = { text: "内容".repeat(50_000) };
+    const first = await versions.fix({ ...draft, content: { json } });
+    assert.ok(first.version.size > 256 * 1024);
+    const { version } = await versions.fix({ ...draft, content: { bytes, media_type: "application/octet-stream" } });
+    assert.deepEqual(await versions.readJson(first.version.version_uuid), json);
+    assert.deepEqual(versions.get(version.version_uuid), version);
+    assert.deepEqual(versions.list("note", "one"), [version, first.version]);
+    assert.deepEqual(versions.latest("note", ["one"]), new Map([["one", version]]));
+    assert.deepEqual(await versions.open(version.version_uuid).bytes(), bytes);
+    return version.version_uuid;
+  });
+  const abort = new AbortController();
+  await call(async () => {
+    const reader = versions.open(id).stream()[Symbol.asyncIterator]();
+    const first = await reader.next();
+    assert.ok(!first.done && first.value.byteLength > 0 && first.value.byteLength < bytes.length);
+    abort.abort();
+    await assert.rejects(reader.next(), { name: "AbortError" });
+  }, abort.signal);
+  await call(async () => {
+    const revoked = versions.open(id).stream()[Symbol.asyncIterator]();
+    assert.equal((await revoked.next()).done, false);
+    allowed = false;
+    await assert.rejects(revoked.next(), { code: "actions.forbidden" });
+  });
+  allowed = true;
+  await writeFile(join(home, "blobs", id.slice(0, 2), id), Buffer.alloc(bytes.length, 8));
+  let read = 0;
+  await assert.rejects(call(async () => {
+    for await (const chunk of versions.open(id).stream()) read += chunk.byteLength;
+  }), { code: "storage.asset.damaged" });
+  assert.equal(read, bytes.length);
 });

@@ -29,7 +29,7 @@ import { anonymousWebSearch } from "./anysearch-web-search.js";
 import { homeKey, homePermissionServiceFor, recordInstallConsent, servicePermission } from "./permission-host.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { hostLog } from "./host-log.js";
-import { integrationCodeDefinition } from "./installed-code-definition.js";
+import { integrationCodeDefinition, type HostPluginDefinition } from "./installed-code-definition.js";
 import { readShippedIntegrations, shippedIntegrationManifests, type ShippedIntegrationRecord } from "./shipped-integrations.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
@@ -485,7 +485,7 @@ export class IntegrationRegistry {
  * Starts an integration driver under the unified lifecycle: confined ExtensionHost drivers (`execution: "sandbox"`) start lazily
  * on first `bind()` / `presentSource()` so listing services spawns zero workers; in-process test fixtures start eagerly.
  */
-async function createEnabledDriver(definition: PluginDefinition, manifest: PluginManifest, home?: string): Promise<EnabledDriver> {
+async function createEnabledDriver(definition: HostPluginDefinition, manifest: PluginManifest, home?: string): Promise<EnabledDriver> {
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   const sandboxed = definition.execution === "sandbox";
@@ -513,7 +513,8 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   const startNow = async (): Promise<PluginContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     try {
-      const started = await definition.start(context);
+      // Resolving a Home provider only needs its declarations. The search or source binding calls the code.
+      const started = await (sandboxed && definition.startOnFirstUse ? definition.startOnFirstUse(context) : definition.start(context));
       assertContributionMatchesManifest(manifest, started);
       if (!live) {
         await stopOnce().catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));

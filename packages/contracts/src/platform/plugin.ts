@@ -214,8 +214,14 @@ export interface PluginInstallationCleanup {
   readonly owner_files: boolean;
 }
 
+export interface PluginStartControl {
+  assertCurrent?: () => void;
+  /** Only a partition opening or waking in the background may defer loading code. */
+  openingPartition?: boolean;
+}
+
 export interface PluginExecutor {
-  start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
+  start(definition: PluginDefinition, context: PluginStartContext, openingPartition?: boolean): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
@@ -254,7 +260,7 @@ export interface PluginRuntimeApi {
    */
   holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
-  start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  start(installId: string, control?: PluginStartControl & { beforeEffect?: () => Promise<void> }): Promise<PluginLifecycleReceipt>;
   /**
    * Stop an installation without uninstalling it; restart goes back through `start`. A running one is stopped. A crashed or never-started
    * one is switched off (disabled) without calling its stop hook, and keeps its crash code. An already disabled one answers as it is.

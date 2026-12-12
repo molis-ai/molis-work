@@ -29,7 +29,7 @@ const AUTO_SKILLS = "coding.auto-skill-catalog";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
-const READ_LABEL = "技能 · 读取 · 读取技能正文";
+const READ_LABEL = `[${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}]`;
 
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
@@ -165,7 +165,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   const firstRequests = roundRequests(from);
   assert.equal(firstRequests.length, 1);
   const firstTools = roundTools(firstRequests[0]!), firstPack = JSON.stringify(firstRequests[0]!.messages);
-  assert.ok(firstTools.some(tool => tool.description.startsWith(READ_LABEL)), "the model is offered the round's Skill read tool");
+  assert.ok(firstTools.some(tool => tool.description.includes(READ_LABEL)), "the model is offered the round's Skill read tool");
   assert.ok(firstPack.includes("Skills available automatically") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
   assert.ok(!firstPack.includes("手动纪要") && !firstPack.includes("助理纪要") && !firstPack.includes("关着的纪要"), "manual, assistant-only and off Skills are not offered");
   assert.ok(firstPack.includes(codingAuto.install_id), "each entry carries the complete exact reference");
@@ -221,7 +221,7 @@ test("SKP-10: the model reads an automatic Skill through the round's own tool; a
   const f = await codingProductHost(t, request => {
     const body: typeof request & { tools?: Array<{ name: string; description?: string }> } = request;
     const hasToolResult = JSON.stringify(body.messages ?? "").includes("tool_result");
-    const read = (body.tools ?? []).find(tool => (tool.description ?? "").startsWith(READ_LABEL));
+    const read = (body.tools ?? []).find(tool => (tool.description ?? "").includes(READ_LABEL));
     if (!hasToolResult && read && autoRef && manualRef) {
       seen.tool = read.name;
       return cogniaScriptedResponse({ name: read.name, input: { refs: [autoRef, manualRef] } }, "好的。");

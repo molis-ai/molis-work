@@ -21,7 +21,7 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
-import { skillReadCapability, rememberSkillReads } from "./prologue-skill-reads.js";
+import { skillReadCapability, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
 /**
@@ -169,6 +169,7 @@ export interface PrologueStreamState {
   offers: AgentRunOffer[];
   /** The catalog reads still under way, by call id, and the Skill bodies the round's reads returned (the catalog's own answers). */
   skill_read_calls: Map<string, string>;
+  skill_read_pages?: SkillReadPages;
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -323,7 +324,12 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 }
 
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
-export interface RoundDesk { readonly action_tool_scope?: string; readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
+export interface RoundDesk {
+  readonly action_tool_scope?: string;
+  readonly skill_read_pages?: SkillReadPages;
+  readonly desktop_target?: string;
+  readonly desktop_targets?: readonly string[];
+}
 
 /**
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
@@ -332,6 +338,7 @@ export interface RoundDesk { readonly action_tool_scope?: string; readonly deskt
 export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
+  if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen, desk.action_tool_scope);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
@@ -395,7 +402,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const skill = state.skill_read_calls.get(event.callId);
   if (skill) {
     state.skill_read_calls.delete(event.callId);
-    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill, event.text);
+    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill, event.callId, event.text, state.skill_read_pages);
   }
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};

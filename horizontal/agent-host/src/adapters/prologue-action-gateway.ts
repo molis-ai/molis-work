@@ -81,7 +81,7 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
-type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string, callId?: string) => Promise<string>;
+type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string) => Promise<string>;
 function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "Forming memories is switched off here; tell the person you did not keep it."); return given; };
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", `This work has no ${tool} tool (a work handed to you by another work cannot keep or forget memories); tell the person or the work that handed it to you that nothing was kept or forgotten.`); };
@@ -212,7 +212,7 @@ export type GatewayRefusalRecorder = (callId: string | undefined, code: string) 
 
 function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
-    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
+    try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID())); }
     catch (error) {
       if (error instanceof ActionError) {
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
@@ -232,7 +232,7 @@ async function invokeGatewayAction(client: AgentActionClient, args: CapabilityAr
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
     const result = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
-    return results ? results.encode(result, client, view, input) : JSON.stringify(result) ?? "null";
+    return results ? results.encode(result, client, view, input, execution.callId) : JSON.stringify(result) ?? "null";
   } catch (error) {
     throw await inputRefusal(error, view.action.input_schema, fitsContract(client, view, args));
   }
@@ -499,18 +499,18 @@ export function prologueActionGateway(
     ...delegationExecutors(gateway.client.delegate, guarded),
     ...deliveryExecutors(gateway.client.deliver, guarded),
     ...memoryExecutors(reader, gateway.client.memory, guarded),
-    [GATEWAY_TOOLS.change]: change(async (args, execution, _operation, callId) => {
+    [GATEWAY_TOOLS.change]: change(async (args, execution) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
-      const held = reviews?.forCall(callId, GATEWAY_TOOLS.change, args);
+      const held = reviews?.forCall(execution.callId, GATEWAY_TOOLS.change, args);
       await held?.control.beforeEffect(); held?.control.assertCurrent();
       return invokeGatewayAction(gateway.client, parsed, held?.view ?? await current(parsed, true), execution, held);
     }),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
-    [GATEWAY_TOOLS.direct]: change(async (args, execution, _operation, callId) => {
+    [GATEWAY_TOOLS.direct]: change(async (args, execution) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
-      const held = reviews?.forCall(callId, GATEWAY_TOOLS.direct, args);
+      const held = reviews?.forCall(execution.callId, GATEWAY_TOOLS.direct, args);
       const view = held?.view ?? await current(parsed, true);
       if (!mayRunDirect(view, gateway.client.direct?.(view))) throw new ActionError("actions.gateway_mismatch", `This change is not one the person lets run without asking; call it with ${GATEWAY_TOOLS.change}, which asks them first.`);
       await held?.control.beforeEffect();

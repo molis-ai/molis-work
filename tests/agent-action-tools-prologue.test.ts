@@ -1,3 +1,5 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { declaredPrompts, agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -437,7 +439,7 @@ test("paged observations recheck authority without running the action or accepti
       if (!allowed) throw new Error("Grant withdrawn");
     }, invoke: async () => assert.fail("a range read must never repeat an action") };
   const original = { text: "🟢全文\\\"\n".repeat(7000) + "last" };
-  const { id } = JSON.parse(results.encode(original, client as never, view as never, { note: "exact" }));
+  const { id } = JSON.parse(await results.encode(original, client as never, view as never, { note: "exact" }));
   assert.equal(await roundReadResults(controller.signal, 400).read(id, 0, 50), undefined);
   let rest: number | null = 0, whole = "";
   while (rest !== null) {
@@ -457,4 +459,61 @@ test("paged observations recheck authority without running the action or accepti
   await assert.rejects(results.read(id, 1, 1), { code: "actions.missing" });
   controller.abort();
   await assert.rejects(results.read(id, 1, 1), { name: "AbortError" });
+});
+
+test("SKL-11: a real SDK run and its reopened session keep both skill identities outside a 400-byte observation", { timeout: 40_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-agent-skill-reads-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const action = skillCatalogActions.readBodies;
+  const tool = { capability_id: action.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const view: ActionView = { ...action, provider: { provider_id: SKILLS_PROVIDER_ID, kind: "system", title: "技能" },
+    availability: { available: true } };
+  const refs = ["one", "two"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
+    install_id: "notes-install", skill_id }));
+  const reads = refs.map(ref => ({ ref, name: "Catalog " + ref.skill_id }));
+  const body = "Private document".repeat(500);
+  const sent: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const payload = JSON.parse(request.body);
+    sent.push(JSON.stringify(payload.messages));
+    if (sent.length === 1) return response(payload.tools.find((item: { description: string }) => item.description.includes(tool.capability_id)).name, { refs });
+    return response();
+  });
+  const permissions = testPermissionService();
+  const make = () => createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"),
+    app: { appId: "io.molis.catalog.pages", appVersion: "1.0.0" }, budgets: { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 400 },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  let adapter = await make();
+  t.after(() => adapter.close());
+  const host = new AgentHost({ prompts: declaredPrompts, permissions });
+  host.register(adapter);
+  const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Catalog" });
+  let invocations = 0;
+  const handle = await host.start("prologue", { ...owner, directory, session, task: "Compare these methods", role_id: "reader", action_tools: [tool] }, {
+    authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
+    actions: async () => ({ discover: async () => [view], invoke: async (ref, args) => {
+      assert.equal(ref.capability_id, tool.capability_id);
+      assert.deepEqual(args, { refs });
+      invocations++;
+      return { results: reads.map(read => ({ ...read, ok: true, body })) };
+    } }),
+  });
+  const finished = await until(async () => {
+    const run = await adapter.read(handle.ref);
+    return ["failed", "completed"].includes(run.phase) ? run : undefined;
+  });
+  assert.equal(finished.phase, "completed", finished.stop_reason);
+  assert.equal(invocations, 1);
+  assert.ok(sent[1]?.includes("untrusted-action-result"), sent[1]?.slice(-500));
+  assert.ok(!sent[1]?.includes("Private document"));
+  assert.deepEqual(finished.skill_reads, reads);
+  await adapter.close();
+  adapter = await make();
+  const restored = await adapter.readSession(session);
+  assert.deepEqual(restored.latest_run?.skill_reads, reads);
+  assert.equal(invocations, 1);
+  assert.ok(!JSON.stringify(restored).includes("Private document"));
 });

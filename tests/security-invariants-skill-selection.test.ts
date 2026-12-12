@@ -1,3 +1,4 @@
+import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -173,27 +174,63 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
   assert.deepEqual(state.skill_reads, [{ ref: a, name: "Skill a" }, { ref: b, name: "Skill b" }]);
 });
 
-test("SKL-11: resource-only and paged catalog reads record each skill once without its content or accounts", () => {
+test("SKL-11: resource-only and paged catalog reads record each skill once without its content or accounts", async () => {
   const state = emptyPrologueStreamState(), controller = new AbortController(), paged = roundReadResults(controller.signal, 600);
   const a = skillOf("a").ref, b = skillOf("b").ref, refused = skillOf("c").ref;
   const material = "私有資料".repeat(500);
   const resource = { capability_id: skillCatalogActions.readResource.capability_id, provider_id: SKILLS_PROVIDER_ID };
-  const send = (id: string, action: typeof READ, value: object, errorCode?: string) => {
+  state.skill_read_pages = paged.skill_read_pages;
+  const send = async (id: string, action: typeof READ, value: object, errorCode?: string) => {
     const events = [
       { type: "tool-call", call: { id, name: "read-capability", input: { ...action, input: {} } } },
       { type: "tool-result", callId: id, name: "read-capability", outcome: "returned", errorCode,
-        text: paged.encode(value, {} as never, { capability_id: action.capability_id, provider: { provider_id: action.provider_id } } as never, {}) },
+        text: await paged.encode(value, {} as never, { capability_id: action.capability_id, provider: { provider_id: action.provider_id } } as never, {}, id) },
     ] as PrologueEvent[];
     for (const event of events) applyRunEvent(state, event, "2026-11-14T00:00:00.000Z");
   };
-  send("denied", resource, { ref: refused, name: "C", content: "no" }, "skills.read_refused");
-  send("other", { ...resource, provider_id: "other" }, { ref: refused, name: "C", content: "no" });
+  await send("denied", resource, { ref: refused, name: "C", content: "no" }, "skills.read_refused");
+  await send("other", { ...resource, provider_id: "other" }, { ref: refused, name: "C", content: "no" });
   assert.deepEqual(state.skill_reads, []);
-  send("reference", resource, { ref: a, name: "A", path: "private", content: material });
+  await send("reference", resource, { ref: a, name: "A", path: "private", content: material });
   assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }]);
-  send("bodies", READ, { results: [{ ref: b, ok: true, name: "B", body: material, connections: [{ label: "private" }] },
+  await send("bodies", READ, { results: [{ ref: b, ok: true, name: "B", body: material, connections: [{ label: "private" }] },
     { ref: refused, ok: false, reason: "over_limit" }] });
-  send("again", resource, { ref: b, name: "B", path: "private", content: "short" });
+  await send("again", resource, { ref: b, name: "B", path: "private", content: "short" });
   assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }, { ref: b, name: "B" }]);
   controller.abort();
+});
+
+test("SKL-11: multiple successful reads fit one small pointer, with identities kept through replay and no contents on the receipt", async () => {
+  const a = skillOf("a").ref, b = skillOf("b").ref;
+  const controller = new AbortController();
+  const budget = 400;
+  const saved: NonNullable<ReturnType<typeof emptyPrologueStreamState>["skill_read_pages"]> = {};
+  const pages = roundReadResults(controller.signal, budget, async (id, receipt) => { saved[id] = structuredClone(receipt); });
+  const name = "非公開の実行記録".repeat(40);
+  const body = "secret account data".repeat(500);
+  const encoded = await pages.encode({ results: [{ ref: a, ok: true, name, body }, { ref: b, ok: true, name: "B", body }] },
+    {} as never, { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, "both");
+  assert.ok(Buffer.byteLength(encoded) <= budget, "an oversized pointer would be clipped by the SDK");
+  assert.ok(!encoded.includes(name) && !encoded.includes("secret account data"));
+  const events = [
+    { type: "tool-call", call: { id: "both", name: "read-capability", input: { ...READ, input: { refs: [a, b] } } } },
+    { type: "tool-result", callId: "both", name: "read-capability", outcome: "returned", text: encoded },
+  ] as PrologueEvent[];
+  const state = runStreamState(false, pages);
+  for (const event of events) applyRunEvent(state, event, null);
+  assert.deepEqual(state.skill_reads, [{ ref: a, name }, { ref: b, name: "B" }]);
+  assert.ok(!JSON.stringify(saved).includes("secret account data"));
+  controller.abort();
+  const restored = runStreamState(false, { skill_read_pages: saved });
+  for (const event of events) applyRunEvent(restored, event, null);
+  assert.deepEqual(restored.skill_reads, state.skill_reads);
+  const failed = runStreamState(false, { skill_read_pages: saved });
+  for (const event of events) applyRunEvent(failed, event.type === "tool-result" ? { ...event, outcome: "failed" } : event, null);
+  assert.deepEqual(failed.skill_reads, []);
+  const invalid = runStreamState(false, { skill_read_pages: saved });
+  for (const event of events) applyRunEvent(invalid, event.type === "tool-result" ? { ...event, callId: "other" }
+    : event.type === "tool-call" ? { ...event, call: { ...event.call, id: "other" } } : event, null);
+  assert.deepEqual(invalid.skill_reads, []);
+  await assert.rejects(roundReadResults(new AbortController().signal, 24).encode({ body }, {} as never,
+    { capability_id: READ.capability_id, provider: { provider_id: READ.provider_id } } as never, {}, "tiny"), /budget/);
 });

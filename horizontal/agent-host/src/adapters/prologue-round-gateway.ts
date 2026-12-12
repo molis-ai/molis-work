@@ -70,7 +70,16 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes);
+  const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page) => {
+    // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
+    const origin = callOrigins.get(page.call_id);
+    if (!origin?.run || origin.session !== input.session_id) throw new Error("Missing catalog read origin.");
+    await deps.index.update(input.session_id, saved => {
+      const attempt = saved.attempts.find(item => item.run_id === origin.run);
+      if (!attempt) throw new Error("Missing catalog read attempt.");
+      (attempt.skill_read_pages ??= {})[id] = page;
+    });
+  });
   const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));

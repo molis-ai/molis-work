@@ -16,12 +16,14 @@ export function skillReadCapability(name: string, input: Record<string, unknown>
   return undefined;
 }
 
-/** Large results carry the same identities on their first receipt. Further pages are not new catalog reads. */
-export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, text: string): void {
-  let result: { source?: unknown; skill_reads?: AgentRunSkillRead[] } | null;
+/** Only the result id is exposed to the model. Saved facts count only if the SDK reports success for the matching tool call. */
+export type SkillReadPages = Record<string, { call_id: string; reads: AgentRunSkillRead[] }>;
+
+export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, callId: string, text: string, pages?: SkillReadPages): void {
+  let result: { source?: unknown; id?: unknown } | null;
   try { result = JSON.parse(text); } catch { return; }
-  const facts = result?.source === "untrusted-action-result" && Array.isArray(result.skill_reads)
-    ? result.skill_reads : skillReadFacts(capability, result);
+  const page = result?.source === "untrusted-action-result" && typeof result.id === "string" ? pages?.[result.id] : undefined;
+  const facts = page?.call_id === callId ? page.reads : skillReadFacts(capability, result);
   for (const fact of facts) {
     if (!fact?.ref?.source || typeof fact.name !== "string") continue;
     if (!held.some(entry => skillSelectionKey(entry.ref) === skillSelectionKey(fact.ref))) held.push({ ref: fact.ref, name: fact.name });

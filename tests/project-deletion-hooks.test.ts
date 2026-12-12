@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -12,6 +11,7 @@ import { HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, creat
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.ts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;

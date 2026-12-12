@@ -25,7 +25,7 @@ function githubFixture(): PluginDefinition {
     type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
-  // The service card's and connection guides' words are GitHub's own keys; a fixture under another name may only use plain text, so it goes without them.
+  // The card and guides reference locale keys owned by the real plugin. This fixture only declares its own literal connection setup.
   const { card: _card, guides: _guides, ...service } = base.manifest.connection_services![0]!;
   const { connectionText: _connectionText, ...plugin } = base;
   return { ...plugin, manifest: { ...base.manifest, ui: { contributions: base.manifest.ui.contributions },

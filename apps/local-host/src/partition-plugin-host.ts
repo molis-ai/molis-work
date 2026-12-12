@@ -6,7 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
-import { isAvailableInstallState } from "./installed-release.js";
+import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
@@ -181,7 +181,7 @@ export function partitionChanged(home: string, partitionId: string, installId?: 
 export function partitionPluginMembershipChanged(home: string, pluginId: string, partitionId: string, enabled: boolean): void {
   const host = existingPartitionPluginHost(home);
   const entry = pluginReachDirectory(home).get(pluginId);
-  const manifest = entry?.manifest ?? host?.fixtureManifest(pluginId);
+  const manifest = entry ? entry.manifest : host?.fixtureManifest(pluginId);
   if (!manifest) return;
   const installId = entry?.record?.install_id ?? installIdentity(manifest);
   if (enabled) {
@@ -362,8 +362,10 @@ export class PartitionPluginHost {
 
   /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
-    // A fixture's first start leaves an install record with no stored package: its Manifest is still the one this Host was given.
-    return pluginReachDirectory(this.home).get(pluginId)?.manifest ?? this.fixtureManifest(pluginId);
+    const declaration = pluginReachDirectory(this.home).get(pluginId);
+    if (declaration?.manifest || declaration?.source === "builtin" || hasStoredPackage(declaration?.record)) return declaration?.manifest;
+    // A fixture's first partition can write an installation row without a packaged Manifest.
+    return this.fixtureManifest(pluginId);
   }
 
   /** R8, C-10: fixtures explicitly admitted by this Host have no Home installation before first start. */

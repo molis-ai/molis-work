@@ -11,7 +11,6 @@ import { pageText } from "./fixtures/page-text.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { webGoalReviews } from "./fixtures/project-review-entry.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 test("a fragment offers progress and a split without inference; only the chosen split drafts steps for approval", async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-split-"));
@@ -34,7 +33,7 @@ test("a fragment offers progress and a split without inference; only the chosen 
     } });
   const served = await serveTestHost(t, { home, host });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const project = await served.createProject("Offers", [builtinPluginUuid("goals")]);
+  const project = await served.createProject("Offers", [GOALS_PLUGIN_ID]);
   const ref = project.reference;
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, locale: "ja", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "attention:write", "model:invoke"] };

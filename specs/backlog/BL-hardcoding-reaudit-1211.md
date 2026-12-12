@@ -114,7 +114,7 @@
 | L55 | `horizontal/knowledge/src/text.ts:14-17` | 无标题文本只认中文编号标题 |
 | L56 | `apps/local-host/src/computer/computer-windows.ts:9` | 窗口菜单名缺繁体「視窗」 |
 | L57 | `plugins/native/todo/src/views.ts:24` | 「陈旧」按 UTC 日比本地日。本分支已改，复用 Todo 本地日历，按本地午夜判断最近更新的日期。 |
-| L58 | `horizontal/observation/src/holds.ts:53` 等 | 纯日期截止按 UTC 日末 |
+| L58 | `horizontal/observation/src/holds.ts:53` 等 | 纯日期截止按 UTC 日末。本分支已改，留存到期日与查询共用本地日末，时刻保留原偏移。 |
 | L59 | `apps/local-host/src/extension-host/worker-adapters.ts:67` | 按 `error.message` 判断错误归属 |
 | L60 | `prologue-stream-usage.ts:29` | 只统计美元费用 |
 

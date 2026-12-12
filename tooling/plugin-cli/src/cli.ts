@@ -1,13 +1,13 @@
 import { lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { declaresOnly, browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
-import { validatePluginLocaleFiles } from "./validate.js";
+import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
 import { createPluginProject } from "./create.js";
-import { bundlePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
-import { BUNDLED_PACK_OPTIONS_FILE, bundleContentProject } from "./pack-bundled.js";
+import { preparePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
+import { BUNDLED_PACK_OPTIONS_FILE, prepareContentProject } from "./pack-bundled.js";
 
 /**
  * The four commands (BLIND-13), each without ceremony: `create` makes the UUID, `dev` keeps its state in a temporary directory and holds
@@ -75,9 +75,9 @@ function readArgs(args: readonly string[], positional: { min: number; max: numbe
 const isDirectory = async (path: string) => (await lstat(path).catch(() => null))?.isDirectory() === true;
 
 /** A source directory as a package: a plugin with `manifest.json`, or a Skill pack with `pack-content.json` and `skills/`. */
-async function bundleDirectory(directory: string, report: (notes: readonly ManifestAdvisory[]) => void): Promise<PluginPackageBundle> {
-  if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return bundlePluginProject(directory, report);
-  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return bundleContentProject(directory);
+async function bundleDirectory(directory: string, mode: "pack" | "install", report: (notes: readonly ManifestAdvisory[]) => void) {
+  if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return preparePluginProject(directory, mode, report);
+  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return prepareContentProject(directory, mode);
   throw cliErrors.command_failed(`目录里没有 ${PLUGIN_PACKAGE_FILES.manifest}（插件），也没有 ${BUNDLED_PACK_OPTIONS_FILE}（技能包）：${directory}`);
 }
 
@@ -131,13 +131,10 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   if (command === "pack") {
     try {
       const advisories: ManifestAdvisory[] = [];
-      const bundle = await bundleDirectory(first, notes => advisories.push(...notes));
+      const { bundle, localeNotes } = await bundleDirectory(first, "pack", notes => advisories.push(...notes));
       const manifest = bundle.payload.manifest, out = resolve(second ?? `${basename(resolve(first))}.json`);
       await writePluginPackageFile(out, bundle);
-      // The websites it says it uses in the side panel browser, for the author to check what people will read; a language short of a word
-      // does not stop anything, and shows the default's word until someone adds it.
       const sites = browserSiteDeclarations(manifest);
-      const localeNotes = declaresOnly(manifest) ? [] : await validatePluginLocaleFiles(join(first, PLUGIN_PACKAGE_FILES.manifest), manifest);
       say(output, "stdout", { packed: true, plugin_id: manifest.plugin_uuid, output: out, ...(manifest.methods?.length ? { skills: manifest.methods.length } : {}),
         ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines } : {}),
         ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });
@@ -151,8 +148,11 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     try {
       if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
       const state = read.options.get("state"), locale = read.options.get("locale");
+      const file = join(first, PLUGIN_PACKAGE_FILES.manifest);
+      const manifest = await validatePluginManifestFile(file);
+      const localeNotes = await validatePluginLocaleFiles(file, manifest);
       const result = await host.runDevelopment({ directory: first, ...(state === undefined ? {} : { state_directory: state }), ...(locale === undefined ? {} : { locale }) });
-      say(output, "stdout", result as unknown as Record<string, unknown>);
+      say(output, "stdout", { ...result, ...(localeNotes.length ? { locale_notes: localeNotes } : {}) });
       return result.health.ok && result.poll.ok ? 0 : 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Plugin development run failed";
@@ -163,7 +163,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
   try {
     if (!host) throw cliErrors.host_required("install 要在 Molis Work 本体的命令里跑：molis-work plugin install …；molis-work-plugin 是不带 Host 的独立工具，不另建一套安装");
     const advisories: ManifestAdvisory[] = [];
-    const bundle = await isDirectory(first) ? await bundleDirectory(first, notes => advisories.push(...notes)) : await readPluginPackageFile(first);
+    const bundle = await isDirectory(first) ? (await bundleDirectory(first, "install", notes => advisories.push(...notes))).bundle : await readPluginPackageFile(first);
     say(output, "stdout", { ...await host.install({ bundle, project_id: second ?? PERSONAL_SPACE_PROJECT_ID }), ...authorNotes(advisories) });
     return 0;
   } catch (error) {

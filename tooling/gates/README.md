@@ -115,21 +115,25 @@ Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`
 
 ## Interface words (part of guardrail 6)
 
-`scripts/gates/translations.mjs` reads the sources and the declared word packs without a build: the platform packs
-(`apps/workbench/resources/locales/`, the nested `scene/` and `catalog/` packs), the
-built-in plugins, the platform parts and framed pages (`modules/shelf`, `horizontal/plugin-studio`), the official integrations
-catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
+[The shared checker](../translation-check/README.md) reads a snapshot of relative paths and file contents. It follows
+SDK text calls, aliases, forwarding functions and lookup tables through the TypeScript syntax tree. The SDK checks the
+language files. Both policies require the default word for each known local key, the same keys and `{arg}` names in all
+declared languages.
 
-- Every language an owner declares in `ui.locales.available` (or the platform's `languages.json`) has no missing key and the
-  same `{arg}` set as the default language. A package that does not declare `ja` is not asked for it.
-- A statically known key exists in its owner's default language; no key is duplicated between a pack and its nested packs;
-  an undeclared pack file, a wrong owner or language marker, a duplicate key, raw `<>&"'` (content packs excepted), a retired
-  translation entry, two owners for one folder, a declaration without `text_prefix` or a declared file that is missing all
-  fail. Across owners only the platform's public `common.*` may be read.
-- Dynamic keys are reported, not failed: a static scan is not proof of what runs.
+- **Repository.** `scripts/gates/translations.mjs` loads the checker from source before a build. It checks the registered
+  platform packs (including the workbench's `scene/` and `catalog/`), built-in plugins, framed surfaces, official
+  integrations and shipped content packs. It resolves public words against the platform packs, requires English and
+  checks the declared languages. Undeclared or missing files, incorrect owner or language markers, duplicate keys,
+  HTML-like markup (except in content packs), retired translators, duplicate folder owners and missing prefixes fail the gate.
+  Dynamic calls and unreferenced keys remain counts only. Use `--missing`, `--calls` or `--dead` for details and
+  `--json` for the summary.
+- **Plugin CLI.** `dev` checks before starting the Host and `pack` before writing a code or content package. Only the plugin's
+  `ui.locales.available` languages are required. The plugin need not supply the platform's `common.*` dictionary.
+  A missing word or argument mismatch stops the command. Invalid or foreign keys in source, dynamic calls and unreferenced words
+  appear in `locale_notes` without stopping it.
 
-See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查). Tests:
-`tests/translation-check.test.ts`.
+See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).
+Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,
 CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branches or hard-coded locales in production source.

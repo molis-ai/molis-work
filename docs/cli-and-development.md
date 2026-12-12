@@ -57,7 +57,7 @@ review-request | review-decide
 
 每条 v1 命令用 `--project <项目 ID 或名称>` 指明这个 Home 里的项目（从目录库找到它的库；先按 ID 找，同名的多个项目一律拒绝并列出各自的 ID），或用 `--db PATH` 指明项目数据库并在 JSON 中带当前项目的 `project_id`；没有默认路径。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
 
-插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`pack` 边查边打包，也查 Manifest `ui.locales` 声明的语言文件，挡得住的失败、只提示的放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
+插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`dev` 和 `pack` 遇到声明语言缺译或参数名不一致会失败，内容包打包也一样。未引用词条和动态取词等提示放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
 
 `molis-work plugin pack` 打包时检查 Manifest、文件和声明，声明了 `state_machines` 时输出相应机器清单；只读源码目录，不启动插件。写法见 [Manifest 声明 Skill](../skills/molis-plugin-dev/elements.md)。
 

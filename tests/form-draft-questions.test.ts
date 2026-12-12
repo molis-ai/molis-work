@@ -230,18 +230,21 @@ test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode c
   assert.equal(f.forms.get(f.form.id).questions.length, 6);
 });
 
-test("RAC-1699 the questions it asks first are cut in whole characters: a prompt to 300, a label to 120, an option's description to the 300 UTF-16 units the question rules count", async t => {
-  // The question rules (packages/plugin-sdk/src/question-rules.ts:132) count a description in UTF-16 units, so it is cut by whole characters within 300 units; a prompt and a
-  // label are counted nowhere downstream, so they are cut at 300 and 120 characters. One 🟢 is one character but two UTF-16 units.
-  const wide = (count: number) => "🟢".repeat(count);
-  const f = await fixture(t, [{ status: "needs_input", why: "先确认问卷给谁填", questions: [{ id: "size", prompt: "a" + wide(300),
-    options: [{ label: "b" + wide(130), description: "c" + wide(200) }, { label: "d" }] }] }]);
-  const asked = await f.call({});
-  assert.equal(asked.status, "needs_input");
-  const [question] = asked.interaction.questions;
-  assert.equal(question!.prompt, "a" + wide(299), "a prompt past 300 characters is cut to 300 whole characters");
-  assert.equal(question!.options[0]!.label, "b" + wide(119), "a label past 120 characters is cut to 120 whole characters");
-  assert.equal(question!.options[0]!.description, "c" + wide(149), "a description is cut to the 300 UTF-16 units the question rules count, in whole characters");
+test("RAC-1699 follow-ups preserve each question and distinguish long choices all the way to the next request", async t => {
+  const prefix = "🟢".repeat(301);
+  const options = [{ label: prefix + "甲", description: prefix + "说明" }, { label: prefix + "乙" }];
+  const questions = Array.from({ length: 5 }, (_, index) => ({ prompt: prefix + index, options }));
+  const f = await fixture(t, [{ status: "needs_input", why: "先确认问卷给谁填", questions }, DONE]);
+  const { interaction } = await f.call({});
+  assert.deepEqual(interaction.questions.map(row => row.prompt), questions.map(row => row.prompt));
+  const first = interaction.questions[0]!.options;
+  assert.deepEqual(first.map(row => row.label), options.map(row => row.label));
+  assert.equal(first[0]!.description, options[0]!.description);
+  const values = Object.fromEntries(questions.map((_, index) => ["q" + index, ["1"]]));
+  const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values } });
+  assert.equal(done.status, "done");
+  assert.ok(f.heard[1]!.includes(prefix + "乙"));
+  assert.ok(!f.heard[1]!.includes(prefix + "甲"));
 });
 
 test("B-F1 a drafted question's title and option labels are kept whole, however long, and any number of options is kept", async t => {

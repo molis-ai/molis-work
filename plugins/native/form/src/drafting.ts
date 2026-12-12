@@ -70,23 +70,12 @@ function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
   return questions;
 }
 
-/** At most `units` UTF-16 units of `text`, in whole characters: the question rules count an option's description in units, not characters. */
-function clipUnits(text: string, units: number): string {
-  let kept = "", used = 0;
-  for (const character of text) {
-    if (used + character.length > units) break;
-    kept += character;
-    used += character.length;
-  }
-  return kept;
-}
-
-/** What it asks first, as questions the shared card draws: choice questions only, numbered in order, bounded and well formed. */
+/** What it asks first, as questions the shared card draws: choice questions only, numbered in order and well formed. */
 function asked(rows: readonly AskedRow[]): AgentQuestion[] {
-  const questions: AgentQuestion[] = rows.slice(0, 4).map((item, index) => ({ index, prompt: [...item.prompt.trim()].slice(0, 300).join(""), type: "choice",
+  const questions: AgentQuestion[] = rows.map((item, index) => ({ index, prompt: item.prompt.trim(), type: "choice",
     required: item.required !== false, ...(item.id !== undefined ? { id: item.id } : {}), multiple: item.multiple === true, allow_other: item.allow_other === true,
-    options: item.options.map((option, at) => ({ index: at, label: [...option.label.trim()].slice(0, 120).join(""),
-      ...(option.description?.trim() ? { description: clipUnits(option.description.trim(), 300) } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
+    options: item.options.map((option, at) => ({ index: at, label: option.label.trim(),
+      ...(option.description?.trim() ? { description: option.description.trim() } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
     throw formErrors.invalid("模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试");
   }

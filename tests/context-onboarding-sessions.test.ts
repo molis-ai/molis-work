@@ -295,6 +295,7 @@ test("SRB-09 the reader is the project's AI: refused on a real Host while the pe
   assert.equal(listed.unfiled_count, null, "and is told nothing that is the person's alone");
   const authorized = await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] });
   const revoked = await person.invoke(sessionsActions.projectAiReadSet, { allowed: false });
+  assert.equal(revoked.allowed, false);
   await assert.rejects(ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] }), { code: "sessions.project_ai_read_off" });
   await person.invoke(sessionsActions.projectAiReadSet, { allowed: true });
   assert.notEqual((await ai().invoke(sessionsActions.historyAuthorize, { session_keys: [] })).revision, authorized.revision);

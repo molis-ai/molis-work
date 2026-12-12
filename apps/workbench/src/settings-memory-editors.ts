@@ -3,14 +3,14 @@
  * The page script calls this factory once per bound page and keeps the list, paging, commands and batch work itself; values the
  * page changes while it runs (busy, the current reader, an in-flight removal, the scope) are read through getters.
  */
-export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, run, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, editorButton, paint, run, fail, api, mutation, day, actorText, appliesText, lifecycleLabel, kindLabel, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
   scope, busy, reader, removing }) => {
   function textEditor(text, save, done) {
     const form = el("form", "memory-editor");
     const area = el("textarea", "mw-input memory-editor-text"); area.value = text; area.rows = 2; area.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.memory-2"));
     const row = el("div", "memory-editor-actions");
-    const ok = button(globalThis.t.text("workbench.settings-memory.save"), "mw-btn--primary"); ok.type = "submit";
-    const cancel = button(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
+    const ok = editorButton(globalThis.t.text("workbench.settings-memory.save"), "mw-btn--primary"); ok.type = "submit";
+    const cancel = editorButton(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
     cancel.addEventListener("click", () => paint());
     row.append(ok, cancel);
     form.append(area, row);
@@ -19,7 +19,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
   }
 
   const classificationText = classification => classification
-    ? classification.scenes.map(sceneText).concat(globalThis.t.text(CLASS[classification.lifecycle] || classification.lifecycle)).join(" · ") : globalThis.t.text("workbench.settings-memory.unclassified");
+    ? classification.scenes.map(sceneText).concat(lifecycleLabel(classification.lifecycle)).join(" · ") : globalThis.t.text("workbench.settings-memory.unclassified");
   const formatExpiry = value => { const d = new Date(value); return Number.isNaN(d.getTime()) ? String(value) : globalThis.format.date(d.toISOString(), "datetime"); };
   const expiryText = expires => expires === undefined ? globalThis.t.text("workbench.settings-memory.not-yet-decided") : expires ? formatExpiry(expires) : globalThis.t.text("workbench.settings-memory.no-fixed-expiry");
 
@@ -38,8 +38,8 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
     }
     const fields = el("div", "memory-editor-fields"), lifecycle = el("select", "mw-select");
     lifecycle.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.retention")); lifecycle.dataset.memoryLifecycle = "";
-    for (const [key, title] of [["", "workbench.settings-memory.choose-retention-type"], ["long-term", "workbench.settings-memory.long-term"], ["short-term", "workbench.settings-memory.short-term"]]) {
-      const option = el("option", "", globalThis.t.text(title)); option.value = key; lifecycle.append(option);
+    for (const [key, title] of [["", globalThis.t.text("workbench.settings-memory.choose-retention-type")], ["long-term", globalThis.t.text("workbench.settings-memory.long-term")], ["short-term", globalThis.t.text("workbench.settings-memory.short-term")]]) {
+      const option = el("option", "", title); option.value = key; lifecycle.append(option);
     }
     if (sessionMode || item.classification?.lifecycle === "session") {
       const option = el("option", "", globalThis.t.text("workbench.settings-memory.within-session")); option.value = "session"; option.disabled = !sessionMode; lifecycle.append(option);
@@ -47,8 +47,8 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
     lifecycle.value = item.classification?.lifecycle || "";
     const initialLifecycle = lifecycle.value;
     const expiry = el("select", "mw-select"); expiry.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.expiry-decision")); expiry.dataset.memoryExpiry = "";
-    for (const [key, title] of [["keep", "workbench.settings-memory.keep-original-expiry"], ["set", "workbench.settings-memory.set-expiry-time"], ["remove", "workbench.settings-memory.remove-fixed-expiry"]]) {
-      const option = el("option", "", globalThis.t.text(title)); option.value = key; expiry.append(option);
+    for (const [key, title] of [["keep", globalThis.t.text("workbench.settings-memory.keep-original-expiry")], ["set", globalThis.t.text("workbench.settings-memory.set-expiry-time")], ["remove", globalThis.t.text("workbench.settings-memory.remove-fixed-expiry")]]) {
+      const option = el("option", "", title); option.value = key; expiry.append(option);
     }
     const date = el("input", "mw-input"); date.type = "datetime-local"; date.step = "1"; date.disabled = true; date.hidden = true;
     date.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.expiry-time-local-time")); date.dataset.memoryExpiresAt = "";
@@ -78,7 +78,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
     const form = el("form", "memory-editor");
     const date = el("input", "mw-input"); date.type = "datetime-local"; date.step = "1"; date.required = true;
     date.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.new-expiry-time-local-time")); date.dataset.memoryRenewExpiry = "";
-    const row = el("div", "memory-editor-actions"), ok = button(globalThis.t.text("workbench.settings-memory.confirm-renewal"), "mw-btn--primary"), cancel = button(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
+    const row = el("div", "memory-editor-actions"), ok = editorButton(globalThis.t.text("workbench.settings-memory.confirm-renewal"), "mw-btn--primary"), cancel = editorButton(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
     ok.type = "submit"; cancel.addEventListener("click", () => paint()); row.append(ok, cancel);
     form.append(el("p", "settings-muted", globalThis.t.text("workbench.settings-memory.original-expiry") + globalThis.t.text("common.punctuation.label-separator") + expiryText(item.expires_at)),
       el("p", "settings-muted", globalThis.t.text("workbench.settings-memory.renewal-only-changes-expiry-time-disabled-paused-memories")), date, row);
@@ -103,14 +103,14 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
     area.placeholder = globalThis.t.text("workbench.settings-memory.one-sentence-that-reads-its-own-e-g"); area.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.memory-2"));
     const fields = el("div", "memory-editor-fields");
     const kind = el("select", "mw-select"); kind.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.kind"));
-    Object.keys(item ? FORMAL_KIND : KIND).forEach((key) => { const option = el("option", "", globalThis.t.text((item ? FORMAL_KIND : KIND)[key])); option.value = key; kind.append(option); });
+    Object.keys(item ? FORMAL_KIND : KIND).forEach((key) => { const option = el("option", "", kindLabel(key, item)); option.value = key; kind.append(option); });
     kind.value = item ? item.kind : (scope() === "project" ? "convention" : "preference");
     const task = el("input", "mw-input"); task.placeholder = globalThis.t.text("workbench.settings-memory.applies-when-optional-e-g-writing-weekly-reports"); task.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.applies-when"));
     task.value = item && item.applies && item.applies.task ? item.applies.task : "";
     fields.append(kind, task);
     const row = el("div", "memory-editor-actions");
-    const ok = button(globalThis.t.text("workbench.settings-memory.save"), "mw-btn--primary"); ok.type = "submit";
-    const cancel = button(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
+    const ok = editorButton(globalThis.t.text("workbench.settings-memory.save"), "mw-btn--primary"); ok.type = "submit";
+    const cancel = editorButton(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
     cancel.addEventListener("click", () => paint());
     row.append(ok, cancel);
     const correction = item || sessionMode ? classificationFields(item || { classification: { scenes: [params.get("memory_session_kind")], lifecycle: "session" }, expires_at: null }) : null;
@@ -142,12 +142,12 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
         const entry = el("li", "");
         entry.dataset.memoryHistoryVersion = revision.version;
         entry.append(el("span", "memory-history-version", globalThis.t.text("workbench.settings-memory.version-number", { version: revision.version }) + " · " + day(revision.at) + " · " + actorText(revision.by)), el("span", "", revision.text),
-          el("span", "settings-muted", globalThis.t.text(FORMAL_KIND[revision.kind] || revision.kind) + " · " + appliesText(revision.applies, item.scope, revision.classification)),
+          el("span", "settings-muted", kindLabel(revision.kind, true) + " · " + appliesText(revision.applies, item.scope, revision.classification)),
           el("span", "settings-muted", revision.classification ? classificationText(revision.classification) + " · " + globalThis.t.text("workbench.settings-memory.valid-until") + globalThis.t.text("common.punctuation.label-separator") + expiryText(revision.expires_at) : globalThis.t.text("workbench.settings-memory.historical-classification-expiry-unknown")),
           el("span", "settings-muted", globalThis.t.text(revision.snapshot_available ? "workbench.settings-memory.complete-historical-snapshot" : "workbench.settings-memory.incomplete-history-only-text-can-adopted")));
         if (revision.version !== item.version) {
-          const complete = revision.snapshot_available, label = complete ? "workbench.settings-memory.go-back-version" : "workbench.settings-memory.use-old-text";
-          const back = button(globalThis.t.text(label), "mw-btn--link"), restore = mutation();
+          const complete = revision.snapshot_available, label = globalThis.t.text(complete ? "workbench.settings-memory.go-back-version" : "workbench.settings-memory.use-old-text");
+          const back = editorButton(label, "mw-btn--link"), restore = mutation();
           back.addEventListener("click", async () => {
             if (busy() || back.disabled) return;
             back.disabled = true;

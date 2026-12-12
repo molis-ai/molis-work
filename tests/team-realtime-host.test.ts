@@ -16,23 +16,7 @@ import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js'
 import { roomNamespace } from '../apps/local-host/dist/plugin-realtime.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-// ws creates server-side sockets with null address and a third options argument.
-function roomSocket(onSend: (data: string) => void = () => {}) {
-  const socket: WebSocket = Reflect.construct(WebSocket, [null, [], {autoPong:true}]);
-  let readyState: number = WebSocket.OPEN;
-  Object.defineProperty(socket, 'readyState', {get: () => readyState});
-  socket.pause = socket.resume = () => {};
-  socket.terminate = () => {
-    if (readyState === WebSocket.CLOSED) return;
-    readyState = WebSocket.CLOSED;
-    socket.emit('close');
-  };
-  socket.send = (data, callback) => {
-    onSend(String(data));
-    if (typeof callback === 'function') callback();
-  };
-  return socket;
-}
+import { roomSocket } from './fixtures/room-socket.js';
 
 test('room names distinguish project, installed plugin identity, and arbitrary plugin document keys', () => {
   const names = [
@@ -109,7 +93,7 @@ test('a room stream owns its page grant, fences writes on downgrade, and ends on
   const socket = roomSocket(data => sent.push(JSON.parse(data)));
   const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }), () => readOnly,
     async (_access, channel, signal) => {
-      assert.deepEqual(channel, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, 'doc'), after: 7 });
+      assert.deepEqual(channel, { channel: 'room', project: page.project_id, plugin: page.plugin_id, room: roomNamespace(page.project_id, page.plugin_id, 'doc'), after: 7 });
       signal.addEventListener('abort', () => socket.terminate(), { once: true });
       return socket;
     });

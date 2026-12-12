@@ -1,4 +1,5 @@
-import {aiAccessRequest, reply} from './gateway.mjs';
+import {deleteResult, manifest, readResult, saveResult} from './results.mjs';
+import {aiAccessRequest, reply, sameAccess} from './gateway.mjs';
 import {billing, GatewayError, inference, meteredResult, unavailable} from './bindings.mjs';
 
 const RESULT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -104,6 +105,10 @@ export class TeamAIInvocation {
       await this.expire(state);
       throw new GatewayError(410, 'TEAM_AI_RESULT_EXPIRED');
     }
+    if (state?.proof && !sameAccess(state.proof,actor.proof)) {
+      if (state.phase !== 'done') await this.finish(state, new GatewayError(403,'TEAM_ACCESS_CHANGED'));
+      throw new GatewayError(403,'TEAM_ACCESS_CHANGED');
+    }
     if (state?.digest && state.digest !== digest) throw new GatewayError(409, 'TEAM_AI_REQUEST_CONFLICT');
     if (!state) {
       if (signal.aborted) throw cancelled();
@@ -111,7 +116,7 @@ export class TeamAIInvocation {
       const quote = await inference(this.env, 'quote', modelInput, referenceId, signal);
       if (!Number.isSafeInteger(quote?.amount) || quote.amount <= 0) throw unavailable();
       const occurredAt = Date.now();
-      state = {phase:'reserve', digest, usage:{callingService:'molis-work', actorUserId:actor.userId,
+      state = {phase:'reserve', digest, proof:actor.proof, usage:{callingService:'molis-work', actorUserId:actor.userId,
         product:'WORK', owner:{kind:'TENANT', id:actor.teamId}, referenceId, occurredAt},
         reservation:{amount:quote.amount, expiresAt:occurredAt + 5 * 60_000}};
       await this.save(state);
@@ -125,22 +130,14 @@ export class TeamAIInvocation {
         const permit = await this.ctx.exports.RealtimeAuthority.fetch(aiAccessRequest(request));
         if (!permit.ok) throw new GatewayError(permit.status, 'TEAM_ACCESS_DENIED');
         const principal = await permit.json();
-        if (principal.userId !== actor.userId || principal.teamId !== actor.teamId) throw new GatewayError(403, 'TEAM_ACCESS_DENIED');
+        if (principal.userId !== actor.userId || principal.teamId !== actor.teamId || !sameAccess(state.proof,principal.proof)) throw new GatewayError(403, 'TEAM_ACCESS_DENIED');
         state.phase = 'running';
         await this.save(state);
         if (signal.aborted) throw cancelled();
         const result = meteredResult(await inference(this.env, 'run', modelInput, state.usage.referenceId, signal));
         if (signal.aborted) throw cancelled();
-        // Split replayable output at the DO KV value boundary. Persist text before
-        // committing to settle, so a lost Billing response never calls the model again.
-        state.chunks = Math.ceil(result.text.length / 16_384);
-        await this.save(state);
-        for (let i = 0; i < state.chunks; i++) {
-          await this.store.put('text:' + i, result.text.slice(i * 16_384, (i + 1) * 16_384));
-        }
-        if (signal.aborted) throw cancelled();
+        await saveResult(this.env.DB,state,result,signal);
         state.segments = result.segments;
-        state.configuredModel = result.configuredModel;
         state.phase = result.segments.length ? 'settle' : 'release';
       } catch (error) {
         // An expired access token before model dispatch can be refreshed against
@@ -156,14 +153,21 @@ export class TeamAIInvocation {
     }
     if (state.phase !== 'done') await this.finish(state, interrupted());
     if (state.failure) throw new GatewayError(state.failure.status, state.failure.code);
-    let text = '';
-    for (let i = 0; i < state.chunks; i++) text += await this.store.get('text:' + i);
-    return reply({requestId, ...attribution(actor), text,
-      ...(state.configuredModel && {configuredModel:state.configuredModel})});
+    if (signal.aborted) throw cancelled();
+    return reply({requestId,...attribution(actor),...await readResult(this.env.DB,state.reference)});
   }
 
   async finish(state, interruption) {
     if (state.phase === 'reserve') await this.reserve(state);
+    if (state.phase === 'running') {
+      // A restart between D1 commit and DO bookkeeping must not rerun the model.
+      const receipt = await manifest(this.env.DB,state.usage.referenceId);
+      if (receipt && !receipt.cancelled) {
+        state.segments=JSON.parse(receipt.segments);
+        state.phase=state.segments.length ? 'settle' : 'release';
+        await this.save(state);
+      }
+    }
     if (state.phase === 'held' || state.phase === 'running') {
       state.failure = fail(interruption);
       state.phase = 'release';
@@ -191,12 +195,10 @@ export class TeamAIInvocation {
 
   async complete(state) {
     state.phase = 'done';
-    if (state.failure && state.chunks) {
-      for (let i = 0; i < state.chunks; i++) await this.store.delete('text:' + i);
-      state.chunks = 0;
-    }
-    await this.saveCompleted({digest:state.digest, chunks:state.chunks ?? 0,
-      configuredModel:state.configuredModel ?? null, failure:state.failure ?? null});
+    state.reference=state.usage.referenceId;
+    if (state.failure) await deleteResult(this.env.DB,state.reference);
+    const {digest,proof,reference}=state;
+    await this.saveCompleted({digest,proof,reference,failure:state.failure ?? null});
   }
 
   async saveCompleted(result) {
@@ -209,7 +211,7 @@ export class TeamAIInvocation {
   }
 
   async expire(state) {
-    for (let i = 0; i < state.chunks; i++) await this.store.delete('text:' + i);
+    if (state.reference) await deleteResult(this.env.DB,state.reference);
     // The object name binds the request ID, actor and tenant. Keep one marker so
     // replay cannot create a new reservation or call the paid model again.
     await this.store.put('op', {phase:'expired'});

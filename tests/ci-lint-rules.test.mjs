@@ -57,6 +57,20 @@ test("lint:ci catches declared legacy/compat/backfill names without false-positi
   assert.equal(runCiLintOn("export const mode = document.compatMode;").ok, true);
 });
 
+test("lint:ci catches an interface list joined with a translated word, and leaves data joins alone (decision 97)", () => {
+  for (const snippet of [
+    'const a = names.join(t.text("common.list.separator"));',
+    'const b = names.join(uiText("coding.list.joiner"));',
+    'const c = names.join(globalThis.t.text("common.list.separator"));',
+    'const d = names.join(readWorkbenchText("common.list.separator", locale));',
+  ]) {
+    const res = runCiLintOn(snippet);
+    assert.equal(res.ok, false, snippet);
+    assert.match(res.output, /molis\/no-hand-joined-ui-list/);
+  }
+  for (const snippet of ['const e = keywords.join(", ");', 'const f = lines.join("\\n");', 'const g = t.text("x.list", { items: listArg(names) });']) assert.equal(runCiLintOn(snippet).ok, true, snippet);
+});
+
 test("lint:ci catches hardcoded locale literals in Intl.*Format and toLocale*String", () => {
   for (const snippet of [
     'new Intl.DateTimeFormat("zh-CN").format(new Date());',

@@ -8,7 +8,28 @@ export type CorrectionControls = Map<string, SurfaceDisplayCorrection>;
 export type CorrectionRender = { controls: CorrectionControls; recovery?: ActionSubject; defaults?: boolean; headerOnly?: boolean; quiet?: boolean };
 export const restoreObject = "surface-correction:restore";
 export const restorePosition = "surface-correction:restore-position";
-export const correctionText = (key: string) => say.text({ owner: "workbench", key: "workbench.surfaces.correct." + key });
+const CORRECTION_KEYS = {
+  "confirm-reset": "workbench.surfaces.correct.confirm-reset",
+  failed: "workbench.surfaces.correct.failed",
+  card: "workbench.surfaces.correct.form.card",
+  chip: "workbench.surfaces.correct.form.chip",
+  peek: "workbench.surfaces.correct.form.peek",
+  row: "workbench.surfaces.correct.form.row",
+  pin: "workbench.surfaces.correct.pin",
+  remove: "workbench.surfaces.correct.remove",
+  removed: "workbench.surfaces.correct.removed",
+  restore: "workbench.surfaces.correct.restore",
+  "restore-position": "workbench.surfaces.correct.restore-position",
+  saved: "workbench.surfaces.correct.saved",
+  "scope.attention": "workbench.surfaces.correct.scope.attention",
+  "scope.conversation": "workbench.surfaces.correct.scope.conversation",
+  "scope.discussion": "workbench.surfaces.correct.scope.discussion",
+  "scope.home": "workbench.surfaces.correct.scope.home",
+  "scope.plugin-slot": "workbench.surfaces.correct.scope.plugin-slot",
+} as const;
+
+export const correctionText = (id: string) => say.text({ owner: "workbench",
+  key: Object.hasOwn(CORRECTION_KEYS, id) ? CORRECTION_KEYS[id as keyof typeof CORRECTION_KEYS] : "common.text.unavailable" });
 
 export function correctionMenu(items: readonly Control[], className = "") {
   if (!items.length) return "";
@@ -22,12 +43,12 @@ export function objectCorrections(data: SurfaceHomeDisplay, group: SurfaceGroup,
   const position = data.position;
   if (!controls || !position?.forms.length || item.state !== "ok") return [];
   const choices: Control[] = [], subject = item.subject, expected_revision = data.corrections_revision;
-  const add = (correction: SurfaceDisplayCorrection, label: string, raw = false) => {
+  const add = (correction: SurfaceDisplayCorrection, label: keyof typeof CORRECTION_KEYS) => {
     const key = JSON.stringify(["surface-correction", item.owner_plugin_id, subject, correction.correction, correction.form]);
-    controls.set(key, correction); choices.push({ key, label: raw ? label : correctionText(label) });
+    controls.set(key, correction); choices.push({ key, label: correctionText(label) });
   };
   for (const form of position.forms) if (form !== item.form && position.forms.length > 1)
-    add({ correction: "form", form, subject, expected_revision }, say.text({ owner: "workbench", key: `workbench.surfaces.correct.form.${form}` }), true);
+    add({ correction: "form", form, subject, expected_revision }, form);
   if (position.pin && group.kind !== "attention") add({ correction: "pin", subject, expected_revision }, "pin");
   add({ correction: "remove", subject, expected_revision }, "remove");
   if (expected_revision !== "0") add({ correction: "reset", subject, expected_revision }, "restore");
@@ -50,7 +71,7 @@ export function correctionHeader(data: SurfaceHomeDisplay, index: number, option
   const reason = options.quiet ? undefined : position.reasons?.[index] ?? data.reason;
   return '<div class="surface-correction-reason" data-surface-correction-reason><div>'
     + (reason ? '<p>' + say(reason) + '</p>' : "")
-    + '<small>' + e(correctionText("scope." + position.kind)) + '</small></div>'
+    + '<small>' + e(correctionText(`scope.${position.kind}`)) + '</small></div>'
     + (settings ? correctionMenu([{ key: restorePosition, label: correctionText("restore-position") }], "surface-correction-default") : "")
     + (recovery ? '<div class="surface-correction-recovery" role="status">' + e(correctionText("removed")) + renderButton({
       label: correctionText("restore"), variant: "ghost", attrs: { "data-presentation-action": restoreObject },

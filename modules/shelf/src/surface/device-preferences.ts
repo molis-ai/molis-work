@@ -24,17 +24,17 @@ const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 },
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });
 const shortcut = object({ id: text, name: text, kinds: array(text), prompt: text });
 function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
-  return { key, title: { key: "shelf.settings-ui." + title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
+  return { key, title: { key: title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }
 export const shelfSettings: SettingsDeclaration = {
   read: { capability_id: shelfPreferences.read.capability_id },
   write: { capability_id: shelfPreferences.write.capability_id },
   entries: [
-    device("shelf.drop_wheel", "drop-wheel", bool),
-    device("shelf.hotkeys", "global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),
-    device("shelf.panel_keys", "panel-keys", object({ hide: panel, paste: panel, copy: panel, delete: panel })),
-    device("shelf.model", "ai-model-automatic-actions", object({provider_id: text, model_id: text}, []), ["cost", "external"]),
-    device("shelf.action_bar", "action-bar", object({shortcuts: array(shortcut), action_order: array(text), hidden_actions: array(text)})),
+    device("shelf.drop_wheel", "shelf.settings-ui.drop-wheel", bool),
+    device("shelf.hotkeys", "shelf.settings-ui.global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),
+    device("shelf.panel_keys", "shelf.settings-ui.panel-keys", object({ hide: panel, paste: panel, copy: panel, delete: panel })),
+    device("shelf.model", "shelf.settings-ui.ai-model-automatic-actions", object({provider_id: text, model_id: text}, []), ["cost", "external"]),
+    device("shelf.action_bar", "shelf.settings-ui.action-bar", object({shortcuts: array(shortcut), action_order: array(text), hidden_actions: array(text)})),
   ],
 };
 

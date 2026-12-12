@@ -31,7 +31,7 @@ import { renderProjectSettings } from "./settings-project-manager.js";
 import { renderFunctionsWorkbench } from "./judgment-rules/ui.js";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
-import { platformSettingsHelp, platformSettingsPage, settingsSectionPage, type PlatformSettingsPage } from "./platform-settings-registry.js";
+import { settingsPageTitle, settingsRowLabel, platformSettingsHelp, platformSettingsPage, settingsSectionPage, type PlatformSettingsPage } from "./platform-settings-registry.js";
 import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "./judgment-rules/bootstrap.js";
 /** The docs page that lists every outbound network class (docs/platform/NETWORK.md), per interface language. */
 const NETWORK_DOC_HREF: Readonly<Record<string, string>> = {
@@ -110,7 +110,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const capabilities = view.capabilities ? createCapabilitiesRenderer(primitives, view.capabilities, view.context_project ?? null, view.projects) : undefined;
   const pluginPage = findPluginSettingsNavItem(view.section);
   const declared = platformSettingsPage(view.section);
-  const title = declared?.title ? uiText.text(declared.title)
+  const title = declared?.title ? settingsPageTitle(declared.id)
     : pluginPage?.label ?? view.dynamic_plugin_settings?.find(item => item.section_id === view.section)?.label ?? groupedGlobalSettingsSections().flatMap(group => group.sections).find(section => section.id === view.section)?.label ?? view.section;
   const contextProject = view.context_project ?? null;
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject);
@@ -122,7 +122,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
   const parent = declared?.under ? platformSettingsPage(declared.under) : undefined;
   const content = parent?.row ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
-    { label: uiText.text(parent.row.label), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
+    { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
   const hasPluginFrame = Boolean(pluginPage || drawn.includes('data-plugin-slot="workbench.settings"'));
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">

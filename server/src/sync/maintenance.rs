@@ -15,6 +15,7 @@ pub(crate) async fn claim(
     namespace: &str,
     key: &str,
     revision: i64,
+    team: Option<&super::Team>,
 ) -> ApiResult<()> {
     let args = [
         space.into(),
@@ -22,20 +23,24 @@ pub(crate) async fn claim(
         key.into(),
         JsValue::from_f64(revision as f64),
     ];
-    db.batch(vec![
+    crate::team_access::batch(db,team,vec![
         db.prepare("UPDATE sync_heads SET purged_at=unixepoch()*1000 WHERE space=?1 AND namespace=?2 AND key=?3 AND revision=?4 AND deleted_at IS NOT NULL AND purged_at IS NULL AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=?1 AND n.value=?2)").bind(&args)?,
         db.prepare("DELETE FROM sync_events WHERE space=?1 AND namespace=?2 AND key=?3 AND revision<>?4 AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=?1 AND h.namespace=?2 AND h.key=?3 AND h.revision=?4 AND h.purged_at IS NOT NULL)").bind(&args)?,
     ]).await?;
     let purged=db.prepare("SELECT 1 FROM sync_heads WHERE space=?1 AND namespace=?2 AND key=?3 AND revision=?4 AND purged_at IS NOT NULL").bind(&args)?.first::<Value>(None).await?;
     crate::error::require(purged.is_some(), 409, "SYNC_RETENTION_CONFLICT")?;
-    cascade_expired_projects(db, Some(space)).await?;
+    cascade_expired_projects(db, Some(space), team).await?;
     Ok(())
 }
 /// Cascade purged heads of a collection the Host declared with `cascade_children` (the project
 /// catalog) to every other collection's head whose composite key begins with that key. The parent
 /// comes only from the space's `sync_policy.cascades`; no package or collection name is matched. Purged child heads stay as tombstones to block
 /// late offline resurrection while releasing all child event bytes and R2 attachment references.
-async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
+async fn cascade_expired_projects(
+    db: &D1Database,
+    scope: Option<&str>,
+    team: Option<&super::Team>,
+) -> ApiResult<()> {
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope.clone(), scope];
     let mark_children = format!(
@@ -77,19 +82,23 @@ async fn cascade_expired_projects(db: &D1Database, scope: Option<&str>) -> ApiRe
           ON e.space=cascaded.space AND e.namespace=cascaded.namespace AND e.key=cascaded.key
       )"
     );
-    db.batch(vec![
-        db.prepare(&mark_children).bind(&args)?,
-        db.prepare(&release_child_events).bind(&args)?,
-    ])
+    crate::team_access::batch(
+        db,
+        team,
+        vec![
+            db.prepare(&mark_children).bind(&args)?,
+            db.prepare(&release_child_events).bind(&args)?,
+        ],
+    )
     .await?;
     Ok(())
 }
 // Each pass admits a bounded number of keys. Claim and prune in one D1 batch so a racing
 // restore either commits first or sees a purged tombstone, never a partially pruned history.
-async fn prune(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
+async fn prune(db: &D1Database, scope: Option<&str>, team: Option<&super::Team>) -> ApiResult<()> {
     let scope_val = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope_val.clone(), scope_val];
-    db.batch(vec![
+    crate::team_access::batch(db,team,vec![
         db.prepare("UPDATE sync_heads SET purged_at=unixepoch()*1000 WHERE (space,namespace,key) IN (
             SELECT space,namespace,key FROM sync_heads INDEXED BY sync_heads_expiry
             WHERE deleted_at<=unixepoch()*1000-2592000000 AND purged_at IS NULL
@@ -106,14 +115,18 @@ async fn prune(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
               ON e.space=pending.space AND e.namespace=pending.namespace AND e.key=pending.key AND e.revision<>pending.revision
         )").bind(&args)?,
     ]).await?;
-    cascade_expired_projects(db, scope).await?;
+    cascade_expired_projects(db, scope, team).await?;
     Ok(())
 }
-async fn enqueue(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
+async fn enqueue(
+    db: &D1Database,
+    scope: Option<&str>,
+    team: Option<&super::Team>,
+) -> ApiResult<()> {
     // Replaced long-lived owner graphs remain protected for 30 days from replacement, while
     // intermediate continuous edits expire after their 24-hour retention window.
     // Pinned conflict branches and deleted heads keep their complete retained body for 30 days.
-    db.prepare("DELETE FROM sync_events WHERE revision IN (
+    crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE revision IN (
         SELECT r.revision FROM sync_version_retention r INDEXED BY sync_version_retention_deadline
         CROSS JOIN sync_events e ON e.revision=r.revision
         CROSS JOIN sync_heads h ON h.space=r.space AND h.namespace=r.namespace AND h.key=r.key
@@ -123,12 +136,12 @@ async fn enqueue(db: &D1Database, scope: Option<&str>) -> ApiResult<()> {
                (e.action='write' AND e.value<>'null' AND e.created_at<unixepoch()*1000-86400000))
           AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=r.space AND p.namespace=r.namespace AND p.revision=r.revision)
         ORDER BY r.retained_until,r.revision LIMIT 20)")
-      .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str)])?.run().await?;
+      .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str)])?]).await?;
     // Keep live receipts and replay evidence for 30 days after the body is removed.
     // Enqueue new and interrupted claims together without a D1 round-trip per generation.
     let scope = scope.map_or(JsValue::NULL, JsValue::from_str);
     let args = [scope.clone(), scope];
-    db.batch(vec![
+    crate::team_access::batch(db,team,vec![
         db.prepare("DELETE FROM sync_receipts WHERE rowid IN (
             SELECT rowid FROM sync_receipts WHERE expires_at<=unixepoch()*1000 AND (? IS NULL OR space=?)
             ORDER BY expires_at LIMIT 20)").bind(&args)?,
@@ -205,7 +218,11 @@ async fn collect_generation(
     ]).await?;
     Ok(())
 }
-pub(crate) async fn sweep(env: &Env, scope: Option<&str>) -> ApiResult<Value> {
+pub(crate) async fn sweep(
+    env: &Env,
+    scope: Option<&str>,
+    team: Option<&super::Team>,
+) -> ApiResult<Value> {
     crate::write_mode::require_write(env)?;
     let db = env.d1("DB")?;
     super::schema::check(&db).await?;
@@ -213,8 +230,8 @@ pub(crate) async fn sweep(env: &Env, scope: Option<&str>) -> ApiResult<Value> {
         .run()
         .await?;
     let bucket = env.bucket("FILES")?;
-    prune(&db, scope).await?;
-    enqueue(&db, scope).await?;
+    prune(&db, scope, team).await?;
+    enqueue(&db, scope, team).await?;
     if scope.is_none() {
         scan_orphans(&db, &bucket).await?;
     }

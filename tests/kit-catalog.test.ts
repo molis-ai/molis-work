@@ -115,8 +115,14 @@ test("CPK-03 CPK-14: a pack has no switch; its state is read from its plugin and
 // Three languages: where a prompt is used, each platform source's own name, and system reporter titles come in the reader's language.
 test("an English reader sees where each prompt is used and each platform source's name in English", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
+  await h.invoke(charactersActions.create, { title: "核对者", instructions: "核对事实", host_tools: null });
   const kit = await h.kit({ ...h.person, locale: "en" });
   const prompts = kit.entries.filter(row => row.kind === "prompt");
+  // A person's own role and a plugin's are managed at one place, named once in the reader's language.
+  const roleLinks = kit.entries.filter(row => row.kind === "role" && row.manage?.href === "/settings/characters");
+  assert.ok(roleLinks.some(row => row.pack === "system:characters") && roleLinks.some(row => row.pack !== "system:characters"), "both kinds of role link to Characters");
+  assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
+  assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
   assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
     "a platform source's name and place");

@@ -10,7 +10,8 @@ export interface TenantPanel {
   change(path: string, body: unknown, message: string, patch?: boolean, reload?: () => Promise<void>): Promise<void>;
   load(): Promise<void>;
 }
-export const tenantRoleLabels = { OWNER: "workbench.account.owner", ADMIN: "workbench.account.admin", MEMBER: "workbench.account.member" };
+const tenantRoleLabels = { OWNER: "workbench.account.owner", ADMIN: "workbench.account.admin", MEMBER: "workbench.account.member" };
+export const tenantRoleLabel = (role: keyof typeof tenantRoleLabels) => uiText.text(tenantRoleLabels[role]);
 export const tenantPath = (id: string) => '/tenants/' + encodeURIComponent(id);
 export function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
   let generation = 0, active = true;

@@ -1095,7 +1095,7 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
-  const ctx: Record<string, unknown> = { TextEncoder };
+  const ctx: Record<string, unknown> = { TextEncoder, TextDecoder };
   runInNewContext(bundled, ctx);
   const { sanitizeFrameToastOptions } = ctx.frameParentMod as {
     sanitizeFrameToastOptions(opt: unknown): unknown;
@@ -1120,7 +1120,7 @@ test("BL-b112-cleanup a toast's 「撤销」 hands its token back to a live page
   t.after(installTextForTest({ locale: "en", packs: [{ format_version: 1, owner: "workbench", locale: "en", messages: Object.fromEntries(Object.entries(words.messages).filter(([key]) => key.startsWith("workbench.plugin-frame."))) }] }));
   // The bundled page reads the words the way a page does, from its own global.
   const textSlot = Symbol.for("molis.work.ui-text.v1");
-  const ctx: Record<PropertyKey, unknown> = { TextEncoder, [textSlot]: Reflect.get(globalThis, textSlot) };
+  const ctx: Record<PropertyKey, unknown> = { TextEncoder, TextDecoder, [textSlot]: Reflect.get(globalThis, textSlot) };
   runInNewContext(bundled, ctx);
   const { frameUi } = ctx.frameParentMod as { frameUi(...args: unknown[]): void };
   const toasts: { text: string; options: unknown }[] = [], posted: unknown[] = [];

@@ -185,7 +185,8 @@ ${TAB_WORKSPACE_CLONES_PART}
         exclusiveEl.hidden = false;
         [...exclusiveEl.children].forEach((child) => { if (child !== node) pool.append(child); });
         if (node) {
-          exclusiveEl.append(node);
+          // Moving a node drops the focus and the scroll place inside it, so one already here stays where it is.
+          if (node.parentElement !== exclusiveEl) exclusiveEl.append(node);
           node.hidden = false;
         }
       }

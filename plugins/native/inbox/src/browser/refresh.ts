@@ -57,6 +57,26 @@ function rowFacts(wrap: Element): string {
     node ? [...node.attributes].filter(attribute => attribute.name.startsWith("data-")).map(attribute => [attribute.name, attribute.value]) : null));
 }
 
+function refreshGroup(group: Element, fresh: Element): void {
+  const stale = new Map([...group.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")].map(row => [row.dataset.inboxItemWrap, row]));
+  group.querySelector("summary")!.replaceWith(fresh.querySelector("summary")!);
+  let before = fresh.querySelector<HTMLElement>("[data-inbox-stage-group-empty]")!;
+  group.querySelector("[data-inbox-stage-group-empty]")!.replaceWith(before);
+  // Even a temporary detachment cancels a press. Unchanged rows keep their relative order (rank, time and key
+  // are all in rowFacts), so insert new or changed rows around them without ever moving them out of the live list.
+  for (const row of [...fresh.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")].reverse()) {
+    const live = stale.get(row.dataset.inboxItemWrap);
+    if (live && rowFacts(live) === rowFacts(row)) {
+      stale.delete(row.dataset.inboxItemWrap);
+      before = live;
+    } else {
+      before.parentNode!.insertBefore(row, before);
+      before = row;
+    }
+  }
+  for (const row of stale.values()) row.remove();
+}
+
 export function replaceInboxStage(root: HTMLElement, html: string): void {
   const next = new DOMParser().parseFromString(html, "text/html");
   const list = root.querySelector<HTMLElement>("[data-inbox-list]"), nextList = next.querySelector<HTMLElement>("[data-inbox-list]");
@@ -68,18 +88,16 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
     root.replaceChildren(...nextRoot.childNodes);
     return;
   }
-  for (const selector of [".inbox-next-config", '[data-inbox-stage-group="active"]', '[data-inbox-stage-group="history"]']) {
-    const current = list.querySelector<HTMLDetailsElement>(selector), fresh = nextList.querySelector<HTMLDetailsElement>(selector);
-    if (current && fresh) fresh.open = current.open;
+  const config = list.querySelector<HTMLDetailsElement>(".inbox-next-config"), nextConfig = nextList.querySelector<HTMLDetailsElement>(".inbox-next-config");
+  if (config && nextConfig) {
+    nextConfig.open = config.open;
+    const status = config.querySelector("[data-inbox-evaluate-status]");
+    if (status) nextConfig.querySelector("[data-inbox-evaluate-status]")?.replaceWith(status);
+    config.replaceWith(nextConfig);
+  } else if (nextConfig) list.insertBefore(nextConfig, list.querySelector("[data-inbox-stage-group]"));
+  else config?.remove();
+  for (const selector of ['[data-inbox-stage-group="active"]', '[data-inbox-stage-group="history"]']) {
+    refreshGroup(list.querySelector(selector)!, nextList.querySelector(selector)!);
   }
-  const status = list.querySelector("[data-inbox-evaluate-status]");
-  if (status) nextList.querySelector("[data-inbox-evaluate-status]")?.replaceWith(status);
-  // A row the new read draws as it already stands keeps its element (the page's decorations of it included): a row being pressed while
-  // the list is read again is still the row that is released, so the person's click reaches it.
-  for (const fresh of nextList.querySelectorAll<HTMLElement>("[data-inbox-item-wrap]")) {
-    const live = list.querySelector<HTMLElement>(`[data-inbox-item-wrap="${CSS.escape(fresh.dataset.inboxItemWrap ?? "")}"]`);
-    if (live && rowFacts(live) === rowFacts(fresh)) fresh.replaceWith(live);
-  }
-  list.replaceChildren(...nextList.childNodes);
   workspace.replaceChildren(...nextWorkspace.childNodes);
 }

@@ -12,10 +12,13 @@ test("SYS-15 every registered plugin opens its isolated registered page", { time
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const packs = [...pluginSurfaceClients()].sort((a, b) => Number(a.id === "work-brief") - Number(b.id === "work-brief"));
   for (const pack of packs) await t.test(`SYS-15 ${pack.id} opens its isolated registered page`, { timeout: 25_000 }, async st => {
-    // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.
-    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, { plugin_id: pack.id, expected_revision: await projectPluginRevision(browser.web, browser.projectId!) });
-    const child = await pluginFrameBrowser(st, browser, pack.id);
     const registration = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.project_plugin_id === pack.id)!;
+    // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.
+    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, {
+      plugin_id: registration.manifest.plugin_uuid,
+      expected_revision: await projectPluginRevision(browser.web, browser.projectId!),
+    });
+    const child = await pluginFrameBrowser(st, browser, pack.id);
     const setting = registration.manifest.ui?.views?.some(view => view.slot === "settings") && ["characters", "plugin-builder"].includes(pack.id);
     const side = !registration.manifest.ui?.views?.some(view => ["navigator", "stage"].includes(view.slot)) ? registration.manifest.ui?.views?.find(view => view.slot === "side") : undefined;
     const query = setting ? "settings=" : "openPlugin=";

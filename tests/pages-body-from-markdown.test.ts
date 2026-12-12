@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // W5-06 remainder, slice 4 (PG-088): Pages converts Markdown to a document body through a public action, so the first-run flow needs
 // none of Pages' internals; the action reads and writes nothing, is offered to the person only, and never returns more than one
 // document holds.
@@ -8,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -97,7 +96,7 @@ test("RAC-617 a text that converts to more than one document holds gets pages.bo
 
 test("an unsaved Pages draft larger than the old Assistant request buffer reaches the work whole", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Unsaved Pages material", [builtinPluginUuid("pages")]);
+  const project = await home.createProject("Unsaved Pages material", [PAGES_PLUGIN_ID]);
   const endpoint = await loopbackModel(t, () => cogniaModelResponse("已收到文稿。"));
   await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint, home.withCatalog);
   const api = `/projects/${project.project_id}/api/assistant`;

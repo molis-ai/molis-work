@@ -88,7 +88,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
     const large = await post(path, aboveLimit);
     assert.equal(large.status, 413, path);
     const refused = await large.json() as { code: string; details: { max_bytes: number } };
-    assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 256_000 }]);
+    assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: limitBytes }]);
     assert.equal(malformed.headers.get("x-molis-work-call-id"), null);
     assert.equal(large.headers.get("x-molis-work-call-id"), null);
   }

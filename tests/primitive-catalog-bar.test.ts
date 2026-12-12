@@ -18,10 +18,8 @@ installHostUiText();
 // The backbone is what the Manifests declare (`rail: "core"`, W5-02 PG-074), the plugins a new project starts with, before any
 // personal plugin is added.
 const BACKBONE = railEntries(builtinPluginDirectory().map(entry => entry.plugin_id)).filter(entry => entry.rail === "core").map(entry => entry.id);
-
-// The bar specimen draws the backbone only: the release profile's default plugins belong to the Host and are not drawn by the board (Q5).
-// Where a plugin keeps its library (`databases.partition` or not) is not one of them: moving a library leaves the specimen's bright and grey cells as they are.
-const NEW_PROJECT_DEFAULTS: string[] = [];
+const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder");
+assert.ok(studio, "the build registers the Plugin Studio surface");
 
 const tiles = (html: string) => [...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]!);
 const toggles = (html: string) => [...html.matchAll(/data-plugin-toggle="([^"]+)"[^>]*data-state="(added|available)"/g)]
@@ -32,7 +30,7 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   const states = toggles(html);
   const bright = states.filter(toggle => toggle.state === "added").map(toggle => toggle.id);
   const grey = states.filter(toggle => toggle.state === "available").map(toggle => toggle.id);
-  const enabled = new Set([...BACKBONE, ...NEW_PROJECT_DEFAULTS]);
+  const enabled = new Set(BACKBONE);
   const directory = pluginMarketCards().map(card => card.id);
 
   assert.ok(BACKBONE.length > 0, "the Manifests declare a backbone");
@@ -40,10 +38,9 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   for (const id of bright) assert.ok(enabled.has(id), `${id} is bright because the sample project has it enabled`);
   // The plugin studio is the platform's framed surface (47-1 C), in every project: the rail never draws it as a tile, and the
   // switcher's head carries it as its own 创作台 button (renderPickerExtend), read from its declaration.
-  const studio = HOST_FRAMED_SURFACES.find(entry => entry.project_plugin_id === "plugin-builder")!.manifest.plugin_uuid;
-  assert.ok(!tiles(html).includes(studio), "the plugin studio is not a rail tile");
-  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio}"[^>]*data-work-surface-open="plugin-builder"`), "the studio is the picker's 创作台 button");
-  for (const id of enabled) if (directory.includes(id) && id !== studio) assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
+  assert.ok(!tiles(html).includes(studio.manifest.plugin_uuid), "the plugin studio is not a rail tile");
+  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="plugin-builder"`), "the studio is the picker's 创作台 button");
+  for (const id of enabled) if (directory.includes(id)) assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
   assert.deepEqual(grey.slice().sort(), directory.filter(id => !enabled.has(id)).sort(),
     "the grey cells are exactly the directory's plugins the sample project has not added");
   assert.ok(bright.length > 0 && grey.length > 0, "both states are visible");
@@ -129,9 +126,9 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
   );
   assert.doesNotMatch(installedHtml, /data-plugin-help|data-mw-help-declaration/u, "installed plugin frame must not inherit plugin-builder ui.help");
   // 47-1 C: the studio is the platform's framed surface, not a catalog plugin, and its own frame still carries the help its Manifest declares.
-  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', "plugin-builder", "Plugin Studio", true, false, "plugin-builder", undefined, HOST_FRAMED_SURFACES[0]!.manifest.plugin_uuid);
+  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', "plugin-builder", "Plugin Studio", true, false, "plugin-builder", undefined, studio.manifest.plugin_uuid);
   assert.match(studioHtml, /<script type="application\/json" data-plugin-help>/u, "the studio frame carries its declared help");
-  assert.ok(studioHtml.includes(JSON.stringify(HOST_FRAMED_SURFACES[0]!.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
+  assert.ok(studioHtml.includes(JSON.stringify(studio.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
 
   const thirdPartyManifest: PluginManifest = {
     ...BUILTIN_PLUGIN_CATALOG[0]!.manifest,

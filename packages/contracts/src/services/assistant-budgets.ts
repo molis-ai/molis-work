@@ -11,7 +11,8 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   materialChars: 60_000,
   materialCharsPerSend: 100_000,
   backgroundPerSession: 4,
-  eagerToolSchemas: 32,
+  // OpenAI-style endpoints refuse a request with more than 128 tools; below that every tool goes out with its schema.
+  eagerToolSchemas: 128,
   observationLines: 1000,
   observationBytes: 64 * 1024,
   imagesPerResponse: 4,

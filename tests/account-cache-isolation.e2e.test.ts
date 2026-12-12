@@ -7,6 +7,7 @@ import type {ServerResponse} from 'node:http';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {type ChromeContext, type ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {accountPeer} from './fixtures/account-peer.js';
+import {builtinPluginUuid} from './fixtures/builtin-plugin-uuids.ts';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {openGoalBrowser, sharedGoalChrome} from './fixtures/goal-browser.js';
 import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
@@ -53,11 +54,13 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     stage='enable the embedded Issues view';
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});
     await page.wait("typeof molisWorkRequest === 'function'");
+    const issuesUuid=builtinPluginUuid('issues');
     await page.evaluate(`(async()=>{
+      const issuesUuid=${JSON.stringify(issuesUuid)};
       const {projects}=await molisWorkRequest('/api/settings/project-plugins');
       const project=projects.find(row=>row.project_id==='personal');
-      if(!project.plugins.includes('issues')) await molisWorkRequest('/api/settings/projects/personal/plugins',
-        {body:{plugin_id:'issues',expected_revision:project.revision}});
+      if(!project.plugins.includes(issuesUuid)) await molisWorkRequest('/api/settings/projects/personal/plugins',
+        {body:{plugin_id:issuesUuid,expected_revision:project.revision}});
     })()`);
     stage='open personal workspace';
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});

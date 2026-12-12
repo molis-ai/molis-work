@@ -40,7 +40,7 @@ async function installSheet(h: TestHome) {
 
 test("an installed service presents its packaged mark and accepts only the return URI pinned to this authorization", async t => {
   const h = await openTestHome(t), sheet = await installSheet(h);
-  await assert.rejects(sheet.preview(bundle(oauth, "not an SVG")));
+  await assert.rejects(sheet.preview(bundle(oauth, "not an SVG")), { code: "plugin.declaration_invalid" });
   const preview = await sheet.preview(bundle(oauth));
   assert.ok(preview.auth_pins.some(pin => pin.addresses.includes("http://<local-host>:<port>" + path)));
   await sheet.confirm(preview.preview_id, true);
@@ -87,14 +87,14 @@ test("an installed local program requires consent to the Host's pinned launch, i
   assert.ok(method && "stdio" in method);
   const { stdio } = method;
   for (const change of [{ package: "another-program" }, { entry: "other.js" }, { args: ["other"] }, { environment: { NODE_OPTIONS: "{client_secret}" } }]) {
-    await assert.rejects(sheet.preview(bundle({ ...method, stdio: { ...stdio, ...change } })));
+    await assert.rejects(sheet.preview(bundle({ ...method, stdio: { ...stdio, ...change } })), { code: "plugin.declaration_invalid" });
   }
-  await assert.rejects(sheet.preview(bundle({ ...method, endpoint: provider + "/" })));
+  await assert.rejects(sheet.preview(bundle({ ...method, endpoint: provider + "/" })), { code: "plugin.declaration_invalid" });
   assert.throws(() => parsePluginManifest(bundle({ ...method, stdio: { ...stdio, environment: { APP_ID: "{unknown}" } } }).payload.manifest), /stdio/u);
   const preview = await sheet.preview(bundle(method));
   const program = preview.auth_pins.find(pin => pin.addresses.includes([`${stdio.package}/${stdio.entry}`, ...stdio.args].join(" ")));
   assert.ok(program?.method && program.addresses.includes(method.endpoint));
-  await assert.rejects(sheet.confirm(preview.preview_id, false));
+  await assert.rejects(sheet.confirm(preview.preview_id, false), { code: "plugin.consent_required" });
   assert.equal((await homeIntegrationRegistry(h.home)).mcpOwner(serviceId), undefined);
   await sheet.confirm(preview.preview_id, true);
   const server = await resolveMcpServer(h.home, serviceId);

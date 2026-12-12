@@ -4,11 +4,10 @@ import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page
 import { buildGoalCollectionModel, GOALS_TREE_UI_CONTRIBUTION_ID, goalTreeCreatedLabel, goalTreeCreatorHue, goalTreeCreatorInitial, type GoalsTreeItem, type GoalsTreeView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { listJoin } from "@molis-ai/molis-work-app-local-host";
 import { GOAL_DISPLAY_STATUSES } from "@molis-ai/molis-work-plugin-goals";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const renderer = goalsRenderers.tree({ translate: t.text, escapeHtml, icon, listJoin,
+const renderer = goalsRenderers.tree({ translate: t.text, escapeHtml, icon,
   renderStatus: status => `<span>${status}</span>`, renderActionStatus: status => `<span>${status}</span>`,
   renderVisibleGoalStatus: item => `<span>${item.display_status}</span>`, displayStatuses: GOAL_DISPLAY_STATUSES });
 const item = (id: string, title = id, acceptedBy?: string): GoalsTreeItem => ({

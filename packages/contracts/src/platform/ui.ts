@@ -369,7 +369,6 @@ export interface StagePagePublisher {
 export interface StagePageDrawing {
   mount: (contributionId: string, surface: string, model: unknown) => string;
   currentLocale: () => UiLanguageTag;
-  listJoin: (values: readonly string[]) => string;
   formatDocumentDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
   prefixLocalLinks: (html: string, routePrefix: string) => string;

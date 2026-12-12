@@ -549,7 +549,7 @@ R7 环境变量悄悄覆盖用户选择
 **2026-12-12 全仓终查（main `26cb5d255d`）。**
 - 按附录 B 对整个仓库再查了一遍，三路并行：R1/R5、R2/R3、R4/R6/R7。查出 2 项高影响，都已修好：
   - 宿主调用模型时，调用方没给输出上限就按 5,000 token 截断，截断信号也丢了（#3077）。
-  - Shelf 里的 docx、xlsx 给 AI 读时正文为空，PDF 只给 2 万字预览（本 PR）。按 2026-12-12 用户决定，`shelf.subject.read` 仍只需 `shelf:read`；文档正文改由新动作 `shelf.documents.read` 提取，它还需 `materials:read`（S-39）。
+  - Shelf 里的 docx、xlsx 给 AI 读时正文为空，PDF 只给 2 万字预览（#3079）。按 2026-12-12 用户决定，`shelf.subject.read` 仍只需 `shelf:read`；文档正文改由新动作 `shelf.documents.read` 提取，它还需 `materials:read`（S-39）。
 - 两处修好后，高影响项为零。
 - 其余中、低影响项 33 条也登记在同一个 backlog 条目里。
 

@@ -126,7 +126,7 @@
 ## 8 覆盖登记
 
 - 表 `coverage` 以 `(owner, fact, entry, project_id)` 为一行，记现在的状态、从何时起、起始的平台版本、截断／脱敏／按规则不记的计数；`coverage_gaps` 记时间段（状态、起止、条数、原因键）。十种状态：`complete`、`not_connected`、`unavailable`、`lost`、`truncated`、`redacted`、`expired`、`purged`、`not_applicable`、`by_rule`。
-- **接入清单**：observation 包里的 `OBSERVATION_COVERAGE_PLAN` 列出这一版每个入口、事实、主人与状态（没接上的写 `not_connected` 与原因键）；29 的页签照它显示，测试核它与真实装配一致。
+- **接入清单。** `OBSERVATION_COVERAGE_PLAN` 维护平台入口。插件通过 Manifest 的 `observation.coverage` 声明自己的事实，宿主按安装情况汇总。登记、实际写入和消费者的判断分别验证，见[接入说明](../../docs/horizontal/observation.md#integration)。
 - **写失败**：批量落盘失败（磁盘满、库坏）时，那一批按行键计数，记一段 `lost`；登记本身也写不进去时留在内存，下次写成功时补上；进程没来得及写进去就退出的，下次启动记一段「原因未知的丢失」，从上次最后落盘时间到这次启动。业务调用照常完成，不因记录失败报错（OCL-15，EC-10）。
 - 原因存文字键，不存译好的句子。
 
@@ -256,7 +256,7 @@
 3. **暂停记录（OCL-09、design §6）**：
    - 本人调 `observation.settings.set@1({ paused: true })` 时，先刷完队列中暂停前已发生的记录，记下 `paused_at`；暂停期间新的写入不再落库，所有读取动作返回的 `recording` 状态均带 `state: "paused"` 与 `paused_at`（消费者可见「记录截至何时」）；恢复记录时写入一段 `state: "by_rule", reason: "recording_paused"` 的覆盖缺口。
 4. **保留期限、手动清理与容量提醒（OCL-12、PWA-111、PWA-112）**：
-   - 自动清理期限默认 `"keep"`（一直保留），可选 `"365"`、`"180"`、`"90"`、`"30"`、`"manual"`。对比周报依据（7 天）、跨两个月比较（60 天）、评测样本原始记录（120 天，与定样 `docs/design/archive/work-records/data.js` 一致）给出 `requirements` 与 `shortfall`，绝不静默延长用户所选期限。
+   - 自动清理按[现行默认值](../../horizontal/observation/src/management-state.ts)和[需求 §2.6](spec.md#26-覆盖保留与性能)执行。根据 `OBSERVATION_RETENTION_NEEDS` 对比周报、跨周期比较与评测样本所需期限，给出 `requirements` 与 `shortfall`。这些是期限提示，实际可取范围还受磁盘上限和清理影响。
    - 手动与自动清理在同一个 SQLite 事务中：删除命中范围的 `records` 与 `record_evidence`、回收不再被任何剩余记录引用的 `evidence_blobs`、在 `coverage_gaps` 记一段 `state: "expired"` 的缺口；绝不删除业务原对象、成果库版本、Pages 版本、已存简报及已留存评测样本。
    - 容量提醒线存于 `writer_state`（重启后保持），达到或超过提醒线只返回 `reminder_status: "near" | "exceeded"`，绝不自动删记录或阻断写入。
 5. **读取时核对对象主人可解析性（§13 偏离落地）**：

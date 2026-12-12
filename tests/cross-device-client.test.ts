@@ -7,7 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 const source=readFileSync(new URL('../modules/local-collab/public/client.js',import.meta.url),'utf8');
 const projection={project:{id:'a',title:'Private project',role:'owner'},items:[{item_id:'goal',title:'Private goal',summary:'Confidential progress',status:'open',can_record:true}],artifacts:[],members:[]};
 const response=(body:unknown,status=200)=>({ok:status===200,status,json:async()=>body});
-async function client(){
+async function client(lang='en',search=''){
   const elements=new Map<string,any>();
   const localStorage:any={};
   Object.defineProperties(localStorage,{
@@ -30,13 +30,84 @@ async function client(){
     removeAttribute(name:string){this.attributes.delete(name);},
   }));
   element('projects').querySelectorAll=()=>projects;
-  element('continuity-words').textContent=readFileSync(new URL('../modules/local-collab/public/locales/en.json',import.meta.url),'utf8');
+  const pack=readFileSync(new URL('../modules/local-collab/public/locales/'+lang+'.json',import.meta.url),'utf8');
+  element('continuity-words').textContent=pack;
+  const listeners=new Map<string,(event:any)=>Promise<void>>();
   let fetcher: (...args:any[])=>unknown=async()=>response({member:null});
-  const context=createContext({fillMessage,document:{documentElement:{lang:"en"},getElementById:element,addEventListener(){},activeElement:null},window:{addEventListener(){}},location:{search:''},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
+  const context=createContext({fillMessage,document:{documentElement:{lang},getElementById:element,addEventListener:listeners.set.bind(listeners),activeElement:null},window:{addEventListener(){}},location:{search},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
   runInContext(source,context);await new Promise(resolve=>setImmediate(resolve));
-  runInContext("session={member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]}",context);
-  return {context,element,projects,localStorage,streams,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
+  if(!search)runInContext("session={member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]}",context);
+  return {context,element,projects,localStorage,streams,words:JSON.parse(pack),listeners,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
 }
+
+for(const lang of ['zh','en','ja']){
+  test(`continuity refusals use ${lang} words, never server or browser diagnostics`,async()=>{
+    const c=await client(lang);
+    const raw='Internal diagnostic /private/project';
+    const login=()=>c.listeners.get('submit')!({preventDefault(){},target:{id:'login-form',querySelector:()=>null}});
+    for(const [code,status,key] of [
+      ['im.identity.code_invalid',401,'code-invalid'],
+      ['im.invalid_input',400,'invalid-input'],
+      ['im.server.too_large',413,'too-large'],
+      ['im.server.rate_limited',429,'rate-limited'],
+      ['im.unknown',429,'unavailable'],
+      ['constructor',400,'unavailable'],
+      [undefined,429,'rate-limited'],
+    ] as const){
+      c.fetch(()=>response({code,error:raw},status));
+      await login();
+      assert.equal(c.element('notice').textContent,c.words[key],String(code));
+      assert.ok(!c.element('notice').textContent.includes(raw));
+    }
+    c.fetch(()=>response({code:'im.identity.unauthenticated',error:raw},401));
+    await c.listeners.get('click')!({target:{closest:()=>({id:'pair',dataset:{}})}});
+    assert.equal(c.element('notice').textContent,c.words['connection-required']);
+    c.fetch(()=>response({code:'im.continuity.progress_unavailable',error:raw},503));
+    await c.run("loadProject('a')");
+    assert.equal(c.element('notice').textContent,c.words['progress-unavailable']);
+    c.fetch(()=>{throw new TypeError(raw);});
+    await c.run('start()');
+    assert.equal(c.element('notice').textContent,c.words.unavailable);
+  });
+
+  test(`continuity preview uses the ${lang} sample member throughout`,async()=>{
+    const c=await client(lang,'?preview');
+    const member=c.words['demo-member'];
+    assert.equal(c.element('identity').textContent,member);
+    assert.ok(c.element('members').innerHTML.includes(member));
+    assert.ok(c.element('items').innerHTML.includes(fillMessage(c.words['next-line'],{actor:member,step:c.words['demo-next']})));
+  });
+}
+
+test('a non-JSON access refusal still clears private content and drafts',async()=>{
+  const c=await client();
+  c.fetch(()=>response(projection));await c.run("loadProject('a')");
+  c.run("savePending([{command_id:'draft',project_id:'a'}])");
+  c.fetch(()=>({ok:false,status:403,json:async()=>{throw new SyntaxError('Internal diagnostic');}}));
+  await c.run("loadProject('a')");
+  assert.equal(c.element('notice').textContent,c.words['access-expired']);
+  assert.equal(c.element('items').innerHTML,'');
+  assert.equal(c.localStorage['molis-continuity:member'],undefined);
+});
+
+test('a refused update explains the cause and keeps the draft until access is revoked',async()=>{
+  const c=await client();
+  c.fetch(()=>response(projection));await c.run("loadProject('a')");
+  c.run("savePending([{command_id:'draft',project_id:'a',item_id:'goal',summary:'Unsent'}])");
+  c.fetch(()=>response({code:'im.server.too_large',error:'Internal diagnostic'},413));
+  await c.run('send(pending()[0])');
+  assert.equal(c.element('notice').textContent,c.words['too-large']);
+  assert.equal(c.run('pending()[0].summary'),'Unsent');
+  // One item not shared with this person is not a revoked membership: the draft and the session stay.
+  c.fetch(()=>response({code:'im.continuity.item_denied',error:'Internal diagnostic'},403));
+  await c.run('send(pending()[0])');
+  assert.equal(c.element('notice').textContent,c.words['item-denied']);
+  assert.equal(c.run('pending()[0].summary'),'Unsent');
+  c.fetch(()=>response({code:'im.identity.forbidden',error:'Internal diagnostic'},403));
+  await c.run('send(pending()[0])');
+  assert.equal(c.element('notice').textContent,c.words['revoked-update']);
+  assert.equal(c.localStorage['molis-continuity:member'],undefined);
+});
 
 test('late project and save responses cannot restore private content after logout or access revocation',async()=>{
   const c=await client();

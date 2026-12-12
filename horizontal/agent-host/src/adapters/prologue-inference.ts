@@ -25,10 +25,14 @@ interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: Ab
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;
 
+/** A private inference session has one start. The SDK can list it before the start hands us its run id. */
+export type TrackTextRun = (sessionId: string, runId: Promise<string | undefined>) => () => void;
+
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
   credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential"> | undefined; assertCurrent(): Promise<void> }>,
   withDispatchGuard: <T>(guard: ReviewDecisionControl, operation: () => Promise<T>) => Promise<T>,
+  trackTextRun?: TrackTextRun,
   readerTurns: number = DEFAULT_ASSISTANT_BUDGETS.childTurns,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
@@ -99,6 +103,7 @@ export function createPrologueInference(runtime: Runtime,
     }
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
+      let forget: (() => void) | undefined;
       try {
         wait.signal.throwIfAborted();
         const readers = [];
@@ -123,10 +128,13 @@ export function createPrologueInference(runtime: Runtime,
           params: { maxOutputTokens: input.max_output_tokens, ...(route && !(readers.length && route.kind === "local") ? route.params : {}) },
           ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
-        const run = readers.length ? (await runtime.startAgentRun({
+        // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
+        const starting = readers.length ? runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
           agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
-        })).run : await session.startRun(start);
+        }).then(started => started.run) : session.startRun(start);
+        forget = trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
+        const run = await starting;
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         // Prologue limits output per turn. collectRun counts all turns, including commentary before each material read.
@@ -213,7 +221,7 @@ export function createPrologueInference(runtime: Runtime,
         // gets the same local check and nothing more.
         const checked = checkedText();
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
-      } finally { await session.archive(); }
+      } finally { forget?.(); await session.archive(); }
     });
   }));
   return {

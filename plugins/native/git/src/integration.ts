@@ -119,7 +119,12 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
       }
       file.revision = fingerprint([tree, head, parentBranch, targetPath, segments, base, before, after, index]);
       file.selectable = true;
-    } catch (error) { file.reason = error instanceof Error ? error.message : gitSays("git.error.integration-unavailable"); }
+    } catch (error) {
+      // The source and both directories must remain available for the whole read, even between the two sides of a file.
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code === "agent.session_busy" || code === "vcs.source_unsettled" || code === "vcs.source_missing" || code === "vcs.source_foreign") throw error;
+      file.reason = error instanceof Error ? error.message : gitSays("git.error.integration-unavailable");
+    }
     files.push(file);
   }
   if (head !== (await runGit(vcs, parent, ["rev-parse", "--verify", "--end-of-options", "HEAD"])).trim() || parentBranch !== await currentBranch(vcs, parentId)) throw gitChanged("git.error.integration-head-moved");

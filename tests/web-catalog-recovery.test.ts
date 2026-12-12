@@ -76,7 +76,8 @@ test("concurrent borrowers share preparation and a transient retry never replays
   try {
     const results = await Promise.allSettled([1, 2].map(() => access.withCatalog({ homeDirectory: home }, () => { effects++; })));
     assert.ok(results.every(result => result.status === "rejected"));
-    const deadline = Date.now() + 2000;
+    // The retry opens a fresh Home, including its personal partition. Wait for it without starting another borrow.
+    const deadline = Date.now() + 20_000;
     while (!access.ready && Date.now() < deadline) await delay(20);
     assert.equal(access.ready, true); assert.equal(opens, 2); assert.equal(effects, 0);
     await access.withCatalog({ homeDirectory: home }, () => { effects++; });

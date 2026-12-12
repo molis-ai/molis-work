@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createPrologueError, MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary, type ContextCompactionExcerpt, type ContextCompactionRecord, type ContextCompactor, type Run, type Runtime, type StartRunInput } from "@prologue/sdk";
+import { createModelSession } from "./prologue-model-sessions.js";
 import { windowOutputCeiling } from "./prologue-frozen.js";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
@@ -97,13 +98,12 @@ export function createPrologueCompactor(input: {
     const cancelled = () => request.signal?.aborted === true;
     const stopped = () => cancelledCompaction(request.signal?.reason);
     if (cancelled()) throw stopped();
-    const session = await input.runtime.sessions.create({ ephemeral: true });
-    if (cancelled()) throw stopped();
+    const { session, release } = await createModelSession(input.runtime);
     let run: Run | undefined, cancelling: Promise<void> | undefined;
     const cancel = () => run ? cancelling ??= Promise.resolve().then(() => run!.cancel()) : Promise.resolve();
     const onAbort = () => { void cancel().catch(() => {}); };
-    request.signal?.addEventListener("abort", onAbort);
     try {
+      request.signal?.addEventListener("abort", onAbort);
       if (cancelled()) throw stopped();
       let repair: { error: string; previous_output: string } | undefined;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -129,7 +129,7 @@ export function createPrologueCompactor(input: {
         }
       }
       throw invalid("整理结果无法纠正");
-    } finally { request.signal?.removeEventListener("abort", onAbort); }
+    } finally { release(); request.signal?.removeEventListener("abort", onAbort); }
   };
 }
 

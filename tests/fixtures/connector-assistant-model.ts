@@ -13,7 +13,7 @@ import { memorySelectionAnswer } from "./memory-selection-answer.js";
 import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
-type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: string };
+type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: string; beforeKnowledgeReply?: () => Promise<void> };
 
 const compactionPrompts = ["assistant-compaction.md", "assistant-compaction.en.md"].map(file =>
   readFileSync(new URL(`../../apps/local-host/prompts/${file}`, import.meta.url), "utf8").trim());
@@ -50,8 +50,10 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
     const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw) as Record<string, unknown>;
     // Memory selection, background knowledge and extraction, and work titles have their own requests before or beside the conversation.
     const selection = Array.isArray(body.tools) && body.tools.some(tool => tool.name === "submit_answer") ? memorySelectionAnswer(body) : undefined;
-    const background = selection ? { name: "submit_answer", input: selection } : isKnowledgeOrganize(raw) ? organizedCardFor(raw)
+    const knowledge = !selection && isKnowledgeOrganize(raw);
+    const background = selection ? { name: "submit_answer", input: selection } : knowledge ? organizedCardFor(raw)
       : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE_ANSWER : undefined;
+    if (knowledge && options.beforeKnowledgeReply) await options.beforeKnowledgeReply();
     if (background === undefined) allRequests.push(body);
     // History compaction can run between two tool calls. A scripted business turn is consumed only by the foreground model.
     const reviewed = background ?? compactionAnswer(body, options.retainToolText) ?? endingReviewAnswer(body, review);

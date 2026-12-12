@@ -15,6 +15,7 @@ import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionN
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import { directoryOpenWork } from "./prologue-model-sessions.js";
 import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
@@ -866,16 +867,28 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
 
 /** Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
+  const unknown = (cause?: unknown): never => {
+    const error = agentErrors.session_busy("未能查清未结束执行，暂不能整合工作区");
+    if (cause !== undefined) error.cause = cause;
+    throw error;
+  };
   return async (paths: readonly string[]) => {
-    const open = await runtime.listOpenWork();
-    if (open.unavailable.length) throw new Error("未能查清未结束执行，暂不能整合工作区");
-    for (const item of open.items) {
-      if (!item.origin.session) continue; // Manual Git operations are guarded by the existing review queue.
-      const saved = await index.read(item.origin.session);
-      if (!saved) throw new Error("未结束执行缺少目录归属，暂不能整合");
-      const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
+    const { open, models } = await directoryOpenWork(runtime).catch(unknown);
+    if (open.unavailable.length) unknown();
+    for (const { kind, id, origin } of open.items) {
+      // The SDK also lists unreadable records, without a start time. They can never prove a directory is idle.
+      if (!Number.isFinite(origin.startedAtMs)) unknown();
+      if (origin.session === undefined && kind !== "run" && !origin.run) continue; // Manual operations have their own review queue.
+      if (!origin.session) return unknown();
+      if (kind === "run" && models.has(origin.session)) continue;
+      const saved = await index.read(origin.session).catch(unknown);
+      if (!saved) throw agentErrors.session_busy("未结束执行缺少目录归属，暂不能整合");
+      // A run names itself by id. An unrelated read-only attempt in the same session cannot account for it; one recorded before its run
+      // has an id can (a round being started), and its own directories are checked below like any other.
+      if (kind === "run" && !saved.attempts.some(attempt => attempt.run_id === id || attempt.run_id === undefined)) unknown();
+      const attempts = saved.attempts.filter(attempt => !origin.run || attempt.run_id === origin.run);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw new Error(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
+        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.session_busy(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
     }
   };
 }

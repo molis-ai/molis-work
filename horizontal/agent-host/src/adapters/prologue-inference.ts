@@ -1,6 +1,7 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { createModelSession } from "./prologue-model-sessions.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
@@ -96,7 +97,7 @@ export function createPrologueInference(runtime: Runtime,
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
     return withInferenceImages(runtime, input.images, check, async attachments => {
-      const session = await runtime.sessions.create({ ephemeral: true });
+      const { session, release } = await createModelSession(runtime);
       try {
         wait.signal.throwIfAborted();
         const readers = [];
@@ -209,7 +210,7 @@ export function createPrologueInference(runtime: Runtime,
         // gets the same local check and nothing more.
         const checked = checkedText();
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
-      } finally { await session.archive(); }
+      } finally { release(); await session.archive(); }
     });
   }));
   return {

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
+import { createModelSession } from "./prologue-model-sessions.js";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { RoundFacts } from "./announce-guard.js";
 import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
@@ -71,7 +72,7 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
     }, required: ["last", ...fields] } as const;
     const route = structuredRoute(model.protocol, { schema, name: "ending_review" }, { tool: false });
     return await model.dispatch(async () => {
-      const session = await runtime.sessions.create({ ephemeral: true });
+      const { session, release } = await createModelSession(runtime);
       try {
         const run = await session.startRun({ protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef: model.credentialRef,
           messages: [...toolFreeInstructions(model.instructions, route), { role: "user", text: fencedMaterials(data, boundary) }], timeoutMs: REVIEW_TIMEOUT_MS,
@@ -87,7 +88,7 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
         const claims: EndingClaim[] = fields.filter(field => answer[field].trim());
         if (answer.last === "next_step") claims.push("will_do");
         return claims;
-      } finally { await session.archive(); }
+      } finally { release(); await session.archive(); }
     });
   } catch { return []; /* not reviewed: let the ending through */ }
 }

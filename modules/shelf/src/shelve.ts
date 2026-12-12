@@ -4,7 +4,6 @@ import type { ShelfAdmitInput } from "./contract.js";
 import { now, saveCatalog, sha256, type CatalogFile, type StoredItem } from "./catalog.js";
 import { newId } from "./ids.js";
 import { readLocalShelfCatalog } from './files-catalog.js';
-import { shelfErrors } from "./errors.js";
 import { classify, diskName, mimeFor, previewFor } from "./item-names.js";
 import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 

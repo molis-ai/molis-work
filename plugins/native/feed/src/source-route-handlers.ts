@@ -30,7 +30,8 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       return { status: 200, body: result };
     },
     "feed.sources.schedule": async ({ params, request }) => {
-      const result = await options.actions.invoke(feedSourceActions.schedule, { ...request.body, source_id: requireParam(params.source_id, "Feed 来源不存在") });
+      const input: Record<string, unknown> = { ...request.body, source_id: requireParam(params.source_id, "Feed 来源不存在") };
+      const result = await options.actions.invoke(feedSourceActions.schedule, input);
       return { status: 200, body: result };
     },
     "feed.sources.action": async ({ params, request }) => {

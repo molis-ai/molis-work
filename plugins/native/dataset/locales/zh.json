@@ -40,6 +40,7 @@
     "dataset.dialog.confirm": "继续",
     "dataset.dialog.delete-confirm": "删除这张表？版本记录也会一起删掉。",
     "dataset.dialog.reload-confirm": "重新读取会丢弃还没保存的输入，要继续吗？",
+    "dataset.directory.name": "Dataset",
     "dataset.directory.summary": "做表格，导入 CSV，可回到旧版。",
     "dataset.editor.back": "返回数据表列表",
     "dataset.empty.hint": "先建一张表，再加列和行。可以导入 CSV 文件或粘贴 CSV，也能存一版再回滚。",

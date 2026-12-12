@@ -19,6 +19,7 @@
     "schedule.delete.confirm-body": "删除后会永久移除这条任务和它的全部对话记录，并取消还没到点的唤醒，无法恢复。",
     "schedule.delete.confirm-title": "删除这条定时任务？",
     "schedule.detail.choose": "选择一条定时任务",
+    "schedule.directory.name": "Schedule",
     "schedule.directory.summary": "定时跑对话任务，也替插件准时提醒。",
     "schedule.error.delete": "无法删除定时任务",
     "schedule.error.create": "无法创建定时任务",

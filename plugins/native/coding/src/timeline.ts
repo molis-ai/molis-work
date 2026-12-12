@@ -326,7 +326,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const running = (waiting ? started.find(item => REVIEWED.has(item.name)) : undefined) ?? started[0];
     if (running) {
       const kind = kindOf(running), on = running.target ? " " + running.target : "", what = kind.verb + on;
-      return waiting ? (REVIEWED.has(running.name) ? { live: false, waiting: true, text: uiText.text("coding.timeline.approve") + uiText.text("coding.timeline.colon") + what } : { live: false, waiting: true, text: uiText.text("coding.timeline.held") + uiText.text("coding.timeline.colon") + what })
+      return waiting ? { live: false, waiting: true, text: uiText.text(REVIEWED.has(running.name) ? "coding.timeline.approve-action" : "coding.timeline.held-action", { action: what }) }
         : { live: true, waiting: false, text: kind.doing + on };
     }
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();

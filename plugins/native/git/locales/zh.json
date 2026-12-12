@@ -78,6 +78,7 @@
     "git.dir.reopen": "上次查看的固定差异",
     "git.dir.source-control": "提交与分支",
     "git.dir.title": "Git 改动",
+    "git.directory.name": "Git",
     "git.directory.summary": "查看项目仓库的版本与变更。",
     "git.draft.failed": "编辑没能保存，请先留在这个页面再试一次：{reason}",
     "git.draft.not-ready": "请等待已保存的编辑读取完成。",

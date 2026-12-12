@@ -40,6 +40,7 @@
     "dataset.dialog.confirm": "続行",
     "dataset.dialog.delete-confirm": "このデータテーブルを削除しますか？バージョン履歴も一緒に削除されます。",
     "dataset.dialog.reload-confirm": "再読み込みすると未保存の入力内容が失われます。続けますか？",
+    "dataset.directory.name": "Dataset",
     "dataset.directory.summary": "テーブルを編集し、CSV をインポートしたり過去の版へ戻したりできます。",
     "dataset.editor.back": "データテーブル一覧に戻る",
     "dataset.empty.hint": "まずテーブルを作成し、列と行を追加してください。CSV ファイルのインポートや貼り付けに対応しており、版を保存してロールバックすることもできます。",

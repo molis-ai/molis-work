@@ -3,6 +3,7 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "ja",
   "messages": {
+    "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "対応が必要な項目だけを確認できます。",
     "inbox.judgment.capability-bound": "判断ルールを連携済み",
     "inbox.judgment.rule-unbound": "ルールは未設定です",
@@ -17,7 +18,7 @@
     "inbox.client.open-pages": "Pages で開く",
     "inbox.client.research-draft": "資料まとめ",
     "inbox.client.resume": "処理を再開",
-    "inbox.client.return-material": "資料に戻る",
+    "inbox.client.return-material": "資料に戻る：{title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "ドキュメントを Pages に保存しました。元の Inbox 項目はまだ確認待ちです。",
     "inbox.client.select-least-one-material": "資料を1件以上選んでください",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "提案を更新しました。各項目を確認して次の操作を選んでください。",

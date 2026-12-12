@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { inspectLocaleSet, matchLocale, parseLocalePack, parseUiLanguageCatalog, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { inspectLocaleSet, parseLocalePack, parseUiLanguageCatalog, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFileResult, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 
@@ -47,16 +47,6 @@ export const workbenchPlatformText: PluginTextReader = {
   owner, textOwner, default: WORKBENCH_LANGUAGES.default,
   pack: tag => packs.find(pack => pack.locale === tag) ?? null,
 };
-
-const sceneDirectory = registeredPath(directory, "scene");
-const scenePacks = readPacks(sceneDirectory, readdirSync(sceneDirectory));
-const sceneLocales = scenePacks.map(pack => pack.locale);
-
-/** Scene results inline these fixed labels, with the base or default wording for additional UI languages. */
-export const sceneOwnerStatusPacks = WORKBENCH_LANGUAGES.languages.map(({ tag, direction }) => {
-  const source = matchLocale(tag, sceneLocales, WORKBENCH_LANGUAGES.default);
-  return { ...scenePacks.find(pack => pack.locale === source)!, locale: tag, direction };
-});
 
 /**
  * One sub-pack of the Workbench language resource (`resources/locales/<name>/`), read and checked like the main packs. Only a caller that needs it

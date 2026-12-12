@@ -31,7 +31,7 @@ export function formFillPageHtml(form: FormRecord, locale?: string): string {
   const initialLang = resolveFillHtmlLang(locale);
   // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
   const words = {
-    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: pageWord("form.fillpage.missing"),
+    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
     file: pageWord("form.fillpage.file"), go: pageWord("form.fillpage.go"), h: pageWord("form.fillpage.hint"), okt: pageWord("form.fillpage.ok-title"),
     okd: pageWord("form.fillpage.ok-text"), again: pageWord("form.fillpage.again"), foot: pageWord("form.fillpage.foot"),
   };
@@ -96,8 +96,8 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
   form.addEventListener("submit", function(event){
     event.preventDefault();
     var value = answers();
-    var missing = data.questions.filter(function(q){ return q.required && !value[q.id]; });
-    if (missing.length) { error.textContent = say("missing") + missing[0].title; return; }
+    var missing = data.questions.findIndex(function(q){ return q.required && !value[q.id]; });
+    if (missing >= 0) { error.textContent = words.missing[missing]; return; }
     error.textContent = "";
     var answer = { format: data.format, form_id: data.form_id, form_version: data.form_version, answer_id: uuid(), submitted_at: new Date().toISOString(), questions: data.questions, answers: value };
     var blob = new Blob([JSON.stringify(answer, null, 2)], { type: "application/json" });

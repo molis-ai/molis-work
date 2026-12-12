@@ -30,6 +30,7 @@
     "feed.agent-prompt.feed-information-plan.title": "信息处理方案",
     "feed.agent-prompt.feed-information-plan.used-by-1": "Feed 信息处理方案",
     "feed.artifacts.type-title": "捕获的消息",
+    "feed.directory.name": "Feed",
     "feed.directory.summary": "订阅来源，读消息，留下值得留的。",
     "feed.factory.could-not-refresh-feed": "暂时无法更新 Feed 列表，已有内容都保留着",
     "feed.factory.original-capture-rule-doesn-t-exist-may-have": "原来的捕捉规则已不存在，可能已经删除。",

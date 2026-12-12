@@ -74,6 +74,7 @@
     "jelly.day.tomorrow": "明日",
     "jelly.day.yesterday": "昨日",
     "jelly.detail.back": "戻る",
+    "jelly.directory.name": "Jelly",
     "jelly.directory.summary": "カレンダーとメモで、日ごとに予定を立てます。",
     "jelly.empty.hint": "日付をクリックすると予定を追加できます。アシスタントに頼むこともできます（同じカレンダーを使います）。",
     "jelly.error.action-failed": "完了できませんでした。もう一度お試しください",

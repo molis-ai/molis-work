@@ -34,7 +34,7 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
       <fieldset><legend>${uiText("goals.event-forms-decision.requirement-scope")}</legend>${requirements || `<p class="form-note">${uiText("goals.event-forms-decision.there-no-requirements-yet")}</p>`}</fieldset>
       <fieldset><legend>${uiText("goals.event-forms-decision.issue-scope")}</legend>${concerns || `<p class="form-note">${uiText("goals.event-forms-decision.no-issues-currently-need-attention")}</p>`}</fieldset>
       ${pendingAction
-        ? `<input type="hidden" name="action" value="${escapeHtml(pendingAction)}"><p class="form-note">${uiText("goals.event-forms-decision.pending-action")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(pendingAction)}</p>`
+        ? `<input type="hidden" name="action" value="${escapeHtml(pendingAction)}"><p class="form-note">${uiText("goals.event-forms-decision.pending-action", { action: pendingAction })}</p>`
         : `<label><span>${uiText("goals.event-forms-decision.related-action-fill-when-authorizing-rejecting-not-inferred")}</span><input name="action" placeholder="complete"></label>`}`;
     return `<form class="event-form mw-form" data-event-form="decision" data-review-version="${eventDecisionVersion(state)}" data-pending-action="${escapeHtml(pendingAction)}" hidden>
       <header class="event-form-heading"><h2>${uiText("goals.event-forms-decision.user-decision")}</h2></header>
@@ -79,7 +79,7 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
     const parts: string[] = [];
     if (change.outcome) {
       const from = pending.commitment?.outcome || state.agreement.outcome;
-      parts.push(`${uiText.text("goals.event-forms-decision.original-result")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(from)} → ${uiText.text("goals.event-forms-decision.proposed-result-change")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(change.outcome)}`);
+      parts.push(uiText("goals.event-forms-decision.proposed-result-change", { from, to: change.outcome }));
     }
     return `<div class="reader-lead"><strong>${uiText("goals.event-forms-decision.agreement-change-2")}</strong><ul>${parts.map((part) => `<li>${part}</li>`).join("")}</ul></div>`;
   }

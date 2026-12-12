@@ -1,5 +1,5 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
-import type { ActionReference } from "../platform/actions.js";
+import type { ActionReference, InferActionInput } from "../platform/actions.js";
 import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
@@ -112,12 +112,6 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
   readonly next_cursor: { readonly order: number; readonly id: string } | null;
 }
 
-/** The reason is optional and local saves use last-write-wins (SUP-07 / D6; AGENTS 不强迫填原因说明、不用单人 CAS 阻断本机保存). */
-export type ProjectApprovalRuleChange = { readonly reason?: string } & (
-  | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
-  | { readonly kind: "withdraw"; readonly id: string }
-);
-
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
   cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
 } } as const;
@@ -134,6 +128,16 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },
   ],
 } as const;
+
+type RuleChangeFields = InferActionInput<typeof PROJECT_APPROVAL_RULE_CHANGE_SCHEMA>;
+/**
+ * The schema's fields, split by `kind` as its `oneOf` does. The reason is optional and local saves use last-write-wins
+ * (SUP-07 / D6; AGENTS 不强迫填原因说明、不用单人 CAS 阻断本机保存).
+ */
+export type ProjectApprovalRuleChange = Pick<RuleChangeFields, "reason"> & (
+  | { readonly kind: "set" } & Required<Pick<RuleChangeFields, "scope" | "requires_person">>
+  | { readonly kind: "withdraw" } & Required<Pick<RuleChangeFields, "id">>
+);
 
 export const projectApprovalRuleActions = {
   read: { capability_id: "project.approvals.rules.read" },

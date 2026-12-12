@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PagesRecord } from "./contract.js";
+import type { NewDocument } from "./action-schema.js";
 import type { PagesStore } from "./store.js";
-
-type NewDocument = Parameters<PagesStore["create"]>[0];
 
 /** What `pages.create` answers: the document, and the one-time creation token only when this call made it. */
 export interface CreatedPagesDocument {

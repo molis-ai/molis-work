@@ -3,7 +3,8 @@ import { feedErrors } from "./contract/feed.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
-import type { AddFeedAccountSourceInput, FeedSourcePorts, RegisterFeedSourceInput, UpdateFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
+import type { AddFeedAccountSourceInput, UpdateFeedSourceInput } from "./action-schema.js";
+import type { FeedSourcePorts, RegisterFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { normalizeRegistration } from "./source-request.js";
 import { stableId, sha256, sameHttpsUrl } from "./source-input.js";
 import { PublicSourceSync } from "./source-sync.js";
@@ -193,7 +194,7 @@ export class FeedSourceService {
     if (input.mode === "manual") {
       schedule = { mode: "manual" };
     } else {
-      if (!Number.isInteger(input.interval_minutes) || input.interval_minutes < 5 || input.interval_minutes > 10_080) {
+      if (input.interval_minutes < 5 || input.interval_minutes > 10_080) {
         throw feedErrors.source_invalid_schedule("拉取间隔必须在 5 分钟到 7 天之间");
       }
       schedule = {

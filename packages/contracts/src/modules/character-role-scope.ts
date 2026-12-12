@@ -77,7 +77,7 @@ const assistant = objectSchema({ kind: { const: "assistant" } });
 const projectRoleRef = objectSchema({ ...projectRef.properties, original: personalRef });
 export const CHARACTER_ROLE_REF_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRoleRef] };
 /** A task's stable choice as a caller names it (never a version: the Host pins that): an original, a member, or the Assistant itself. */
-export const CHARACTER_TASK_SELECTION_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRef, assistant] };
+export const CHARACTER_TASK_SELECTION_SCHEMA = { oneOf: [personalRef, projectRef, assistant] } as const;
 
 const sectionStatus = { oneOf: [
   objectSchema({ mode: { const: "follow" } }),

@@ -1,12 +1,12 @@
-import { ActionError, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
-  type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
+  type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }
 
-const readDefinition: ActionDefinition<ActionUsagesInput, ActionUsagesResult> = { capability_id: "actions.usages.read", operation: "query", action: {
+const readDefinition: ActionDefinition<InferActionInput<typeof ACTION_USAGES_INPUT_SCHEMA>, ActionUsagesResult> = { capability_id: "actions.usages.read", operation: "query", action: {
   title: "能力的使用位置", description: "汇总各插件保存的、引用这个能力的位置（流程步骤、角色范围、对外授权等）；只读，不调用该能力。", kind: "query", effect: "read", scope: "home", scheduling: "concurrent",
   audiences: ["user", "agent", "mcp"], space: "home", permissions: [], subject_kinds: [], input_schema: ACTION_USAGES_INPUT_SCHEMA,
   output_schema: { type: "object", properties: { usages: { type: "array", items: { ...ACTION_USAGE_SCHEMA, properties: { ...ACTION_USAGE_SCHEMA.properties, source: ACTION_REFERENCE_SCHEMA, reporter: { type: "string" } },
@@ -21,9 +21,8 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
   const read = readDefinition;
   const grants = defineActionUsagesAction("mcp.grants.usages", "对外接入的授权", [], "home");
   // Which clients may call what is the owner's own configuration; other clients never read it.
-  const grantReporter: ActionDefinition<ActionUsagesInput, { usages: ActionUsage[] }> = { ...grants, action: { ...grants.action, audiences: ["user"] } };
-  const handlers: ActionHandlerBinding[] = [{ ...read, handle: async (caller, value) => {
-    const input = value as ActionUsagesInput;
+  const grantReporter: typeof grants = { ...grants, action: { ...grants.action, audiences: ["user"] } };
+  const handlers: ActionHandlerBinding[] = [bindActionHandler(read, async (input, caller) => {
     const client = clientFor(caller);
     const directory = await client.discover(caller);
     const reporters = directory.filter(view => view.action.input_type === ACTION_USAGES_INPUT_TYPE && view.action.output_type === ACTION_USAGES_OUTPUT_TYPE);
@@ -44,10 +43,10 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
       }
     }
     return { usages, issues };
-  } }];
+  })];
   // Each client's decision belongs to one provider and capability, whatever its version.
-  if (permissions) handlers.push({ ...grantReporter, handle: async (caller, value) => {
-    const input = value as ActionUsagesInput, service = permissions();
+  if (permissions) handlers.push(bindActionHandler(grantReporter, async (input, caller) => {
+    const service = permissions();
     const { capability_id, provider_id } = input.action;
     const key = provider_id ? capability.mcpAction(provider_id, capability_id) : capability.action("");
     const saved = service ? await listClientGrants(service, caller, key) : [];
@@ -60,7 +59,7 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
         detail: enabled ? "已允许调用" : "已关闭", enabled,
         href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}` }];
     }) };
-  } });
+  }));
   return {
     provider: { provider_id: "system.action-usages", title: "能力", title_text: { owner: "workbench", key: "workbench.provider.action-usages" }, kind: "system" },
     definitions: permissions ? [read, grantReporter] : [read], handlers,

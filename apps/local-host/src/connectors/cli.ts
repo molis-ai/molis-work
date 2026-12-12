@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
@@ -12,7 +12,8 @@ import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathN
 import { type CliDriver, builtinCliDrivers } from "../builtin-drivers.js";
 import { hostLog } from "../host-log.js";
 import { liveObservation } from "../observation-live.js";
-import { type LocalMcpSetupInput, connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-transport.js";
+import { authorizationInput, localSetupInput } from "./action-schema.js";
+import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-transport.js";
 import { type ConnectorSetupPlan, cancelConnectorAuthorization, connectorAuthorizationStatus, prepareConnectorAuthorization, reopenFailedCliAuthorization, requireConnectorInitiator, startConnectorSetupSubmission, type submitConnectorActivation } from "./oauth.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
 import { type ConnectorProtocolConfiguration, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
@@ -339,7 +340,9 @@ export function cliLoginJob(home: string, id: string, input?: string, cancel = f
 /** The caller's cancellation and its re-check before each effect. */
 interface CliControl { signal?: AbortSignal; beforeEffect(): void | Promise<void> }
 
-export interface CliSetupInput { service_id: string; display_name: string }
+const cliActionText = { type: "string", minLength: 1, maxLength: 4096 } as const;
+const cliSetupInput = { type: "object", properties: { service_id: cliActionText, display_name: { type: "string", minLength: 1 } }, required: ["service_id", "display_name"] } as const;
+export type CliSetupInput = InferActionInput<typeof cliSetupInput>;
 /** A request to connect through the client already on this machine: the person installs it themselves; the Host never does. */
 export function cliSetupPlan(input: CliSetupInput): ConnectorSetupPlan {
   if (!connectorCli(input.service_id)) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
@@ -372,32 +375,33 @@ export async function connectPreparedCli(home: string, id: string, control: CliC
 // connector-cli-actions.ts
 // ---------------------------------------------------------------------------
 
-const cliActionText = { type: "string", minLength: 1, maxLength: 4096 };
 const cliActionMetadata = { scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
-const request = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
-export const connectorCliActions = {
+export const connectorCliActions: {
+  prepare: ActionDefinition<InferActionInput<typeof cliSetupInput>>;
+  connect: ActionDefinition<InferActionInput<typeof authorizationInput>>;
+} = {
   prepare: { capability_id: "connectors.cli.prepare", operation: "command", action: { ...cliActionMetadata,
     title: "准备官方 CLI 接入", description: "为本机已装好的官方客户端准备一次接入请求，返回本人完成登录的页面。客户端须由本人按官方说明自己安装；不要尝试替本人安装或下载。此动作不登录，也不接收凭据。",
-    input_schema: { type: "object", properties: { service_id: cliActionText, display_name: { type: "string", minLength: 1 } }, required: ["service_id", "display_name"] },
+    input_schema: cliSetupInput,
     output_schema: { type: "object" }, result_view: { summary: "接入请求已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
-  } } as ActionDefinition,
+  } },
   connect: { capability_id: "connectors.cli.connect", operation: "command", action: { ...cliActionMetadata, effect: "exec",
     title: "验证 CLI 账号并完成接入", description: "本人在官方 CLI 登录后，按原请求检查真实账号并保存连接；不会在工具参数接收凭据。",
-    scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: request, output_schema: { type: "object" },
-  } } as ActionDefinition,
+    scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: authorizationInput, output_schema: { type: "object" },
+  } },
 };
 export function connectorCliHandlers(home: string): ActionHandlerBinding[] {
   return [
-    { capability_id: connectorCliActions.prepare.capability_id, handle: async (caller, input) => {
-      const setup = cliSetupPlan(input as CliSetupInput); await caller.beforeEffect();
+    bindActionHandler(connectorCliActions.prepare, async (input, caller) => {
+      const setup = cliSetupPlan(input); await caller.beforeEffect();
       const prepared = prepareConnectorAuthorization(home, setup, { actor_id: caller.actor_id, project_id: caller.project_id, ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });
       return { authorization_id: prepared.id, setup, status: prepared.status, url: `/settings/connections?setup=${prepared.id}` };
-    } },
-    { capability_id: connectorCliActions.connect.capability_id, handle: (caller, input) => {
-      const id = (input as { authorization_id: string }).authorization_id;
+    }),
+    bindActionHandler(connectorCliActions.connect, (input, caller) => {
+      const id = input.authorization_id;
       requireConnectorInitiator(home, id, caller);
       return connectPreparedCli(home, id, { signal: caller.signal, beforeEffect: caller.beforeEffect });
-    } },
+    }),
   ];
 }
 
@@ -440,38 +444,35 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
 // connector-local-actions.ts
 // ---------------------------------------------------------------------------
 
-const localActionText = { type: "string", minLength: 1, maxLength: 4096 };
 const localActionMetadata = { scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"] } as const;
-export const connectorLocalActions = {
+export const connectorLocalActions: {
+  prepare: ActionDefinition<InferActionInput<typeof localSetupInput>>;
+  execute: ActionDefinition<InferActionInput<typeof authorizationInput>>;
+} = {
   prepare: { capability_id: "connectors.local.prepare", operation: "command", action: { ...localActionMetadata,
     title: "准备本地 MCP 接入或更新", description: "为这台电脑上已装好的本地程序准备接入，executable 填它的绝对路径。程序须由本人按官方说明自己安装；找不到时请本人先装好，不要尝试替本人安装或下载。先查看已有连接。新建由系统分配连接 id：省略 connection_id；更新才传查询得到的已有连接 id。参数和环境变量名不得包含凭据，密钥仅由本人在受保护页面填写。返回程序、目录和本人步骤；此动作不运行程序。",
-    input_schema: { type: "object", properties: {
-      display_name: { type: "string", minLength: 1 },
-      connection_id: { type: "string", format: "uuid", description: "仅更新时填写查询得到的已有连接 id。新建时省略，由系统生成，不自拟 id。" },
-      source: { type: "object", properties: { kind: { const: "executable" }, executable: localActionText }, required: ["kind", "executable"] }, args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 8192 } }, cwd: localActionText,
-      environment_names: { type: "array", maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,99}$" } },
-    }, required: ["display_name", "source", "args", "cwd", "environment_names"] },
+    input_schema: localSetupInput,
     output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
-  } } as ActionDefinition,
+  } },
   execute: { capability_id: "connectors.local.execute", operation: "command", action: { ...localActionMetadata, effect: "exec",
     title: "验证并注册已准备的本地 MCP", description: "按已准备且明确获准的程序、参数与目录启动并验证 MCP，成功后注册到共同目录。只接受方案 id；程序已不在这台电脑上时请求保持待办，请本人先装好再用同一 id 检查；需要凭据时返回本人页面，不在工具参数收密钥。更新先验证候选，失败保留原连接。不会执行业务工具。",
     scheduling: "concurrent", execution: { cost: "unknown" },
-    input_schema: { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] }, output_schema: { type: "object" },
-  } } as ActionDefinition,
+    input_schema: authorizationInput, output_schema: { type: "object" },
+  } },
 };
 export function connectorLocalHandlers(home: string, remember: ConnectorMcpDirectory["remember"]): ActionHandlerBinding[] {
   return [
-    { capability_id: connectorLocalActions.prepare.capability_id, handle: async (caller, input) => {
-      const setup = localMcpSetupPlan(home, input as LocalMcpSetupInput);
+    bindActionHandler(connectorLocalActions.prepare, async (input, caller) => {
+      const setup = localMcpSetupPlan(home, input);
       await caller.beforeEffect();
       const request = prepareConnectorAuthorization(home, setup, { actor_id: caller.actor_id, project_id: caller.project_id,
         ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });
       return { authorization_id: request.id, status: request.status, setup, url: `/settings/connections?setup=${request.id}` };
-    } },
-    { capability_id: connectorLocalActions.execute.capability_id, handle: (caller, input) => {
-      const id = (input as { authorization_id: string }).authorization_id;
+    }),
+    bindActionHandler(connectorLocalActions.execute, (input, caller) => {
+      const id = input.authorization_id;
       requireConnectorInitiator(home, id, caller);
       return submitLocalMcpSetup(home, id, undefined, remember, { signal: caller.signal, beforeEffect: caller.beforeEffect });
-    } },
+    }),
   ];
 }

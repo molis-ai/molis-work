@@ -35,6 +35,7 @@ import {
   type MemoryListResponse,
   type MemoryMetaRecord,
   type MemoryPrefs,
+  type MemoryPrefsChange,
   type MemoryPrefsView,
   type MemoryPreset,
   type MemoryRecallRequest,
@@ -270,7 +271,7 @@ export class MemoryService {
 
   prefsFor(actorId: string, scope: MemoryScope, projectId: string | null): MemoryPrefs { return this.preferences.prefsFor(actorId, scope, projectId); }
   prefs(caller: MemoryCaller, scope?: MemoryScope): MemoryPrefsView { return this.preferences.prefs(caller, scope); }
-  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: Partial<MemoryPrefs> | MemoryPreset): MemoryPrefsView {
+  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView {
     return this.preferences.savePrefs(caller, scope, input);
   }
   assistantPrefs(actorId: string) { return this.preferences.assistantPrefs(actorId); }

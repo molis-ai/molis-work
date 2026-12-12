@@ -4,6 +4,7 @@ import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/moli
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
+import { roleInput, type RoleInput } from "./assistant-action-schema.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
@@ -34,10 +35,8 @@ export function checkedMethodSelection(value: unknown): AssistantMethodSelection
 }
 
 /** A role's material by its Plugin id (the Plugin's `plugin_uuid`) and role id; nothing else names one. */
-export function checkedRoleSelection(value: unknown): Extract<AssistantMethodSelection, { kind: "role" }> {
-  const row = value as Partial<Extract<AssistantMethodSelection, { kind: "role" }>> | undefined;
-  // Match the role identifier accepted by ASSISTANT_METHOD_ACTIONS.read.
-  if (!row || !text(row.plugin_id) || !text(row.role_id) || row.role_id.length > 71) throw assistantErrors.invalid("角色资料必须写明插件与角色");
+export function checkedRoleSelection(row: RoleInput): Extract<AssistantMethodSelection, { kind: "role" }> {
+  if (!row || !text(row.plugin_id) || !text(row.role_id) || row.role_id.length > roleInput.properties.role_id.maxLength) throw assistantErrors.invalid("角色资料必须写明插件与角色");
   return { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id };
 }
 

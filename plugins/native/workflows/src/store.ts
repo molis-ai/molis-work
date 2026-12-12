@@ -1,3 +1,4 @@
+import type { WorkflowUpdate } from "./action-schema.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type Workflow,
@@ -129,7 +130,7 @@ export class WorkflowsStore {
   }
 
   /** A local definition edit changes only the supplied fields of the current row. The prior revision is a baseline for undo. */
-  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision?: number }): Workflow {
+  update(workflowId: string, patch: WorkflowUpdate & { chain?: WorkflowChain }): Workflow {
     const current = this.get(workflowId);
     const next: Workflow = {
       ...current,

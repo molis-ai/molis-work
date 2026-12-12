@@ -450,15 +450,14 @@ export interface SkillSourceFields {
   replacements: Record<string, string>;
 }
 
-// The input schemas keep their literal types so `inputSchemaFor` holds each to its handwritten request interface
-// (specs/action-input-contracts §4.4); the exported schemas stay `ActionSchema`, so the literal stays out of the API.
+// The input schemas keep their literal types so `inputSchemaFor` holds each to its handwritten request interface; the exported schemas stay `ActionSchema`, so the literal stays out of the API.
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const appliesTo = SKILL_APPLIES_TO_SCHEMA;
 const pickConsumer = { anyOf: [{ enum: ["assistant", "agent"] }, { type: "string", pattern: SCENE_NAME_PATTERN, not: { enum: ["assistant", "common", "agent", "both"] } }] } as const;
-const state = { enum: [...SKILL_STATES] };
-const scope = { enum: [...SKILL_SCOPES] };
+const state = { enum: [...SKILL_STATES] } as const;
+const scope = { enum: [...SKILL_SCOPES] } as const;
 const role = { enum: Object.keys(SKILL_RESOURCE_FOLDERS) };
 
 /** Persistent identity and the scoped snapshot issued by the catalog for reads and delegation. */
@@ -539,7 +538,7 @@ export const skillCatalogActions = {
 export const skillImportActions = {
   selectDirectory: { capability_id: "skills.import.directory.select", operation: "command", action: { ...person,
     title: "选择技能来源目录", description: "本人通过系统选择器授予本次技能预览一次只读访问；五分钟内有效，预览后失效，不授予插件目录权限。",
-    input_schema: object({}), output_schema: object({ status: { enum: ["picked", "cancelled"] }, directory_id: id }, ["status"]),
+    input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ status: { enum: ["picked", "cancelled"] }, directory_id: id }, ["status"]),
   } } as ActionDefinition<Record<string, never>, { status: "picked" | "cancelled"; directory_id?: string }>,
   preview: { capability_id: "skills.import.preview", operation: "command", action: { ...person,
     title: "预览从本机导入技能", description: "从本机一个 Agent 的技能目录，或这个项目授权的目录里，找出可以导入的技能：名称、什么时候用、文件数与大小、能不能在内置引擎里用、会不会执行脚本、是新的还是会升级已导入的；给出导入后的包。只读来源目录之内，什么也不装。",

@@ -3,8 +3,9 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { RiskChanges, RiskFields, RiskListFilter } from "./action-schema.js";
 import { riskErrors } from "./error.js";
-import { RISK_EDIT_FIELDS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink, type RiskListFilter,
+import { RISK_EDIT_FIELDS, type RiskEditField, type RiskEvent, type RiskEventKind, type RiskLevel, type RiskLink,
   type RiskRecord, type RiskRow, type RiskStatus } from "./model.js";
 
 const ITEM_COLUMNS = "risk_id, title, statement, impact, likelihood, treatment, owner_name, status, revision, created_by, created_at, updated_at, closed_at";
@@ -21,16 +22,6 @@ function recordOf(row: PluginSqlRow): RiskRecord {
 export const RISK_PAGE_SIZE = 100;
 
 const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subject_kind"), id: text(row, "subject_id") });
-
-/** What a person or an Agent writes into a risk; the limits are the same whoever writes. */
-interface RiskFields {
-  title: string;
-  statement: string;
-  impact: RiskLevel;
-  likelihood: RiskLevel;
-  treatment: string;
-  owner_name: string | null;
-}
 
 function checked(fields: RiskFields): RiskFields {
   const title = fields.title.trim();
@@ -128,7 +119,7 @@ export class RiskStore {
   }
 
   /** Changes the fields given; on this machine the last save wins (spec slimming §5.8), and a closed risk is refused. */
-  update(tx: PluginDatabaseTransaction, riskId: string, changes: Partial<RiskFields>, actorId: string, now: string): RiskRecord {
+  update(tx: PluginDatabaseTransaction, riskId: string, changes: RiskChanges, actorId: string, now: string): RiskRecord {
     const current = this.get(riskId, tx);
     if (current.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能修改");
     const next = checked({ ...current, ...changes });

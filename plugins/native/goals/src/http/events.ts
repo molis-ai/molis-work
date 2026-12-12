@@ -1,9 +1,10 @@
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsFailure, goalsRoute } from "./failure.js";
+import { goalsRoute } from "./failure.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
 import type { EventWriteCommon, GoalDocumentHistoryQuery } from "../action-schema.js";
+import { goalEventClosureKinds } from "../contract/goals.js";
 import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
 import { goalErrors } from "../module/errors.js";
@@ -33,9 +34,6 @@ type EventWriter = (actions: BoundActionClient, common: EventWriteCommon, body: 
 async function writeEvent(action: EventWriteAction, context: GoalsRouteContext): Promise<PluginRouteResponse> {
   const body = context.body;
   const idempotencyKey = String(body.idempotency_key ?? `${action}-${randomUUID()}`);
-  if (action === "event-close" && body.kind !== "complete" && body.kind !== "cancel") {
-    return goalsFailure(goalErrors["goals.event_closure.invalid_kind"]("收尾类型只能是 complete 或 cancel"));
-  }
   const result = await EVENT_WRITERS[action](context.actions, { goal_id: context.params.goalId!, idempotency_key: idempotencyKey }, body);
   return { status: 200, body: result };
 }
@@ -86,15 +84,18 @@ const EVENT_WRITERS = {
     expected_config_version: optionalInt(body.expected_config_version, "expected_config_version"),
     outcome: optionalText(body.outcome),
   }),
-  // Its kind was checked before it runs (`writeEvent`).
-  "event-close": (actions, common, body) => actions.invoke(goalsActions.close, {
-    ...common,
-    kind: body.kind as "complete" | "cancel",
-    result: optionalText(body.result),
-    reason: optionalText(body.reason),
-    expected_config_version: optionalInt(body.expected_config_version, "expected_config_version"),
-    expected_agreement_version: optionalInt(body.expected_agreement_version, "expected_agreement_version"),
-  }),
+  "event-close": (actions, common, body) => {
+    const kind = goalEventClosureKinds.find(value => value === body.kind);
+    if (!kind) throw goalErrors["goals.event_closure.invalid_kind"]("收尾类型只能是 complete 或 cancel");
+    return actions.invoke(goalsActions.close, {
+      ...common,
+      kind,
+      result: optionalText(body.result),
+      reason: optionalText(body.reason),
+      expected_config_version: optionalInt(body.expected_config_version, "expected_config_version"),
+      expected_agreement_version: optionalInt(body.expected_agreement_version, "expected_agreement_version"),
+    });
+  },
   "event-resume": (actions, common, body) => actions.invoke(goalsActions.resume, {
     ...common,
     reason: optionalText(body.reason),

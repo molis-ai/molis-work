@@ -553,7 +553,7 @@ function mountEventDocumentClient(options: {
   return { pane, statuses, errors, wait, dispose: () => client.dispose() };
 }
 
-test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins a new version", { timeout: 60_000 }, async t => {
+test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins the edited document", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Goal pin retry", ["goals", "pages"].map(builtinPluginUuid));
   const prefix = `/projects/${project.project_id}`;
@@ -669,7 +669,8 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1, "reconciled submit never pins v1 twice");
 
-  // 5. A fresh reopen + explicit new pin intent creates v2 cleanly.
+  // 5. Pages reuses unchanged content. Edit the document before the new explicit pin.
+  await home.web.post(`${prefix}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.document.id}`, { title: "修订后的真实交付稿" });
   const second = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml: closureHtml(), fetchImpl: wrappedFetch });
   second.pane.querySelector('[data-event-form-open="closure"]')!.click();
   await second.wait(() => Boolean(second.pane.querySelector('input[name="deliverable-pin"]')), "reopened deliverable-pin loaded");
@@ -677,6 +678,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   form2.querySelector('input[name="deliverable-pin"]')!.checked = true;
   form2.dispatchEvent({ type: "submit" });
   await second.wait(() => !form2.querySelector('[type="submit"]')!.disabled && (form2.querySelector("[data-form-status]")!.textContent.includes("收尾未生效") || second.statuses.some(s => s.includes("收尾未生效"))), "second closure refusal");
+  assert.equal(pinPosts, 2);
   assert.deepEqual(versions(), [1, 2]);
   assert.deepEqual((await linked()).sort(), pinnedIds());
 });

@@ -358,7 +358,8 @@ const ROUTES: RouteMaker[] = [
         ? await Promise.all(withChildren.map(each => codingActions(a.context, beforeWrite).invoke(agent.listSubagents, [session, each.ref]))).then(lists => lists.flat(), () => null) : [];
       const next = codingContinuation({ number: index + 1, run, reviews, commands, plan_unfinished: Boolean(plan), subagents });
       // A plan run in parallel goes on in parallel; any other plan continues as one execution round.
-      return { ...next, continued_from: run.ref, ...(plan ? { intent: next.intent === "parallel" ? "parallel" : "execute", plan_revision: plan.revision, continue_plan_of: run.ref.run_id } : {}) };
+      return { ...next, continued_from: run.ref, ...(plan?.plan?.confirmed ? { intent: next.intent === "parallel" ? "parallel" : "execute",
+        plan_revision: plan.plan.revision, plan_version_uuid: plan.plan.confirmed.version_uuid, continue_plan_of: run.ref.run_id } : {}) };
     });
   },
   (a) => {

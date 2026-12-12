@@ -191,11 +191,11 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
   const someoneElse = { ...person(reading, m.project.project_id), actor_id: "someone-else" };
   await assert.rejects(m.call(materialsActions.read, { ref: captured.ref, mode: "text" }, someoneElse), code("actions.forbidden"));
   // A fixed version is the 成果库's, so only workspace:read is not enough even for the person's own (the source owner asks artifact:read).
-  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { artifact_id: "absent", version: 1 } } }, mode: "head" },
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" },
     person(reading, m.project.project_id)), code("actions.forbidden"));
   // A caller that declares the artifacts service's own read (Goals does) gets past the permission; the missing version is then a
   // different refusal, not `actions.forbidden`.
-  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { artifact_id: "absent", version: 1 } } }, mode: "head" },
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, pin: { mode: "fixed", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" },
     person(["artifacts:read", "workspace:read"], m.project.project_id)), error => (error as ActionError).code !== "actions.forbidden");
   await assert.rejects(m.call(materialsActions.read, { ref: { ...captured.ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } }, mode: "text" }),
     code("actions.subject_mismatch"));
@@ -203,7 +203,7 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
   const stale = m.owner.processItems.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "stale-snapshot", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "stale" } },
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
-  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: stale.artifact.artifact_id, version: 1 } } }, mode: "text" }),
+  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: stale.artifact.version_uuid } } }, mode: "text" }),
     code("actions.subject_incompatible"));
   // The platform writes no 成果: its producer is refused by the 成果库.
   assert.throws(() => m.owner.artifacts.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
@@ -211,7 +211,7 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));
-  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "absent", version: 1 } } }, mode: "head" }),
+  await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: "2850856f-6b46-4d6b-b993-76e19a941622" } } }, mode: "head" }),
     code("actions.subject_unavailable"));
 });
 
@@ -354,7 +354,7 @@ test("BSH-08 the side panel's reader reaches the materials service as the person
   assert.equal((await fetch(`${m.f.origin}${prefix}/delete`, { headers: { origin: m.f.origin, "x-molis-work-control-token": m.f.controlToken } })).status !== 200, true);
 });
 
-test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by id and version, read back as the reader", { timeout: 60_000 }, async t => {
+test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by version UUID, read back as the reader", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t, ["diff", "goals"].map(builtinPluginUuid));
   const prefix = `/projects/${m.project.project_id}`, goalId = "goal-materials";
   await m.f.web.post(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title: "资料目标", goal_id: goalId, idempotency_key: goalId });
@@ -378,7 +378,7 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   // A version the platform did not fix, and a live reference, are refused and nothing is bound.
   const count = async () => (await list([...reading, "goals:read"])).items.length;
   const before = await count();
-  await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "forged", version: 1 } } } }),
+  await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "snapshot", version: { version_uuid: crypto.randomUUID() } } } }),
     (error: unknown) => (error as { code?: string }).code === "actions.subject_unavailable");
   await assert.rejects(bind({ ref: { subject: fixed.ref.subject, pin: { mode: "current", read_revision: sha("第一行\nsecond line 🙂\n") } } }),
     (error: unknown) => (error as { code?: string }).code === "actions.input_invalid");

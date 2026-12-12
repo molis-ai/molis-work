@@ -152,7 +152,11 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
+    const request = JSON.parse(wire);
+    // History selection is a separate model call and must not consume a board turn.
+    if (!request.tools?.length) return cogniaModelResponse('{"selections":[]}');
+    turn++;
+    const system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
     if (turn === 2) { entered.resolve(); await release.promise; return codingToolResponse("board-read", { board: project }); }
     // Progress is reported on a step the round holds (SDK): it takes each step up, then reports it finished.
@@ -169,15 +173,39 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision, plan_version_uuid: confirmed.plan.confirmed.version_uuid })).run.ref;
   const finished = settle(fixture, execution);
   await Promise.race([entered.promise, finished.then(() => { throw new Error("SDK execution ended before the insertion barrier"); })]);
-  const initial = (await fixture.adapter.read(execution)).step_board!;
+  const executing = await fixture.adapter.read(execution);
+  const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
+  assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
+  assert.equal(material?.read_revision, String(confirmed.plan.revision));
+  const initial = executing.step_board!;
   const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
   await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, initial.version, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
+  const persisted = body<{ taskboard_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A/taskboard"));
+  assert.deepEqual(persisted.taskboard_plans.map(item => item.board), [board]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
+  const readVersion = (route: string, reference: ArtifactReference) => fixture.platform.router().dispatch({
+    method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + route, actor_id: "web-user", query: { version_uuid: reference.version_uuid },
+  });
+  const plan = body<{ fixed: boolean; plan: { confirmed: ArtifactReference } }>(await readVersion("/sessions/A/plan", confirmed.plan.confirmed));
+  assert.equal(plan.fixed, true);
+  assert.deepEqual(plan.plan.confirmed, confirmed.plan.confirmed);
+  assert.equal((await readVersion("/sessions/A/plan", saved.reference))?.status, 400);
+  assert.deepEqual(body(await readVersion(path, saved.reference)), saved);
+  assert.equal((await readVersion(path, confirmed.plan.confirmed))?.status, 400);
+  const changePath = `/sessions/A/runs/${execution.run_id}/changeset`;
+  const change = body<{ reference: ArtifactReference }>(await fixture.call(changePath, {}));
+  assert.deepEqual(body(await readVersion(changePath, change.reference)), change);
+  assert.equal((await readVersion(changePath, saved.reference))?.status, 400);
+  assert.equal((await readVersion(changePath, { version_uuid: crypto.randomUUID() }))?.status, 400, "an unknown UUID must not fall back to the latest change");
+  const found = body<{ artifacts: { reference: ArtifactReference }[] }>(await readVersion("/artifacts", saved.reference));
+  assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
+  assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
+  assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
   assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
   assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
   assert.equal(criterionLines[1], acceptance.split("\n")[1]);

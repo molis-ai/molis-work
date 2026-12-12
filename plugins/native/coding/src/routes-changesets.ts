@@ -124,7 +124,8 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
       const saved = readCodingChangeSet(context, record.session_id, runId);
       if (!saved) throw codingFailure("coding.server.change-save-for-notes");
-      return { task: codingChangeFeedback(saved.change, saved.reference, bodyOf(request).comments), reference: saved.reference };
+      const source = `${record.title} · 固定变更 v${saved.version} · ${saved.saved_at}`;
+      return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
   },
   (a) => {

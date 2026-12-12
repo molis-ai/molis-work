@@ -40,6 +40,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
+    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -156,6 +157,11 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.equal(reread.step_board?.nodes.find(n => n.id === "step-1")?.state, "ready");
       assert.equal(reread.step_board?.progress_summary?.completed_points, 0);
 
+      const next = await call<{ continue_plan_of: string; plan_revision: number; plan_version_uuid: string }>(
+        project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/continuation`);
+      assert.equal(next.status, 200, JSON.stringify(next.body));
+      assert.deepEqual([next.body.continue_plan_of, next.body.plan_revision, next.body.plan_version_uuid],
+        [runId, confirmed.body.plan.revision, confirmed.body.plan.confirmed.version_uuid]);
       probeText = "";
       const continuedRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
         task: "继续未完计划", intent: "execute", continue_plan_of: runId, plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
@@ -313,6 +319,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
+    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;

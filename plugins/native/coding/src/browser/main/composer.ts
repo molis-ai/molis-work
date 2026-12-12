@@ -75,7 +75,7 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
         : item.reason;
     return {
       state: "failed",
-      name: item.title || item.version_uuid || "",
+      name: item.title || uiText.text("coding.turn.material"),
       how: why,
       statusLabel: uiText.text("coding.material.status.unreadable"),
       statusTone: "blocked",

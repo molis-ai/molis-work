@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FormRecord, FormSubmissionRecord } from "@molis-ai/molis-work-plugin-form/contract";
@@ -36,9 +37,14 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   assert.equal(page.mime_type, "text/html");
   assert.match(page.content, /用得最多的工具/u);
 
-  const first = await home.web.post<{ form: FormRecord; artifact: { artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  const second = await home.web.post<{ form: FormRecord; artifact: { artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  assert.deepEqual([first.artifact, second.artifact], [{ artifact_id: "form-" + form.id, version: 1 }, { artifact_id: "form-" + form.id, version: 2 }]);
+  const first = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
+  const second = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
+  assert.ok(isUuid(first.artifact.version_uuid) && isUuid(second.artifact.version_uuid));
+  assert.notEqual(first.artifact.version_uuid, second.artifact.version_uuid);
+  assert.deepEqual([first.artifact, second.artifact], [
+    { version_uuid: first.artifact.version_uuid, artifact_id: "form-" + form.id, version: 1 },
+    { version_uuid: second.artifact.version_uuid, artifact_id: "form-" + form.id, version: 2 },
+  ]);
   assert.equal(second.form.artifact_version, 2);
   const listed = await home.web.get<{ items: FormRecord[] }>(forms);
   assert.deepEqual(listed.items.map(item => item.title), ["周报"]);

@@ -1682,7 +1682,7 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
   const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
   await executors["delegate-work"]!({ args: start } as never);
-  const artifacts = Array.from({ length: 9 }, (_, i) => ({ artifact_id: `a${i}`, version: 1 }));
+  const artifacts = Array.from({ length: 9 }, () => ({ version_uuid: crypto.randomUUID() }));
   const command_call_ids = Array.from({ length: 42 }, (_, i) => `call${i}`);
   const touched = requirements.map((_, i) => `r${i}`);
   const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({

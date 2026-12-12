@@ -1,7 +1,6 @@
 import { acceptanceActions, type AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 
 export const DEMO_ACTOR = "demo-user";
-const DEMO_CORE_ARTIFACT_ID = "demo/core-lifecycle-record";
 
 const DELIVERY_TYPE = {
   type_id: "lifecycle",
@@ -585,7 +584,7 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
   return [coreAccept, graphAccept];
 }
 
-async function seedPhaseTwo(act: GoalsDemoAct): Promise<void> {
+async function seedPhaseTwo(act: GoalsDemoAct, deliverableUuid: string): Promise<void> {
   await act("goals.closure.submit", 1, {
     ...writeContext("CORE", "demo-core-close"),
     kind: "complete",
@@ -595,7 +594,7 @@ async function seedPhaseTwo(act: GoalsDemoAct): Promise<void> {
   });
   await act("goals.deliverables.add", 1, {
     goal_id: "CORE",
-    reference: { artifact_id: DEMO_CORE_ARTIFACT_ID, version: 2 },
+    reference: { version_uuid: deliverableUuid },
   });
   await act("goals.closure.submit", 1, {
     ...writeContext("GRAPH", "demo-graph-close"),

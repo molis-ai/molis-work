@@ -72,6 +72,8 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     assert.equal(split.body.patch, reading.body.patch);
     const comments = [{ change_index: 1, side: "before", line: 1, comment: "请保留原行尾", text: "forged" }];
     const feedback = await request(prefix+'/feedback', 'POST', { comments }); assert.equal(feedback.status, 200); assert.match(feedback.body.task, /new\\r\\n/); assert.doesNotMatch(feedback.body.task, /forged/);
+    assert.deepEqual(feedback.body.reference, saved.body.reference);
+    assert.ok(!feedback.body.task.includes(saved.body.reference.version_uuid));
     assert.equal((await request(prefix+'/feedback', 'POST', { comments: [{ ...comments[0], line: 3 }] })).status, 400);
     assert.equal((await request(prefix+'/feedback', 'POST', { comments: [{ ...comments[0], change_index: 200 }] })).status, 400);
     assert.equal((await request(prefix+'/output', 'POST', { expected_reference: null })).status, 200);

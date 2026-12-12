@@ -5,7 +5,7 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallCo
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { fixedVersionRows, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -46,7 +46,11 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         // The parent must check again once Pages commits its own atomic pin.
         const pagesReturned = () => {
           const pages = openSqliteConnection(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readonly: true });
-          try { return (pages.prepare("SELECT version FROM pages WHERE id=?").get(created.document.id) as { version: number } | undefined)?.version === created.document.version + 1; }
+          try {
+            const row = fixedVersionRows(pages).get(pinnedRows()[0]!.version_uuid);
+            return row?.object_kind === subject.kind && row.object_id === subject.id && row.ordinal === 1
+              && row.source_revision === String(created.document.version);
+          }
           finally { pages.close(); }
         };
         const assertGrant = (target?: ActionReference) => {
@@ -77,7 +81,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         await assert.rejects(pending, { code });
         if (interruption === "archive_goal") {
           const edges = await host.withProject(ref, runtime => createContextLedger(runtime.store.db, { authorize: () => true }).query.list({ actor_id: user.actor_id, scope: { kind: "personal", id: projectId } }));
-          assert.deepEqual(edges.filter(edge => (edge.source.module as string) === "goals" && edge.source.id === "G1"), []);
+          assert.deepEqual(edges.filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === builtinPluginUuid("goals") && edge.source.id === "G1"), []);
           await assert.rejects(client.invoke(user, role.list, { goal_id: "G1" }), { code: "goals.not_found" });
         } else {
           const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { items: unknown[]; next_cursor: string | null };

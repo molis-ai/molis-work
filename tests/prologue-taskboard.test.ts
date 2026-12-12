@@ -68,6 +68,10 @@ test("only step-progress from the current holder changes confirmed-plan progress
         return progress(cell, 100, "All checks passed");
       case 9:
         afterFull = board;
+        // Compaction can remove the earlier report receipt. Read the SDK version before reporting success.
+        return response("", { name: "board-read", input: { board: board.taskboard_id } });
+      case 10:
+        assert.ok(Number.isSafeInteger(version), "board-read returned the SDK version");
         return report("succeeded", "Verified");
       default: return response("Verified the draft.");
     }

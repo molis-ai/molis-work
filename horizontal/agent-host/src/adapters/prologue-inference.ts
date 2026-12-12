@@ -109,11 +109,11 @@ export function createPrologueInference(runtime: Runtime,
       try {
         wait.signal.throwIfAborted();
         const readers = [];
-        const readText = input.readText;
-        if (readText) {
+        const readPage = input.readText;
+        if (readPage) {
           readers.push(roundTextReader(async (id, offset, length) => {
             await check();
-            const page = await readText(id, offset, length);
+            const page = await readPage(id, offset, length);
             input.assertDispatchCurrent?.();
             wait.signal.throwIfAborted();
             return page;

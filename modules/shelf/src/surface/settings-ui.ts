@@ -62,25 +62,25 @@ export const shelfSettingsUiContribution: UiContribution<SettingsPageModel<Shelf
 };
 
 /** DropAgent's settings sections: by purpose, not by data shape. */
-const SECTIONS = [
-  { id: "setup", title: "shelf.settings-ui.section-setup" },
-  { id: "actions", title: "shelf.settings-ui.section-actions" },
-  { id: "shortcuts", title: "shelf.settings-ui.section-shortcuts" },
-  { id: "guide", title: "shelf.settings-ui.section-guide" },
-  { id: "machine", title: "shelf.settings-ui.section-machine" },
-  { id: "appearance", title: "shelf.settings-ui.section-appearance" },
-] as const;
+const SECTIONS = {
+  setup: "shelf.settings-ui.section-setup",
+  actions: "shelf.settings-ui.section-actions",
+  shortcuts: "shelf.settings-ui.section-shortcuts",
+  guide: "shelf.settings-ui.section-guide",
+  machine: "shelf.settings-ui.section-machine",
+  appearance: "shelf.settings-ui.section-appearance",
+} as const;
 
-const KIND_LABELS: readonly { kind: ShelfItemKind; label: string }[] = [
-  { kind: "pdf", label: "shelf.settings-ui.kind-pdf" },
-  { kind: "image", label: "shelf.composer.images" },
-  { kind: "markdown", label: "shelf.settings-ui.kind-markdown" },
-  { kind: "text", label: "shelf.composer.text" },
-  { kind: "website", label: "shelf.composer.web-page" },
-  { kind: "url", label: "shelf.composer.link" },
-  { kind: "file", label: "shelf.composer.other-files" },
-  { kind: "folder", label: "shelf.composer.folder" },
-];
+const KIND_LABELS = {
+  pdf: "shelf.settings-ui.kind-pdf",
+  image: "shelf.composer.images",
+  markdown: "shelf.settings-ui.kind-markdown",
+  text: "shelf.composer.text",
+  website: "shelf.composer.web-page",
+  url: "shelf.composer.link",
+  file: "shelf.composer.other-files",
+  folder: "shelf.composer.folder",
+} as const satisfies Record<ShelfItemKind, string>;
 
 export function renderShelfSettings(model: ShelfSettingsUiModel): string {
   return `<section class="settings-document shelf-settings-document" data-shelf="settings" data-shelf-settings data-settings-panel="shelf" aria-labelledby="shelf-settings-title">
@@ -91,16 +91,16 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
       <p>${uiText("shelf.settings-ui.these-settings-only-change-how-shelf-works-device")}</p>
     </header>
     <div class="shelf-settings-body">
-      ${SECTIONS.map((section) => renderSettingsSection({
+      ${(Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).map((id) => renderSettingsSection({
         // POLISH-29/30: the same layout as every settings page: the title outside, one card under it, no paragraph between them.
-        title: uiText.text(section.title), id: `shelf-settings-${section.id}`, attrs: { "data-shelf-settings-pane": section.id },
-        body: paneBody(section.id, model),
+        title: uiText.text(SECTIONS[id]), id: `shelf-settings-${id}`, attrs: { "data-shelf-settings-pane": id },
+        body: paneBody(id, model),
       })).join("")}
     </div>
   </section>`;
 }
 
-function paneBody(id: (typeof SECTIONS)[number]["id"], model: ShelfSettingsUiModel): string {
+function paneBody(id: keyof typeof SECTIONS, model: ShelfSettingsUiModel): string {
   switch (id) {
     case "setup": return setupPane(model);
     case "actions": return actionsPane(model);
@@ -160,7 +160,7 @@ function shortcutForm(): string {
       <input type="hidden" data-shelf-shortcut-id value="">
       <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-shortcut-name placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
       <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-shortcut-prompt rows="3" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}"></textarea></label>
-      <fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${KIND_LABELS.map((entry) => `<label class="shelf-kind"><input type="checkbox" data-shelf-shortcut-kind="${entry.kind}"${DEFAULT_SHORTCUT_KINDS.includes(entry.kind) ? " checked" : ""}><span>${uiText(entry.label)}</span></label>`).join("")}</fieldset>
+      <fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${(Object.keys(KIND_LABELS) as ShelfItemKind[]).map((kind) => `<label class="shelf-kind"><input type="checkbox" data-shelf-shortcut-kind="${kind}"${DEFAULT_SHORTCUT_KINDS.includes(kind) ? " checked" : ""}><span>${uiText(KIND_LABELS[kind])}</span></label>`).join("")}</fieldset>
       <div class="shelf-form-actions">
         <button class="shelf-primary" type="submit" data-shelf-shortcut-save>${uiText("shelf.settings-ui.save-action")}</button>
         <button class="shelf-paper" type="button" data-shelf-shortcut-reset>${uiText("shelf.settings-ui.clear")}</button>
@@ -196,12 +196,12 @@ function shortcutsPane(model: ShelfSettingsUiModel): string {
 
 function guidePane(): string {
   const rows: readonly [string, string][] = [
-    ["shelf.settings-ui.guide-drop", "shelf.settings-ui.guide-drop-detail"],
-    ["shelf.settings-ui.guide-inputs", "shelf.settings-ui.guide-inputs-detail"],
-    ["shelf.settings-ui.guide-reads", "shelf.settings-ui.guide-reads-detail"],
-    ["shelf.settings-ui.guide-outputs", "shelf.settings-ui.guide-outputs-detail"],
-    ["shelf.settings-ui.guide-drag-out", "shelf.settings-ui.guide-drag-out-detail"],
-    ["shelf.settings-ui.guide-offline", "shelf.settings-ui.guide-offline-detail"],
+    [uiText("shelf.settings-ui.guide-drop"), uiText("shelf.settings-ui.guide-drop-detail")],
+    [uiText("shelf.settings-ui.guide-inputs"), uiText("shelf.settings-ui.guide-inputs-detail")],
+    [uiText("shelf.settings-ui.guide-reads"), uiText("shelf.settings-ui.guide-reads-detail")],
+    [uiText("shelf.settings-ui.guide-outputs"), uiText("shelf.settings-ui.guide-outputs-detail")],
+    [uiText("shelf.settings-ui.guide-drag-out"), uiText("shelf.settings-ui.guide-drag-out-detail")],
+    [uiText("shelf.settings-ui.guide-offline"), uiText("shelf.settings-ui.guide-offline-detail")],
   ];
   return `<div class="shelf-settings-block mw-settings-section__block">
       <button class="shelf-primary" type="button" data-shelf-try-sample>${uiText("shelf.settings-ui.try-sample-pdf-again")}</button>
@@ -209,7 +209,7 @@ function guidePane(): string {
     </div>
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.what-can-do")}</h3>
-      <dl class="shelf-guide-list">${rows.map(([key, value]) => `<div class="shelf-guide-row"><dt>${uiText(key)}</dt><dd>${uiText(value)}</dd></div>`).join("")}</dl>
+      <dl class="shelf-guide-list">${rows.map(([label, value]) => `<div class="shelf-guide-row"><dt>${label}</dt><dd>${value}</dd></div>`).join("")}</dl>
     </div>`;
 }
 

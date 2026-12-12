@@ -58,22 +58,23 @@ function keptSection(say: Say): string {
     attrs: { "data-keep-labels": JSON.stringify({ yours, latest, put, back, putName, backName }) },
   });
   const swapping = (value: string, kept: string, options: { long?: boolean; swapped?: boolean } = {}) => `<div class="mw-keep-stack" data-keep-pair><div data-keep-box>${field(value)}</div>${row(kept, options)}</div>`;
+  const fields = ["workbench.catalog-keep-edits.field-body", "workbench.catalog-keep-edits.field-title", "workbench.catalog-keep-edits.field-tags"];
   return section("kept", say("workbench.catalog-keep-edits.kept-value"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-keep-edits.changed-on-both-sides-yours-sits-under"), swapping(LATEST_KEPT, SHORT_KEPT))}
     ${specimen(say("workbench.catalog-keep-edits.once-put-back-the-same-slot-holds"), swapping(SHORT_KEPT, LATEST_KEPT, { swapped: true }))}
     ${specimen(say("workbench.catalog-keep-edits.you-had-cleared-this-field"), `<div class="mw-keep-stack">${field(LATEST_KEPT)}${renderKept({ who: yours, text: "", blankText: say("workbench.catalog-keep-edits.cleared-field"), action: { label: put, attrs: { "aria-label": putName } } })}</div>`)}
     ${specimen(say("workbench.catalog-keep-edits.most-crowded-long-text-folds-to-three"), swapping(LATEST_KEPT, LONG_KEPT, { long: true }))}
-    ${specimen(say("workbench.catalog-keep-edits.a-group-one-after-another"), `<div class="mw-keep-stack"><div class="mw-keep-stack" data-keep-group>${[0, 1, 2].map((index) => renderKept({ who: yours, text: say(SHORT_KEPT), rise: true, index, action: { label: put, attrs: { "aria-label": say("workbench.catalog-keep-edits.put-back-field", { field: say(["workbench.catalog-keep-edits.field-body", "workbench.catalog-keep-edits.field-title", "workbench.catalog-keep-edits.field-tags"][index]!) }) } } })).join("")}</div><div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-keep-edits.play-again"), variant: "secondary", attrs: { "data-keep-replay-group": "" } })}</div></div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.a-group-one-after-another"), `<div class="mw-keep-stack"><div class="mw-keep-stack" data-keep-group>${[0, 1, 2].map((index) => renderKept({ who: yours, text: say(SHORT_KEPT), rise: true, index, action: { label: put, attrs: { "aria-label": say("workbench.catalog-keep-edits.put-back-field", { field: say(fields[index]!) }) } } })).join("")}</div><div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-keep-edits.play-again"), variant: "secondary", attrs: { "data-keep-replay-group": "" } })}</div></div>`)}
   </div>`);
 }
 
 function stepDotSection(say: Say): string {
   const dot = () => renderStepDot({ label: say("workbench.catalog-keep-edits.step-has-changes") });
-  const steps = (names: readonly string[], current: number, dotted: readonly number[]) => `<nav class="functions-steps" aria-label="${say("workbench.catalog-keep-edits.note-steps")}" data-keep-steps>${names.map((name, index) => `<button type="button"${index === current ? ' aria-current="step"' : ""}><span>${index + 1}${dotted.includes(index) ? dot() : ""}</span>${say(name)}</button>`).join("")}</nav>`;
+  const steps = (names: readonly string[], current: number, dotted: readonly number[]) => `<nav class="functions-steps" aria-label="${say("workbench.catalog-keep-edits.note-steps")}" data-keep-steps>${names.map((name, index) => `<button type="button"${index === current ? ' aria-current="step"' : ""}><span>${index + 1}${dotted.includes(index) ? dot() : ""}</span>${name}</button>`).join("")}</nav>`;
   return section("step-dot", say("workbench.catalog-keep-edits.step-dot"), `<div class="mw-catalog__specimens">
-    ${specimen(say("workbench.catalog-keep-edits.a-change-on-another-step-the-dot"), `<div class="mw-keep-stack">${steps(["workbench.catalog-keep-edits.step-title", "workbench.catalog-keep-edits.step-body", "workbench.catalog-keep-edits.step-share"], 0, [2])}</div>`)}
-    ${specimen(say("workbench.catalog-keep-edits.on-two-steps"), `<div class="mw-keep-stack">${steps(["workbench.catalog-keep-edits.step-title", "workbench.catalog-keep-edits.step-body", "workbench.catalog-keep-edits.step-share"], 2, [0, 1])}</div>`)}
-    ${specimen(say("workbench.catalog-keep-edits.most-crowded-long-step-names"), `<div class="mw-keep-stack">${steps(["workbench.catalog-keep-edits.first-name-the-note-and-pick-a-folder", "workbench.catalog-keep-edits.then-write-the-body-and-add-tags", "workbench.catalog-keep-edits.finally-read-it-through-and-share"], 1, [0, 2])}</div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.a-change-on-another-step-the-dot"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.step-title"), say("workbench.catalog-keep-edits.step-body"), say("workbench.catalog-keep-edits.step-share")], 0, [2])}</div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.on-two-steps"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.step-title"), say("workbench.catalog-keep-edits.step-body"), say("workbench.catalog-keep-edits.step-share")], 2, [0, 1])}</div>`)}
+    ${specimen(say("workbench.catalog-keep-edits.most-crowded-long-step-names"), `<div class="mw-keep-stack">${steps([say("workbench.catalog-keep-edits.first-name-the-note-and-pick-a-folder"), say("workbench.catalog-keep-edits.then-write-the-body-and-add-tags"), say("workbench.catalog-keep-edits.finally-read-it-through-and-share")], 1, [0, 2])}</div>`)}
   </div>`);
 }
 

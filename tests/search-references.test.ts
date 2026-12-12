@@ -51,3 +51,16 @@ test("QEA-13 reference reads preserve cancellation instead of calling it an unav
   await rejected;
   assert.ok((await readReferences(f.access(person("a")), [{ kind: "goal", id: "g1" }]))[0], "a new valid read still succeeds");
 });
+
+test("a person can select any matching object beyond the first page of references", async t => {
+  const f = await fixture(t);
+  for (let i = 0; i < 10; i++) {
+    const id = "same" + i;
+    f.goals.set(id, { ...f.goals.get("g1")!, id, title: "重复名称" });
+  }
+  const query = { kinds: ["goal"], query: "重复名称" };
+  const all = await findReferenceCandidates(f.search, f.access(person("a")), query);
+  assert.deepEqual(all.candidates.map(item => item.id).sort(), Array.from({ length: 10 }, (_, i) => "same" + i));
+  const limited = await findReferenceCandidates(f.search, f.access(person("a")), { ...query, limit: 2 });
+  assert.equal(limited.candidates.length, 2);
+});

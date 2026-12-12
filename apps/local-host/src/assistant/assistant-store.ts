@@ -96,6 +96,8 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
+  /** Ended jobs actually included when this round started. */
+  delivered_jobs?: string[];
   run_id: string;
   /** This run's initial task included the Host's handover brief; its first user turn displays `text`. */
   handover?: true;
@@ -113,6 +115,7 @@ export interface StoredRound {
   memory_receipt?: string;
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
+  report_keys?: readonly string[];
 }
 
 
@@ -268,6 +271,16 @@ export class AssistantStore {
    * The person's open conversation in a project that a surface opened and in which no round has started yet (one statement, however many
    * conversations there are): a report whose round could not start is retried in it rather than in another one.
    */
+  startedReports(actorId: string, projectId: string, keys: readonly string[]): Map<string, StoredWork> {
+    const result = new Map<string, StoredWork>();
+    const rows = this.db.prepare(`SELECT w.body, k.value AS report_key
+      FROM assistant_works w JOIN assistant_rounds r ON r.work_id=w.work_id, json_each(r.body,'$.report_keys') k
+      WHERE w.actor_id=? AND json_extract(w.body,'$.scope.project_id')=?
+        AND k.value IN (SELECT value FROM json_each(?))`).all(actorId, projectId, JSON.stringify(keys));
+    for (const row of rows) result.set(String(row.report_key), readStoredWork(row.body));
+    return result;
+  }
+
   unstartedFrom(actorId: string, surface: string, projectId: string): StoredWork | null {
     const row = this.db.prepare(`SELECT body FROM assistant_works w WHERE actor_id=? AND archived=0 AND json_extract(body,'$.origin.surface')=?
       AND json_extract(body,'$.scope.project_id')=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds r WHERE r.work_id=w.work_id) ORDER BY updated_at DESC LIMIT 1`)

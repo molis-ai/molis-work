@@ -1,6 +1,6 @@
 import { ActionError, bindActionHandler, bindArtifactPreview, defineArtifactPreviewAction, nextPinnedVersion, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
 import type { BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
@@ -28,7 +28,8 @@ function markdownOf(payload: FixedPayload): string {
   const notes: string[] = [];
   for (const claim of payload.claims) {
     const marks = claim.cites.map(cite => { notes.push(`${notes.length + 1}. ${cite.title} (${cite.kind}, r${cite.revision})`); return `[${notes.length}]`; }).join("");
-    lines.push(`- ${claim.text}${marks ? " " + marks : ""}`);
+    const status = claim.supplied_by === "owner" ? t.text("work-brief.claim.owner") : !marks ? t.text("work-brief.claim.no-basis") : "";
+    lines.push(`- ${claim.text}${marks ? " " + marks : ""}${status ? " · " + status : ""}`);
   }
   if (payload.attention.length) lines.push("", ...payload.attention.map(item => `- ! ${item.why}`));
   if (payload.next.length) lines.push("", ...payload.next.map(option => `- → ${option.text}: ${option.why}`));

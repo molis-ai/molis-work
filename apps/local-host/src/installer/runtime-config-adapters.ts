@@ -2,7 +2,7 @@ import { installerErrors } from "./errors.js";
 import path from "node:path";
 
 import type { RuntimeAdapter, SupportedRuntimeId, DesiredConnection, ConfigInspection } from "./runtime-integration-contract.js";
-import { tomlString, extractTomlFamily, normalizeBlock, digest, replaceTomlFamily, parseJsonObject, objectOrEmpty, canonicalJson, replaceTopLevelJsonProperty, parseJsoncObject } from "./runtime-config-text.js";
+import { tomlString, extractTomlFamily, normalizeBlock, digest, replaceTomlFamily, parseJsonObject, objectOrEmpty, canonicalJson, editJsoncEntry, replaceTopLevelJsonProperty, parseJsoncObject } from "./runtime-config-text.js";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 
 const CODEX_ADAPTER: RuntimeAdapter = {
@@ -238,16 +238,13 @@ function connectOpenCodeConfig(contents: string | null, desired: DesiredConnecti
   const root = contents == null
     ? { $schema: "https://opencode.ai/config.json" }
     : parseJsoncObject(contents, "OpenCode 用户配置");
-  const mcp: Record<string, unknown> = { ...objectOrEmpty(root.mcp), "molis-work": desiredOpenCodeEntry(desired) };
-  return replaceTopLevelJsonProperty(contents, root, "mcp", mcp, { jsonc: true });
+  return editJsoncEntry(contents, root, "mcp", "molis-work", desiredOpenCodeEntry(desired));
 }
 
 function removeOpenCodeConfig(contents: string | null): string | null {
   if (contents == null) return null;
   const root = parseJsoncObject(contents, "OpenCode 用户配置");
-  const mcp = { ...objectOrEmpty(root.mcp) };
-  delete mcp["molis-work"];
-  return replaceTopLevelJsonProperty(contents, root, "mcp", mcp, { jsonc: true });
+  return editJsoncEntry(contents, root, "mcp", "molis-work");
 }
 
 function desiredPiEntry(desired: DesiredConnection): Record<string, unknown> {

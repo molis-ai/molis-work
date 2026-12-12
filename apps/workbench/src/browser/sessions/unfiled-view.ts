@@ -1,6 +1,6 @@
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ExternalSessionRow, ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_SUGGEST_MAX_GROUPS, EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS, type ExternalSessionRow, type ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
 import { formatActivityTime } from "./api.js";
 
 const uiText = globalThis.t;
@@ -83,10 +83,10 @@ export function pickSuggestBatchKeys(rows: readonly ExternalSessionRow[], live: 
     if (row.attribution.state !== "unfiled") continue;
     if (row.attribution.suggestion || live.has(row.session_key)) continue;
     const groupKey = row.directory || `single:${row.session_key}`;
-    if (!groups.has(groupKey) && groups.size >= 20) continue;
+    if (!groups.has(groupKey) && groups.size >= EXTERNAL_SESSION_SUGGEST_MAX_GROUPS) continue;
     groups.add(groupKey);
     keys.push(row.session_key);
-    if (keys.length >= 100) break;
+    if (keys.length >= EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS) break;
   }
   return keys;
 }

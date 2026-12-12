@@ -1,3 +1,4 @@
+import { ASSISTANT_USAGE_FORMAT } from "./assistant-usage-format.js";
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderAssistantPreferenceForms } from "./settings-assistant-preference-forms.js";
@@ -373,10 +374,11 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     const line = root.querySelector("[data-assistant-usage-today]");
     try {
       const { today } = await rulesApi("/usage");
+      ${ASSISTANT_USAGE_FORMAT}
       line.textContent = [
-        globalThis.t.text("workbench.assistant-usage.tokens", { count: today.input + today.output }),
-        globalThis.t.text("workbench.settings-assistant.token-breakdown", { input: today.input, output: today.output }),
-        today.cached_input && globalThis.t.text("workbench.settings-assistant.cached-count", { count: today.cached_input }),
+        subtotal(today),
+        globalThis.t.text("workbench.settings-assistant.token-breakdown", { input: marked(today.input, today.coverage.input), output: marked(today.output, today.coverage.output) }),
+        globalThis.t.text("workbench.settings-assistant.cached-count", { count: marked(today.cached_input, today.coverage.cached_input) }),
         globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds }),
         today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
       ].filter(Boolean).join(" · ");

@@ -1,7 +1,6 @@
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
 
-const FOUND = 50;
 const RECENT = 20;
 
 /** The rows as the page shows them: the number that was asked for is the one on a row that holds several operations. */
@@ -19,5 +18,5 @@ export function callDiagnosticsView(log: ActionCallLog | undefined, url: URL): P
   const text = (url.searchParams.get("call") ?? "").trim();
   if (text === "") return { call_query: { text, min_length: MIN_CALL_ID_PREFIX }, recent_calls: log?.recent(RECENT, { failedOnly: true }) ?? [] };
   const wanted = text.toLowerCase();
-  return { call_query: { text, min_length: MIN_CALL_ID_PREFIX, ...(text.length < MIN_CALL_ID_PREFIX ? {} : { matches: (log?.find(wanted, FOUND) ?? []).map(row => matched(row, wanted)) }) } };
+  return { call_query: { text, min_length: MIN_CALL_ID_PREFIX, ...(text.length < MIN_CALL_ID_PREFIX ? {} : { matches: (log?.find(wanted) ?? []).map(row => matched(row, wanted)) }) } };
 }

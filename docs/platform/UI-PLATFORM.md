@@ -73,14 +73,9 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 - `data-assistant-context` 属性：界面把自己的对象写在属性里，情境动作从那里读（属性值的形状是 `services/assistant` 合同里的 `AssistantSurfaceContext`）；
 - 传给插件客户端脚本的 `host` 对象（`translate`、`mountPluginClient` 等宿主能力）；
 - 存储键（`localStorage` 等）和浏览器自己的事件；
-- 跨标签页的 `BroadcastChannel`：目前只有一条，名字 `molis-work:model-ready`，由模型设置脚本（`apps/workbench/src/scripts/settings-models.ts`）在第一个能用的模型出现时发，开始使用页（`apps/workbench/src/scripts/context-onboarding.ts`）收；它是同名页面事件 `molis-work:model-ready` 的跨标签延伸，说明记在那个事件的登记项里。
+- 跨标签页通信使用 `BroadcastChannel`，与本页 DOM 事件分别登记。`scripts/settings-models.ts` 通过 `molis-work:model-ready` 通知 `scripts/context-onboarding.ts`。在 `apps/workbench/src/browser/` 下，`language-entry.ts` 使用 `molis-work-ui-language`，`account.ts` 和 `personal-account.ts` 使用 `molis-work-account`，`shell-event-stream.ts` 按会话共享事件流，`stale-signal.ts` 按主题通知数据失效。具体启用条件和降级路径见各入口。
 
-工作台客户端的片段文件共用一个函数作用域，片段之间可以直接读变量、直接调函数，绕过事件。把登记和代码对照后，已知没有守住「别的模块不碰主人的状态」的有两处（文件都在 `apps/workbench/src/scripts/client/`）。它们不是批准的例外，是待清的差距，清的时候把状态收进主人的文件、改成发 request 或听 announcement：
-
-- `navigation-surfaces`（原 `navigation-feed`，07-1 改名）：选中的 Feed 任务 `selectedFeedTask` 声明在 `bootstrap.ts`，读它的有 `documents-state.ts`；`setFeedTask` 定义在 `navigation-surfaces.ts`，却被 `events-primary.ts`、`events-secondary.ts` 直接调用，`events-primary.ts` 还直接给 `selectedFeedTask` 赋值，`tab-workspace.ts` 拿到的也是这个函数。
-- 选中记录 `selected` 声明在 `bootstrap.ts`，`documents-state.ts`、`editing-graph.ts` 直接读它，`immersive-navigation.ts` 经 `getSelected` 回调读它。
-
-其余的主人没有逐一核对过：登记写的是谁应该持有，不是已经证明只有它碰。
+工作台客户端的片段可能共用函数作用域。核对 `apps/workbench/src/scripts/client/` 的实际读写时，检查跨片段状态是否交给对应模块管理。需要其他模块操作时，向它发送 request 或订阅 announcement。登记说明预期归属，实际调用方需按当前入口核对。
 
 下面一条登记为公告、却有主人以外的文件在发。它同样是待清的差距，不是批准的例外；清的时候改成经主人发，或者改登记的种类：
 

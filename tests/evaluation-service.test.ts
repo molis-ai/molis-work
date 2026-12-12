@@ -231,6 +231,10 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
     ],
   };
 
+  await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, {
+    ...ec01Sample, sample_id: "ambiguous",
+    expectations: [ec01Sample.expectations[0]!, { ...ec01Sample.expectations[2]!, expectation_id: ec01Sample.expectations[0]!.expectation_id }],
+  }), /预期编号/);
   // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
   const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
   const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);

@@ -1,4 +1,5 @@
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { pagesBodyContent } from "./contract.js";
 import { pagesSchema } from "./schema.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 
@@ -6,6 +7,7 @@ interface ParagraphBlock {
   readonly index: number;
   readonly kind: string;
   readonly text: string;
+  readonly content: string;
 }
 
 export type PagesParagraphDiffKind = "equal" | "modified" | "added" | "removed";
@@ -47,13 +49,15 @@ export function extractPagesParagraphs(body: unknown): ParagraphBlock[] {
   const blocks: ParagraphBlock[] = [];
   doc.forEach((node, _offset, index) => {
     const text = nodesToMarkdown([node]).trim();
-    if (text) blocks.push({ index: index + 1, kind: node.type.name, text });
+    if (text || node.type.name !== "paragraph" || node.content.size > 0) {
+      blocks.push({ index: index + 1, kind: node.type.name, text, content: JSON.stringify(pagesBodyContent(node.toJSON())) });
+    }
   });
   return blocks;
 }
 
 function sameBlock(before: ParagraphBlock, after: ParagraphBlock): boolean {
-  return before.kind === after.kind && before.text === after.text;
+  return before.content === after.content;
 }
 
 /** Longest common subsequence of unchanged blocks. Ties skip a block from the earlier document first. */

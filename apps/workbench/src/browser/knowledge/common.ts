@@ -52,9 +52,10 @@ export const badge = (label: string, tone: string): HTMLSpanElement => {
 /** Who read a piece: the agent the Host named for the call when it did, otherwise the caller. */
 export function readerOf(receipt: KnowledgeReadReceipt): string {
   const name = receipt.agent || receipt.actor_id;
-  if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && !receipt.agent) return uiText.text("workbench.common.label");
-  if (/^assistant\b/u.test(name)) return uiText.text("workbench.common.assistant");
   if (receipt.audience === "mcp") return uiText.text("workbench.common.external-ai-clients") + " · " + name;
+  if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && !receipt.agent) return uiText.text("workbench.common.label");
+  // Only the Host's structured audit id for a local assistant round carries this identity.
+  if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && receipt.agent?.startsWith("assistant:")) return uiText.text("workbench.common.assistant");
   return name;
 }
 

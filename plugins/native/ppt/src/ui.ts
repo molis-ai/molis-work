@@ -123,7 +123,7 @@ export function renderPptWorkbench(_model: PptUiModel): string {
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
           <label class="ppt-field">${uiText("ppt.field.title")}<input class="mw-input" data-ppt-title autocomplete="off"></label>
-          <label class="ppt-field">${uiText("ppt.field.description")}<input class="mw-input" data-ppt-description autocomplete="off" placeholder="${uiText("ppt.field.optional")}"></label>
+          <label class="ppt-field">${uiText("ppt.field.description")}<textarea rows="2" class="mw-input" data-ppt-description autocomplete="off" placeholder="${uiText("ppt.field.optional")}"></textarea></label>
           <div class="ppt-colors">
             ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, "ppt.color.primary")}
             ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, "ppt.color.background")}

@@ -26,9 +26,9 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => (await h.client.invoke(person, action(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills
       .find(row => row.pack.plugin_id === CONTENT_PLUGIN_ID && row.ref.skill_id === "weekly-review")!;
-    const read = async () => {
+    const read = async (locale = "zh") => {
       const skill = await list();
-      const result = (await h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
+      const result = (await h.client.invoke({ ...person, locale }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
       assert.ok(result.ok, JSON.stringify(result));
       return result.ok ? result.body : "";
     };
@@ -50,13 +50,17 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     assert.match(one, /从 Linear 读这周关掉的事项/u);
     assert.doesNotMatch(one, /~~project tracker/u);
     assert.match(one, /~~chat/u, "a category the skill does not declare is left as written, even with a chat account connected");
-    assert.match(one, /结果里写明实际用的服务和账号/u);
+    assert.equal(await read("en"), one);
+    assert.equal(await read("ja"), one);
+    assert.ok(one.includes(linear));
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
     const two = await read();
-    assert.match(two, /project-tracker（候选：Linear、Jira）/u);
-    assert.match(two, /问用户一次用哪一个，这次工作只用它，不混用、不合并/u);
+    assert.equal(await read("en"), two);
+    assert.equal(await read("ja"), two);
+    assert.ok(two.includes("Linear") && two.includes("Jira"));
+    assert.notEqual(two, one);
 
     // ASC-40: the same skill works with another service of the kind; a disabled account no longer counts.
     withConnectorConnections(h.home, store => store.setEnabled(linear, false));

@@ -1,3 +1,4 @@
+import { ASSISTANT_USAGE_FORMAT } from "../../assistant-usage-format.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * The Assistant's 上下文 group (specs/visual-ui-experience §assistant-information, VUX-08/09): what the next Send carries
@@ -96,7 +97,7 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
  *   then what the Assistant can call now by provider, and what it cannot with its owner's reason. A plugin that carries the work keeps its own tools.
  */
 export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText, el, card, group, stack, paintBlock, keepFocus, api, environmentBlock, toolsBlock }) => {
-  let asked = "", held = null, at = 0, asking = false, last = null;
+  let asked = "", held = null, at = 0, asking = false, last = null, generation = 0;
   const count = (text, value) => globalThis.t.text(text, { n: value });
   // R8: the panel initially shows the existing 30-row preview and offers every subsequent page.
   const pageQuery = "/surroundings?page_size=30";
@@ -155,11 +156,13 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
   const surround = (work) => {
     last = work;
     const key = work ? work.work_id + ":" + work.revision + ":" + work.state : "";
-    if (!work) { asked = ""; held = null; paint(null, null); return; }
-    if (!asking && (key !== asked || (Date.now() - at > 15000 && side()?.checkVisibility()))) {
+    if (!work) { ++generation; asked = ""; asking = false; held = null; paint(null, null); return; }
+    if (key !== asked || (!asking && Date.now() - at > 15000 && side()?.checkVisibility())) {
+      const mine = ++generation;
+      if (key !== asked) held = null;
       asked = key; asking = true; at = Date.now();
-      api("/works/" + encodeURIComponent(work.work_id) + pageQuery).then((read) => { if (asked === key) { held = { id: work.work_id, read }; paint(work, read); } })
-        .catch(() => { at -= 12000; }).finally(() => { asking = false; });
+      api("/works/" + encodeURIComponent(work.work_id) + pageQuery).then((read) => { if (generation === mine) { held = { id: work.work_id, read }; paint(work, read); } })
+        .catch(() => { if (generation === mine) at -= 12000; }).finally(() => { if (generation === mine) asking = false; });
     }
     paint(work, held && held.id === work.work_id ? held.read : null);
   };
@@ -182,8 +185,7 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
  */
 export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ el, progress, box, current }) => {
   const number = (value) => Number(value).toLocaleString(document.documentElement.lang || undefined);
-  const MARK = { estimated: "workbench.assistant-side-context.estimated", partial: "workbench.assistant-side-context.partial", "partial-estimated": "workbench.assistant-side-context.partly-estimated" };
-  const tag = (coverage) => MARK[coverage] ? globalThis.t.text("workbench.assistant-side-context.coverage-mark", { mark: globalThis.t.text(MARK[coverage]) }) : "", marked = (value, coverage) => coverage === "unknown" ? globalThis.t.text("workbench.assistant-side-context.unavailable") : globalThis.t.text("workbench.assistant-side-context.marked-value", { value: number(value), mark: tag(coverage) });
+  ${ASSISTANT_USAGE_FORMAT}
   const row = (label, value, muted) => { const line = el("p", "assistant-usage-row" + (muted ? " is-muted" : "")); line.append(el("span", "", label), el("span", "mw-num", value)); return line; };
   const section = (title, ...rows) => { const part = el("div", "assistant-usage-part"); part.append(el("p", "assistant-block-sub", title), ...rows.filter(Boolean)); return part; };
   const paint = (work) => {
@@ -199,9 +201,12 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ el, progress, b
     const details = el("details", "assistant-usage");
     details.open = wasOpen ?? false;
     const title = globalThis.t.text("workbench.assistant-side-context.usage");
-    details.append(el("summary", "", usage ? title + " · " + globalThis.t.text("workbench.assistant-usage.tokens", { count: usage.tokens }) : title));
+    details.append(el("summary", "", usage ? title + " · " + subtotal(usage) : title));
     if (usage) {
       details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-usage.rounds", { count: usage.rounds })));
+      details.append(row(globalThis.t.text("workbench.assistant-side-context.inputs"), marked(usage.input, usage.coverage.input)),
+        row(globalThis.t.text("workbench.assistant-side-context.output"), marked(usage.output, usage.coverage.output)),
+        row(globalThis.t.text("workbench.assistant-side-context.cached-reads"), marked(usage.cached_input, usage.coverage.cached_input)));
       if (usage.unreported_rounds) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: usage.unreported_rounds })));
       if (work.delegated_by) details.append(el("p", "assistant-material-origin", globalThis.t.text("workbench.assistant-side-context.delegated-work-named", { title: work.delegated_by.title })));
     }
@@ -214,7 +219,7 @@ export const ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT = String.raw`({ el, progress, b
         row(globalThis.t.text("workbench.assistant-side-context.used"), used === null ? report ? globalThis.t.text("workbench.assistant-side-context.unavailable") : wait : marked(used, context.coverage) + (windowSize ? " / " + number(windowSize) + " · " + Math.min(100, Math.round(used / windowSize * 100)) + "%" : " · " + globalThis.t.text("workbench.assistant-side-context.window-size-not-available"))),
         where ? el("p", "assistant-material-origin", where) : null));
       details.append(!report ? section(globalThis.t.text("workbench.assistant-side-context.turn"), row(globalThis.t.text("workbench.assistant-side-context.inputs"), wait, true), row(globalThis.t.text("workbench.assistant-side-context.output"), wait, true)) : section(globalThis.t.text("workbench.assistant-side-context.turn"), row(globalThis.t.text("workbench.assistant-side-context.inputs"), marked(tokens.input, coverage.input)), row(globalThis.t.text("workbench.assistant-side-context.output"), marked(tokens.output, coverage.output)),
-        tokens.cached_input ? row(globalThis.t.text("workbench.assistant-side-context.cached-reads"), marked(tokens.cached_input, coverage.cached_input)) : null, tokens.cache_creation ? row(globalThis.t.text("workbench.assistant-side-context.cache-write"), marked(tokens.cache_creation, coverage.cache_creation)) : null,
+        tokens.cached_input !== undefined ? row(globalThis.t.text("workbench.assistant-side-context.cached-reads"), marked(tokens.cached_input, coverage.cached_input)) : null, tokens.cache_creation ? row(globalThis.t.text("workbench.assistant-side-context.cache-write"), marked(tokens.cache_creation, coverage.cache_creation)) : null,
         tokens.reasoning ? row(globalThis.t.text("workbench.assistant-side-context.reasoning"), number(tokens.reasoning)) : null,
         row(globalThis.t.text("workbench.assistant-side-context.cost"), typeof report.cost_usd === "number" && coverage.cost_usd !== "unknown" ? "$" + report.cost_usd.toFixed(4) + tag(coverage.cost_usd) : globalThis.t.text("workbench.assistant-side-context.unavailable"), typeof report.cost_usd !== "number"),
         report.unavailable_reason ? el("p", "assistant-material-origin", report.unavailable_reason) : null));

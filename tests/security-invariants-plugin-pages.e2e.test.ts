@@ -195,9 +195,9 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
   await child.waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('请重新点击')");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').length"), 0, "scripted input cannot start a native search without activation");
   const query = "Selected  file search phrase ".repeat(10) + "tail";
-  const find = async () => {
+  const find = async (term = query) => {
     await child.click(search);
-    await child.evaluate(`document.querySelector('${search}').value=${JSON.stringify(query)};document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await child.evaluate(`document.querySelector('${search}').value=${JSON.stringify(term)};document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
     await browser.waitFor("document.querySelector('[data-native-file-choice]')");
   };
   await find();
@@ -207,6 +207,12 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_choose_file').length"), 0, "BLIND-07: a synthetic click does not open the system file chooser");
   await browser.evaluate("document.querySelector('[data-native-file-choice]').click()");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 0, "a synthetic selection does not read bytes");
+  for (const term of ["山", "🌱"]) {
+    await browser.click("[data-native-file-cancel]");
+    await browser.waitFor("!document.querySelector('[data-native-file-picker]')");
+    await find(term);
+    assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').at(-1).input.query"), term);
+  }
   await browser.click("[data-native-file-choice]");
   await child.waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('ONLY_SELECTED_CONTENT')");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_read_selected_file').length"), 1);

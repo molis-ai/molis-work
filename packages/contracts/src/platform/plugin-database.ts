@@ -172,8 +172,8 @@ export interface PluginManifestDatabases {
 
 /**
  * An entry of the Home that holds an owner's data (docs/system/HOME-DATA.md), declared beside the code that opens it and listed
- * by the Host in one registry, which `uninstall --purge-user-data` removes in full. A plugin's library is the one its Manifest
- * declares (`databases.home`): the registry reads it from there, so its baseline is written once.
+ * by the Host in one registry, which `uninstall --purge-user-data` removes in full. This is a trusted platform port.
+ * Installed plugins declare `databases.partition` in the Manifest for their own partition only.
  */
 export interface HomeStoreDeclaration {
   /** Trusted owner replication factory; never supplied by a plugin Manifest or a network payload. */

@@ -233,6 +233,8 @@ export interface SearchIndexDocument {
   open: SearchOpenTarget | null;
   /** `context`: content came from the subject reader, so a caller must be able to read that kind to see it. */
   content_policy: "context" | "summary";
+  /** A reader failed for this revision. Keep the summary searchable and retry the context. */
+  context_pending?: true;
   /** The owner supplied only a partial original without a usable continuation. */
   content_truncated?: true;
 }
@@ -265,14 +267,14 @@ export interface SearchIndexQuery {
   limit: number;
 }
 export interface SearchIndexPort {
-  sources(): SearchIndexSourceRecord[];
+  sources(filter?: { project_id?: string | null; provider_id?: string }): SearchIndexSourceRecord[];
   source(sourceKey: string): SearchIndexSourceRecord | null;
   saveSource(record: SearchIndexSourceRecord): void;
   /** Removes the source and every document it indexed. */
   removeSource(sourceKey: string): number;
   removeProject(projectId: string): number;
-  /** `${kind}\u0000${object_id}` → revision, for one source. */
-  revisions(sourceKey: string): Map<string, string>;
+  /** `${kind}\u0000${object_id}` → revision, for one source, null while context is pending. */
+  revisions(sourceKey: string): Map<string, string | null>;
   count(sourceKey: string): number;
   upsert(documents: readonly SearchIndexDocument[]): void;
   remove(sourceKey: string, keys: readonly { kind: string; object_id: string }[]): void;

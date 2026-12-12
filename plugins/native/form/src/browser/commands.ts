@@ -272,10 +272,10 @@ const toDataset: Command = {
   async run(page) {
     await save(page);
     const sel = open(page);
-    const table = await page.request<FormFile>("GET", path(sel.id, "/results.csv"));
+    const table = await page.request<FormFile>("GET", path(sel.id, "/results.csv?dataset=true"));
     if (!table.count) { showNote(page, uiText.text("form.note.no-responses-dataset"), true); return; }
     window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "form", id: sel.id }, station: "dataset",
-      title: sel.title + " · " + uiText.text("form.result.response-word"), payload: { title: sel.title + " · " + uiText.text("form.result.response-word"), body: table.content.replace(/^﻿/, ""), url: "molis-source://form/" + encodeURIComponent(sel.id) },
+      title: sel.title + " · " + uiText.text("form.result.response-word"), payload: { title: sel.title + " · " + uiText.text("form.result.response-word"), body: table.content, url: "molis-source://form/" + encodeURIComponent(sel.id) },
       note: uiText.text("form.note.dataset-made", { count: table.count }) } }));
   },
 };

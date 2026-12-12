@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
@@ -42,7 +43,12 @@ export function todoText(item: TodoItem): string {
     item.important ? "重要：是（本人标记）" : "",
     item.status === "waiting" && item.waiting ? `在等：${[item.waiting.who, item.waiting.what].filter(Boolean).join("，")}${item.waiting.follow_up_on ? `；${item.waiting.follow_up_on} 跟进` : ""}` : "",
     item.notes ? `说明：\n${item.notes}` : "",
-    ...item.sources.map(source => `来源：${source.title}${source.reason ? `（${source.reason}）` : ""}${source.excerpt ? `\n  依据：${source.excerpt}` : ""}`),
+    ...item.sources.map(source => {
+      const reason = source.reason ? tryUiText("todo.source.reason", { reason: source.reason }) ?? `（${source.reason}）` : "";
+      const evidence = source.excerpt ? tryUiText("todo.source.evidence", { text: source.excerpt }) ?? `依据：${source.excerpt}` : "";
+      const title = tryUiText("todo.source.title-line", { title: source.title }) ?? `来源：${source.title}`;
+      return title + reason + (evidence ? "\n  " + evidence : "");
+    }),
     ...item.links.map(link => `关联：${link.title}${link.relation ? `（${link.relation}）` : link.outcome === "draft" ? "（草稿）" : link.outcome === "done" ? "（已完成的动作）" : ""}`),
     item.edited_fields.length ? `你手动改过：${item.edited_fields.map(field => FIELD[field] ?? field).join("、")}` : "",
   ];

@@ -508,7 +508,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flush = () => new Promise<boolean>((resolve, reject) => {
     scope.assertCurrent();
     draftsPrepared = false;
-    if (!childConnected) {
+    if (staticFrame || !childConnected) {
       resolve(false);
       return;
     }

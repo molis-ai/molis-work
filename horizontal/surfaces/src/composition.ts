@@ -114,6 +114,12 @@ export class SurfaceCompositionService {
     if ((input.form && !position.forms.includes(input.form)) || (input.subject && position.refuse.has(input.subject.kind))) {
       throw new ActionError("actions.input_invalid", "这个位置不接受该形态或对象");
     }
+    if (input.slot.kind === "home") {
+      if (!ports.homeLayouts) throw new ActionError("actions.forbidden", "首页只向本人开放");
+      const { layout } = await ports.homeLayouts.correct(input, ports, () => ports.now());
+      const items = homeLayoutRowOverridesAsCorrections(layout);
+      return { corrections_revision: items.length ? revisionFor(items) : "0" };
+    }
     return ports.corrections.correct(input, ports, () => ports.now());
   }
 

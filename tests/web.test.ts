@@ -343,7 +343,7 @@ function writeWebTestInstallation(homeDirectory: string, version: string): void 
 }
 
 
-test("Goal Tree applies the width chosen with its splitter", async (context) => {
+test("Goal Tree CSS lays out a pane at the supplied width", async (context) => {
   const layout = await readGoalTreeBrowserLayout();
   if (!layout) return context.skip("Headless Chrome is unavailable");
   assert.ok(Math.abs(layout.paneWidth - 519) <= 1, `expected 519px, received ${layout.paneWidth}px`);

@@ -145,14 +145,14 @@ export class AssistantMaterialAccess {
     const upstreamTruncated = attached.text?.truncated === true;
     const pages = attached.text?.pages ?? undefined;
     const noteParts: string[] = [];
-    if (pages) noteParts.push(`${pages} 页`);
-    if (chunked) noteParts.push(`共 ${chunks.length} 段`);
-    if (upstreamTruncated) noteParts.push("只取了前面一部分");
+    if (pages) noteParts.push(uiText.text("workbench.assistant-attachments.page-count", { count: pages }));
+    if (chunked) noteParts.push(uiText.text("workbench.assistant-attachments.chunk-count", { count: chunks.length }));
+    if (upstreamTruncated) noteParts.push(uiText.text("workbench.assistant-attachments.partial"));
     const note = noteParts.join(uiText.text("common.list.separator"));
     return {
       material_id: `file-${randomUUID()}`,
       kind: "file",
-      title: name + (note ? `（${note}）` : ""),
+      title: name + (note ? uiText.text("common.punctuation.in-parens", { value: note }) : ""),
       text: whole,
       file_attachment: attached.ref,
       explicit: true,

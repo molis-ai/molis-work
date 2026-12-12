@@ -1011,7 +1011,7 @@ async fn shelf_find_files(query: String) -> Result<Vec<ShelfFoundFile>, String> 
 
 fn shelf_find_files_blocking(query: String) -> Vec<ShelfFoundFile> {
     let needle = query.trim();
-    if needle.chars().count() < 2 {
+    if needle.is_empty() {
         return Vec::new();
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());

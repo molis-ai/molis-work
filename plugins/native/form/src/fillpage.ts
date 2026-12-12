@@ -116,14 +116,11 @@ export function formFillPageFilename(title: string): string {
   return [...base].slice(0, 80).join("") + localized("form.export.fill-suffix", " · 填写页.html");
 }
 
-/** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */
-export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmissionRecord[]): string {
+/** Keep column identity and answers independent of the spreadsheet's presentation and safety rules. */
+export function formResultsTable(form: FormRecord, submissions: readonly FormSubmissionRecord[]) {
   const columns = new Map<string, string>();
   for (const question of form.questions) columns.set(answerColumn(question), question.title || question.id);
   for (const submission of submissions) for (const question of submission.questions) columns.set(answerColumn(question), question.title || question.id);
-  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
-  // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
-  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@]/u.test(value) ? '"' + (/^[=+\-@]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
   const source = {
     preview: localized("form.try.label", "试填"),
     fill: localized("form.source.fill", "本机填写页"),
@@ -133,13 +130,23 @@ export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmi
     workflow: localized("form.source.workflow", "工作流提交"),
     plugin: localized("form.source.plugin", "插件提交"),
   } as const;
-  const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()].map(cell).join(",");
+  const keys = ["request_id", "submitted_at", "source", ...columns.keys()];
+  const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()];
   const rows = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).map(submission => {
     const answers = new Map(submission.questions.map(question => [answerColumn(question), submission.answers[question.id] ?? ""]));
     return [submission.request_id?.trim() || submission.id, submission.submitted_at, source[submission.source],
-      ...[...columns.keys()].map(key => answers.get(key) ?? "")].map(cell).join(",");
+      ...[...columns.keys()].map(key => answers.get(key) ?? "")];
   });
-  return "\ufeff" + [header, ...rows].join("\r\n") + "\r\n";
+  return { format: "form-results", keys, header, rows };
+}
+
+/** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */
+export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmissionRecord[]): string {
+  const { header, rows } = formResultsTable(form, submissions);
+  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
+  // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
+  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@]/u.test(value) ? '"' + (/^[=+\-@]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
+  return "\ufeff" + [header, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
 export function formResultsCsvFilename(title: string): string {

@@ -122,7 +122,7 @@
 | 对话栏（dialog column） | 输入框正上方、和它同宽的对话；上面一行小标题写这是对谁说的 | 对话 | 对话框标签、左栏 |
 | 要求（挂在对象上的） | 对一个对象（助理的后台任务、待办、Goal 等，按「提供方 + 对象」定位）逐条写明的、要它满足的事；每条自带「要不要本人认可」，改了字或改了这一项就升一个版本，之前的核对与认可不再算数。事实归 `modules/acceptance`（`specs/proactive-assistant/spec.md` §7.3.1、PWA-144～147） | 要求 | 验收标准（指这份记录时）、检查表 |
 | 交付版本 | 执行方说「这一版做好了」时记下的确切版本；每条要求按最后一次动到它的那一版来核，没动到的沿用上一轮 | 所核版本 | 最新版（指具体哪一版时） |
-| 核对（check） | 对一条要求、一个确切版本的一次检查记录：结论、方法、看到了什么、引用的证据。层级由平台算，不由报告方写：只有执行方自己的说明是「自述」，引用的命令回执与成果版本都查得到、确实属于这一版才是「机器核过」 | 工程检查、产品实操；只有自述、没有证据、证据过期、核错了对象、证据读不到、检查没通过 | 验证通过（没有层级时） |
+| 核对（check） | 针对一条要求和指定交付版本，记录报告方、方法、实际结果和引用证据。平台如实显示核对状态与差距，不分档 | 工程检查、产品实操、证据缺失或过期、对象不符、核对失败 | 自述档、机器核过档 |
 | 认可、退回 | 本人对一条要求的结论：认可是这一项在这一版上算数；退回可以附原因（不强制），这一项回到返工。只有本人自己的页面能做（S-acceptance-person-decides），执行成功、核验通过、本人认可是三种分开的读数 | 认可、退回；你已认可；已退回 · 在返工 | 验收通过（指单条要求时）、批准 |
 | 要求栏 | 事件卡上点「逐项审阅」后出现在工作面左侧的一栏：一条要求一张卡，在这里认可、退回、改要求；打开时助理对话框收起 | 逐项对照、逐项审阅 | 检查表面板、验收面板 |
 
@@ -132,7 +132,7 @@
 
 **动作（Action）**
 
-- 定义：一项已注册的操作。它有稳定身份（`capability_id` 加 `version`，要固定提供方时再加 `provider_id`）、类别、作用域、可调用者、所需权限、输入 schema 和可选的输出 schema，由一个提供方的处理器兑现。同一份定义供所有入口使用，入口之间只有可见范围和名称适配的差别。
+- 定义：一项已注册的操作。它有稳定身份（`ActionReference` 包含 `capability_id`，固定提供方时加 `provider_id`。`ActionSceneReference` 另含 `scene_id`、`version`、`provider_id`）、类别、作用域、可调用者、所需权限、输入 schema 和可选的输出 schema，由一个提供方的处理器兑现。同一份定义供所有入口使用，入口之间只有可见范围和名称适配的差别。
 - 类别（`ActionMetadata.kind`）：`query` 查询、`judgment` 判断、`operation` 操作、`navigation` 打开页面。作用域：`home` 或 `project`。可调用者（`audiences`）：`user`、`agent`、`workflow`、`mcp`、`plugin`。
 - 声明不授予权限。`permissions` 只写需要什么；实际授权来自安装授权与统一权限服务：外部 MCP 客户端要本人在「对外接入」里为它打开所在空间的开关，对外发送与删除另要本人对那一个动作的允许；内置 Agent 没有开关，按空间默认放行。
 - 提供方（`ActionProvider`）是 `system`、`plugin` 或 `mcp`（接入的外部 MCP 服务）。「提供方」只指这个；模型厂商叫「供应商」。
@@ -179,7 +179,7 @@
 
 **宿主能力（typed capability）与 Capability**
 
-- 定义：`HostCapabilityDescriptor`（`packages/contracts/src/platform/app-host.ts`）是注册表条目的引用，有 `capability_id`、`version`、`operation`（`query`、`command`、`wait`）。动作是带 `action` 元数据的 capability（`ActionDefinition extends HostCapabilityDescriptor`，`packages/contracts/src/platform/actions.ts`）；R8 删掉了不带 `action` 的 typed 宿主能力（`HostCapabilityDefinition`、`registerCapability`、插件的 `services.capabilities`），注册表里现在只有动作。
+- `HostCapabilityDescriptor`（`packages/contracts/src/platform/app-host.ts`）以 `capability_id` 标识能力，`operation` 为 `query` 或 `command`。`ActionDefinition` 在 `packages/contracts/src/platform/actions.ts` 中声明动作元数据。内核 `capability-registry.ts` 的 `capabilityKey` 按提供方、能力和项目区分登记。
 - 现状：宿主只有 `LocalHost.registerAction()`（`apps/local-host/src/local-host.ts`）一个登记口，进动作服务；`CapabilityRegistry`（`packages/kernel/src/capability-registry.ts`）只收带 `action` 的定义。Manifest 的 `capabilities.provides` 列的是自己提供的动作 id，插件经 `services.actions` 调别家的动作只问统一权限服务（`apps/local-host/src/plugin-actions-client.ts`，第 113 批 P 0b 删了 `consumes`）；动作写在 Manifest 的 `actions`。
 - 调用：一律经动作客户端（`LocalHost.actionClient` / `homeActionClient`）带写明主体（`principal`）的调用者走 `ActionService.invoke`（宿主策略、授权复查、输入输出合同、一次结算）；没有注册的 id 答 `actions.missing`。原先不带调用者的 `LocalHost.invoke()` 已在第 113 批 W1-e 删除。
 - 方向（2026-10-07 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「两套能力机制收敛」）：对外的只走动作。Goals 的十四个 typed 桥、隔离开发入口与 Agent、调度、工作区的宿主能力先后转成动作，R8「删 typed 通道」把定义类型、注册口和插件的 `services.capabilities` 一起删掉；注册表里没有 typed 条目由 `tests/typed-registry-inventory.test.ts` 核对。
@@ -426,7 +426,7 @@
 
 ### 3.3 内置插件的名字对照
 
-规则上 `plugin_id` 是 `io.molis.work.<project_plugin_id>`，目录和包名与 `project_plugin_id` 相同，界面 UI 声明（`UiContributionDeclaration`）里没有 `plugin_id`，登记时由平台按 Manifest 填（PG-098，2026-10-25）。下表列出全部 **20 个内置插件**，凡不规则的在最后一栏写明；表后第 1–4 条是跨插件的说明。（注：`成果 / artifacts` 现为平台模块 `modules/artifacts`，`Shelf / shelf` 现为平台部件 `modules/shelf`，`插件创作工作台 / plugin-builder` 现为平台自带入口 `horizontal/plugin-studio`，均不在此内置插件表中。）
+插件身份取 Manifest 的 `plugin_uuid`，目录名与包名只用于定位源码。界面 UI 声明（`UiContributionDeclaration`）里没有 `plugin_id`，登记时由平台按 Manifest 填（PG-098，2026-10-25）。下表列出全部 **20 个内置插件**，凡不规则的在最后一栏写明；表后第 1–4 条是跨插件的说明。（注：`成果 / artifacts` 现为平台模块 `modules/artifacts`，`Shelf / shelf` 现为平台部件 `modules/shelf`，`插件创作工作台 / plugin-builder` 现为平台自带入口 `horizontal/plugin-studio`，均不在此内置插件表中。）
 
 | `project_plugin_id` | `manifest.name` | 界面显示名 | 不规则之处 |
 | --- | --- | --- | --- |
@@ -446,7 +446,7 @@
 | `form` | Forms | Forms | id 单数，名称复数 |
 | `dataset` | Dataset | Dataset | |
 | `ppt` | PPT | PPT | |
-| `workflows` | 工作流程 | 工作流程 | Manifest 的 `plugin_id` 是 `io.molis.work.native.workflows`，比其他插件多一段 `.native.`（表后第 1 条） |
+| `workflows` | 工作流程 | 工作流程 | 插件 UUID 见表后第 1 条 |
 | `issues` | Issue | Issue | |
 | `risk` | 风险 | 风险 | |
 | `work-brief` | Work Brief | Work Brief | |
@@ -455,7 +455,7 @@
 
 表外的几处不规则：
 
-1. **Manifest 的 `plugin_id` 多一段 `.native.`**：只有工作流程（`plugins/native/workflows/src/model.ts:7`）。它是安装记录、事件订阅、发行物留存和提示词覆盖（`owner_id`，`plugins/native/workflows/src/prompts.ts:5`）的键，改名属 R-B8（2026-10-26 已定不做，见 R-C）。
+1. 工作流程的插件 UUID 为 `738c293f-f4f6-4752-9526-2580d65c2ae4`（`plugins/native/workflows/src/model.ts` 的 `WORKFLOWS_PLUGIN_ID`）。安装、事件订阅和提示词归属以稳定身份为准。
 2. **UI 声明里不写 `plugin_id`（PG-098，2026-10-25 已改）**：原来 5 个插件共 16 个描述写成 `io.molis.work.native.<x>`，而它们的 Manifest 是 `io.molis.work.<x>`，构建期装配的插件没有一致性检查，所以没被发现。现在插件写的 `UiContribution.descriptor` 是 `UiContributionDeclaration`，没有 `plugin_id`；平台登记时按受信任的 Manifest 填（`ownedContribution`：`ui:register` 用安装上下文的 `plugin_id`，内置的 `registration.workbench.contributions` 用登记项的 `manifest.plugin_uuid`），声明自己带 `plugin_id` 一律拒绝（`declaresOwner`）。所以不再有「描述里的身份与 Manifest 不一致」这件事，R-A9 作废。
 3. **存量成果版本里记着旧的生产者**：宿主时代 Feed 的出站规则自己写生产者 `FEED_ARTIFACT_PRODUCER`：版本 `0.0.0`、签名 `native:feed`，`plugin_id` 在 10-25（`6cac075ed`）之前是 `io.molis.work.native.feed`，之后是 `io.molis.work.feed`。RAC-510（2026-10-27，批 C）之后 Feed 经 `services.artifacts.join` 写，生产者由平台按 Feed 的 Manifest 盖（`io.molis.work.feed`、跟随产品版本——当时为 `0.3.0`，N34 后已复位为 `0.1.0`、`official-feed-binding`），类型对照 `artifacts.produces` 检查，`FEED_ARTIFACT_PRODUCER` 已删。生产者存在成果表的 `producer_plugin_id`、`producer_binding_signature`（`modules/artifacts/src/repository.ts:52`），所以存量还是旧值，改存量属 R-B9。
 4. **贡献 id（`contribution_id`）不是插件 id**：多数内置插件的贡献 id 以 `io.molis.work.native.<x>.` 开头（如 `io.molis.work.native.todo.ui.v1`，`plugins/native/todo/src/ui.ts:4`）。这是贡献 id 的命名空间，不要拿它推 `plugin_id`；它不在改名范围内。

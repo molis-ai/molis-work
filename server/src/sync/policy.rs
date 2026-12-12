@@ -3,6 +3,10 @@ use crate::validation::{integer, string};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+// PUT /v1/policy, as declared in contracts/modules/sync-replication.
+const MAX_SELECTIONS: usize = 1000;
+const ID_BYTES: usize = 500;
+
 pub(super) struct PolicyUpdate {
     pub revision: i64,
     pub value: Value,
@@ -22,7 +26,7 @@ impl PolicyUpdate {
             .as_array()
             .ok_or(Failure(400, "INVALID_SELECTIONS"))?;
         require(
-            selections.len() <= 1000 && revision < 9_007_199_254_740_991,
+            selections.len() <= MAX_SELECTIONS && revision < 9_007_199_254_740_991,
             400,
             "POLICY_LIMIT",
         )?;
@@ -32,8 +36,8 @@ impl PolicyUpdate {
         for selection in selections {
             require(selection.is_object(), 400, "INVALID_OBJECT")?;
             let (plugin, collection) = (
-                string(selection, "plugin_uuid", 500)?,
-                string(selection, "collection_id", 500)?,
+                string(selection, "plugin_uuid", ID_BYTES)?,
+                string(selection, "collection_id", ID_BYTES)?,
             );
             require(
                 identities.insert((plugin, collection)),

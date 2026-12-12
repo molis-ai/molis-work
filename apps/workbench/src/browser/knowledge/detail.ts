@@ -1,3 +1,4 @@
+import { keywordFields } from "./keyword-fields.js";
 import type { KnowledgeCardRecord, KnowledgeEditableField, KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { button, count, el, readerOf, when } from "./common.js";
 
@@ -15,18 +16,16 @@ export interface KnowledgeDetailHost {
 const FIELDS = (): Array<{ field: KnowledgeEditableField; label: string }> => [
   { field: "title", label: uiText.text("workbench.knowledge-detail.title") }, { field: "brief", label: uiText.text("workbench.knowledge-detail.brief") }, { field: "keywords", label: uiText.text("workbench.knowledge-detail.keyword") },
 ];
-const shown = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string => field === "keywords" ? card.keywords.join(uiText.text("common.list.separator")) : card[field];
 const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): string | null => {
   const value = card.suggestion?.[field];
   if (value === undefined) return null;
   return Array.isArray(value) ? value.join(uiText.text("common.list.separator")) : value;
 };
-const keywordsOf = (text: string): string[] => text.split(/[,，、;；\n]/u).map(word => word.trim()).filter(Boolean);
 /**
  * What the person typed into a card and has not saved, by piece: the card is drawn again when its exclusion changes, a suggestion
  * is adopted or the page refreshes, and their words come back with it.
  */
-const drafts = new Map<string, Partial<Record<KnowledgeEditableField, string>>>();
+const drafts = new Map<string, Partial<Pick<KnowledgeCardRecord, KnowledgeEditableField>>>();
 const draftKey = (card: KnowledgeCardRecord) => card.subject.kind + "\u0000" + card.subject.id;
 
 /**
@@ -36,6 +35,7 @@ const draftKey = (card: KnowledgeCardRecord) => card.subject.kind + "\u0000" + c
 export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHost): HTMLElement {
   const box = el("div", "knowledge-detail");
   box.dataset.knowledgeDetail = "";
+  if (card.unstructured_reply) box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.original-reply")));
   if (card.state === "failed") {
     const failed = el("div", "knowledge-failed");
     const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
@@ -48,20 +48,34 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
   if (card.excluded && card.state === "pending") box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.pieces-kept-agents-not-organized-organized-once-agents")));
   if (card.state === "missing") box.append(el("p", "settings-muted", uiText.text("workbench.knowledge-detail.piece-not-project-s-catalog-now-moved-switched")));
   const form = el("form", "knowledge-fields");
-  const inputs = new Map<KnowledgeEditableField, HTMLInputElement | HTMLTextAreaElement>();
+  const inputs = new Map<KnowledgeEditableField, () => string | string[]>();
   const unsaved = drafts.get(draftKey(card)) ?? {};
-  const dirty = () => { if ([...inputs].some(([field, input]) => input.value !== shown(card, field))) box.dataset.knowledgeDirty = ""; else delete box.dataset.knowledgeDirty; };
+  const dirty = () => {
+    if ([...inputs].some(([field, read]) => JSON.stringify(read()) !== JSON.stringify(card[field]))) box.dataset.knowledgeDirty = "";
+    else delete box.dataset.knowledgeDirty;
+  };
   for (const { field, label } of FIELDS()) {
-    const row = el("label", "knowledge-field");
+    const row = el(field === "keywords" ? "div" : "label", "knowledge-field");
     const head = el("span", "knowledge-field-head", label);
     if (card.edited.includes(field)) head.append(el("span", "knowledge-mark", uiText.text("workbench.knowledge-detail.edited")));
-    const input = field === "brief" ? el("textarea", "mw-textarea") : el("input", "mw-input");
-    if (input instanceof HTMLTextAreaElement) input.rows = 3;
-    input.value = unsaved[field] ?? shown(card, field);
-    input.dataset.knowledgeField = field;
-    input.addEventListener("input", () => { drafts.set(draftKey(card), { ...drafts.get(draftKey(card)), [field]: input.value }); dirty(); });
-    inputs.set(field, input);
-    row.append(head, input);
+    row.append(head);
+    const changed = () => {
+      drafts.set(draftKey(card), { ...drafts.get(draftKey(card)), [field]: inputs.get(field)!() });
+      dirty();
+    };
+    if (field === "keywords") {
+      const words = el("div");
+      inputs.set(field, keywordFields(() => { const input = el("textarea"); words.append(input); return input; }, label, unsaved.keywords ?? card.keywords, changed));
+      row.append(words);
+    } else {
+      const input = field === "brief" ? el("textarea", "mw-textarea") : el("input", "mw-input");
+      if (input instanceof HTMLTextAreaElement) input.rows = 3;
+      input.value = unsaved[field] ?? card[field];
+      input.dataset.knowledgeField = field;
+      input.addEventListener("input", changed);
+      inputs.set(field, () => input.value);
+      row.append(input);
+    }
     const proposal = suggested(card, field);
     if (proposal !== null) {
       const line = el("div", "knowledge-suggestion");
@@ -91,10 +105,10 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
   form.addEventListener("submit", event => {
     event.preventDefault();
     const change: Record<string, unknown> = {};
-    for (const [field, input] of inputs) {
-      const value = input.value.trim();
-      if (value === shown(card, field)) continue;
-      change[field] = field === "keywords" ? keywordsOf(value) : value;
+    for (const [field, read] of inputs) {
+      const raw = read();
+      const value = typeof raw === "string" ? raw.trim() : raw;
+      if (JSON.stringify(value) !== JSON.stringify(card[field])) change[field] = value;
     }
     if (!Object.keys(change).length) { host.toast(uiText.text("workbench.knowledge-detail.no-changes")); return; }
     void save(change, uiText.text("workbench.knowledge-detail.saved"));
@@ -125,11 +139,15 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     for (const key of ["title", "brief", "keywords"] as const) {
       if (Object.hasOwn(change, key)) previous[key] = key === "keywords" ? [...card.keywords] : card[key];
     }
+    const submitted = drafts.get(draftKey(card));
     try {
       const saved = await host.api<KnowledgeCardRecord>("/edit", { subject: card.subject, ...change });
       // What was saved, or given back to organizing, is no longer a draft; what else the person typed stays one.
       const left = { ...drafts.get(draftKey(card)) };
-      for (const field of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) delete left[field as KnowledgeEditableField];
+      for (const key of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) {
+        const field = key as KnowledgeEditableField;
+        if (allowUndo && left[field] === submitted?.[field]) delete left[field];
+      }
       if (Object.keys(left).length) drafts.set(draftKey(card), left); else drafts.delete(draftKey(card));
       host.replaced(saved);
       host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.control.undo"), false) : undefined);

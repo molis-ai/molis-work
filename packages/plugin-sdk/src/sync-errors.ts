@@ -1,14 +1,10 @@
 import { ACTION_ERROR_CODE, ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 
-const kinds = {
-  sync_invalid: 'invalid', sync_unsupported: 'invalid', sync_scope: 'forbidden', sync_conflict: 'conflict',
-  sync_dependencies: 'conflict', sync_busy: 'conflict', sync_limit: 'too_large', sync_unavailable: 'unavailable',
-} as const;
-const errors = defineErrorCodes("plugin", kinds);
+const errors = defineErrorCodes("plugin", SYNC_ERROR_KINDS);
 
 export function syncError(kind: SyncFailureReason, reason: `${string}.${string}`, details?: Readonly<Record<string, unknown>>): ActionError {
-  return errors[`sync_${kind}`](reason, {...details, reason, sync_waiting: kind === 'dependencies'});
+  return errors[`sync_${kind}`](reason, {...details, reason, sync_waiting: syncWaitsForDependencies(kind)});
 }
 
 export function syncRefusalReason(error: unknown): `${string}.${string}` | undefined {
@@ -24,9 +20,9 @@ export function syncFailureCode(error: unknown, fallback: string): string {
 
 /** Each plugin keeps its error words under its own locale prefix. The reason is also safe to keep in a journal. */
 export function definePluginSyncErrors<Owner extends string>(owner: Owner) {
-  const errors = defineErrorCodes(owner, kinds);
+  const errors = defineErrorCodes(owner, SYNC_ERROR_KINDS);
   return (kind: SyncFailureReason, reason: `${Owner}.error.${string}`): ActionError =>
-    errors[`sync_${kind}`](reason, {reason, sync_waiting: kind === "dependencies"}, {key: syncReasonTextKey(reason)});
+    errors[`sync_${kind}`](reason, {reason, sync_waiting: syncWaitsForDependencies(kind)}, {key: syncReasonTextKey(reason)});
 }
 
 export function syncReasonTextKey(reason: string): string {

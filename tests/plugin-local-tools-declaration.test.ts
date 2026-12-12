@@ -21,6 +21,8 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
   const many = (count: number) => Array.from({ length: count }, (_, index) => ({ tool_id: `tool-${index}`, binaries: ["x"] }));
   const expanded = { ...TOOLS, tools: [...many(33), { tool_id: "extra", binaries: ["a", "b", "c", "d", "e"] }], directories: Array.from({ length: 25 }, (_, index) => `/opt/${index}`) };
   assert.deepEqual(parsePluginManifest(manifest(expanded)).local_tools, expanded);
+  const japanese = { ...TOOLS, tools: [{ tool_id: "viewer", binaries: ["查看器"] }], directories: ["~/文書/bin"] };
+  assert.deepEqual(parsePluginManifest(manifest(japanese)).local_tools, japanese);
   for (const [declared, mentions, permissions] of [
     [[], /local_tools 必须为对象/u],
     [{ ...TOOLS, spawn: true }, /local_tools 不认这些字段：spawn/u],

@@ -80,6 +80,18 @@ export class PptStore {
     return fromRow(row, this.partition);
   }
 
+  createOnce(title: string, requestId?: string): PptRecord {
+    if (!requestId) return this.create({ title });
+    return this.atomically(() => {
+      const key = "create:" + requestId;
+      const prior = this.db.get("SELECT target_id FROM presentation_copies WHERE request_id = ?", [key]);
+      if (prior) return this.get(String(prior.target_id));
+      const made = this.create({ title });
+      this.db.run("INSERT INTO presentation_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", [key, "", made.id, made.updated_at]);
+      return made;
+    });
+  }
+
   create(input: PptCreate): PptRecord {
     const now = new Date().toISOString();
     const record: PptRecord = {
@@ -229,7 +241,11 @@ function sameSlide(a: PptSlide, b: PptSlide): boolean {
  * slide both changed is kept twice (the person's, then the other as a marked copy), and every slide is stamped.
  */
 function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): PptSlide[] {
-  const body = normalizeSlides(input);
+  const prior = new Map(current.map(slide => [slide.id, slide]));
+  const body = normalizeSlides(input).map(({ copy_of: _copy, ...slide }) => {
+    const old = prior.get(slide.id);
+    return old?.copy_of && sameSlide(old, slide) ? { ...slide, copy_of: old.copy_of } : slide;
+  });
   // A slide sent without an id is new: the id the store gives it counts as edited.
   const fresh = body.filter((_, index) => !input[index]?.id).map(slide => slide.id);
   const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameSlide, bothChanged: "keep_both", newId: () => crypto.randomUUID() }).items;

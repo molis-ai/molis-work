@@ -6,6 +6,7 @@ import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/s
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { subjectRange } from "./route-actions.js";
+import { codingSavedHistoryPage } from "./saved-history-view.js";
 import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
@@ -36,6 +37,10 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const intent = saved === null ? undefined : (JSON.parse(saved) as { intent?: string }).intent;
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`状态：${record.state}${intent ? `；下一轮方式：${intent}` : ""}`, summary];
+  // A copied session keeps its historical requests and answers even before it has a local runtime binding.
+  for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
+    lines.push("", ...run.messages.filter(message => message.role === "user" || message.role === "assistant").map(message => message.text));
+  }
   if (record.runtime_session_id) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, actions = codingActions(a.context, beforeWrite);
     const snapshot = await actions.invoke(agent.readSession, [session]);

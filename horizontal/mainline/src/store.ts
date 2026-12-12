@@ -13,7 +13,7 @@ import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult, type Ho
 /** The mainline's tables in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. No version. */
 export const MAINLINE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/mainline", schema: `
 CREATE TABLE IF NOT EXISTS mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
-  name TEXT, source_kind TEXT, source_id TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+  name TEXT, source_kind TEXT, source_id TEXT, converting_to TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner_actor_id, project_id, item_id),
   CHECK ((name IS NULL) != (source_kind IS NULL)), CHECK ((source_kind IS NULL) = (source_id IS NULL)));
 CREATE UNIQUE INDEX IF NOT EXISTS mainline_items_source ON mainline_items (owner_actor_id, project_id, source_kind, source_id) WHERE source_kind IS NOT NULL;
@@ -153,6 +153,17 @@ export class MainlineStore {
     return this.write(arrangement => { placeInGroup(arrangement, item.item_id, groupId); this.insert(item); return item; });
   }
 
+  /** Pin the source kind and original name across a lost answer. A retry uses the same source request. */
+  beginConversion(itemId: string, kind: string): string {
+    return homeTransaction(this.db, () => {
+      const name = this.readConversionName(itemId);
+      const result = this.db.prepare("UPDATE mainline_items SET converting_to = ? WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND (converting_to IS NULL OR converting_to = ?)")
+        .run(kind, this.actorId, this.projectId, itemId, kind);
+      if (!result.changes) throw mainlineErrors.conflict("这件事项正在转换，请先完成原来的转换", { current: this.read() });
+      return name;
+    });
+  }
+
   /** An object made into an item; one it already became is given back, wherever it is. */
   createFromSource(source: ActionSubject, groupId?: string): { item: WorkItem; created: boolean } {
     if (source.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能再设为事项");
@@ -171,7 +182,7 @@ export class MainlineStore {
     return this.write(() => {
       this.readConversionName(itemId);
       if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", { current: this.read() });
-      this.db.prepare("UPDATE mainline_items SET name = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+      this.db.prepare("UPDATE mainline_items SET name = NULL, converting_to = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
         .run(source.kind, source.id, this.actorId, this.projectId, itemId);
       return this.item(itemId)!;
     });
@@ -185,7 +196,9 @@ export class MainlineStore {
       if (item.source) throw new ActionError("actions.input_invalid", "由对象变成的事项，名字向来源读，不在这里改");
       const next = checkedName(name);
       if (next === item.name) return;
-      this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(next, this.actorId, this.projectId, itemId);
+      const result = this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND converting_to IS NULL")
+        .run(next, this.actorId, this.projectId, itemId);
+      if (!result.changes) throw mainlineErrors.conflict("这件事项正在转换，请完成转换后到来源中改名", { current: this.read() });
       this.saveArrangement(revision, arrangement);
     });
   }

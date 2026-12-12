@@ -103,6 +103,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number
  */
 export class AssistantOffers {
   constructor(private readonly ports: OfferPorts) {}
+  private readonly placing = new Map<string, Promise<{ work_id: string; card: AssistantCard }>>();
 
   async recordOffer(work: StoredWork, offer: AgentActionOffer & Pick<AssistantPreparedCard, "choices">, views: readonly ActionView[],
     page?: Pick<StoredCard, "from" | "source_object" | "materials" | "runs_as">, beforeSave?: () => void): Promise<{ offer_id: string }> {
@@ -120,18 +121,28 @@ export class AssistantOffers {
    * placed once per page message; nothing runs until the person clicks it, and no model round starts.
    */
   async offerFromPage(input: AssistantPageCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
+    const key = JSON.stringify([this.ports.actorId, caller.project_ref.project_id, input?.message_id]);
+    const pending = this.placing.get(key);
+    if (pending) return pending;
+    const placement = this.placeFromPage(input, caller, key);
+    this.placing.set(key, placement);
+    try { return await placement; }
+    finally { this.placing.delete(key); }
+  }
+
+  private async placeFromPage(input: AssistantPageCardInput, caller: OfferCaller, key: string): Promise<{ work_id: string; card: AssistantCard }> {
     const messageId = String(input?.message_id ?? "");
     if (!/^[A-Za-z0-9-]{8,80}$/.test(messageId)) throw this.ports.fail("assistant.invalid", "页面消息标识无效");
     const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const source = input.source && typeof input.source.surface === "string" && input.source.surface.trim()
-      ? { surface: cutHead(input.source.surface.trim(), 120), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: cutHead(input.source.title.trim(), 120) } : {}) }
+      ? { surface: cutHead(input.source.surface.trim(), 120), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: input.source.title.trim() } : {}) }
       : null;
     if (!source) throw this.ports.fail("assistant.invalid", "需要说明来自哪个页面");
     if (isExternalSessionSurface(source) || isExternalSessionObject(card.source_object)) {
       throw this.ports.fail("assistant.unsupported", "外部会话内容只限单轮带入，不能存成长期保留的操作卡");
     }
     // The same message places its card once: a second delivery shows the first.
-    const placed = this.ports.store.setting(this.ports.actorId, `page-card:${messageId}`);
+    const placed = this.ports.store.setting(this.ports.actorId, `page-card:${key}`);
     if (placed) {
       const { work_id, card_id } = JSON.parse(placed) as { work_id: string; card_id: string };
       return { work_id, card: cardView(this.ports.store.card(work_id, card_id)) };
@@ -158,7 +169,7 @@ export class AssistantOffers {
       this.ports.store.relations.link(identity(work), input.work_id ? "material" : "origin", { kind: card.source_object.kind, id: card.source_object.id,
         revision: version === undefined || version === null ? null : String(version) }, `来自「${source.title ?? source.surface}」页面的操作卡`);
     }
-    this.ports.store.setSetting(this.ports.actorId, `page-card:${messageId}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
+    this.ports.store.setSetting(this.ports.actorId, `page-card:${key}`, JSON.stringify({ work_id: work.work_id, card_id: offer_id }));
     return { work_id: work.work_id, card: cardView(this.ports.store.card(work.work_id, offer_id)) };
   }
 

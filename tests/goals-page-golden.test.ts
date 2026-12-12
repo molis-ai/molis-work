@@ -535,7 +535,7 @@ for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.en
       assert.match(goalsDoc, new RegExp(`data-board-view="${spec.boardView}"`, "u"), `${key}: framed Goals preserves board view`);
       assert.ok(goalsDoc.includes('id="molis-work-data"'), `${key}: Goals bootstrap JSON stays inside its inert plugin document`);
       if (spec.goalId) {
-        assert.ok(goalsDoc.includes(`data-goal-id="${spec.goalId}"`), `${key}: selected Goal ${spec.goalId} is present in framed Goals`);
+        assert.ok(goalsDoc.includes(`data-select-goal="${spec.goalId}" aria-pressed="true"`), `${key}: selected Goal ${spec.goalId} is pressed in framed Goals`);
       }
     } else if (name === "document-missing") {
       assert.equal(whole, "(none)", `${key}: missing Goal document fragment returns (none)`);

@@ -195,9 +195,10 @@ export class AssistantRoundMaterials {
       dynamic.push(...chunked({ title: "用户收回的子任务" }, "taken-back", ["用户把下面的子任务收回到这项工作，它们已停下，已产出的成果保留：",
         ...lines].join("\n")));
     }
-    // Background work it started: those still running, and those that ended since its latest round began.
+    // Background work it started and any ending not delivered in a started round.
+    const deliveredJobs: string[] = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
-    const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
+    const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "后台任务" }, "jobs", jobs));
     dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
@@ -303,7 +304,7 @@ export class AssistantRoundMaterials {
         dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
-      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
+      return { deliveredJobs, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

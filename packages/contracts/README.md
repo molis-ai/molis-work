@@ -4,7 +4,7 @@
 
 让 Module、Host、Plugin 和 App 通过一致的输入输出协作。这里提供真实的公共类型、schema 和解析规则，而不是功能实现。
 
-包名：`@molis-ai/molis-work-contracts`。面向插件作者与平台共用的公开合同包（当前导出的 [package.json](package.json) `exports` 共 100 个 key / 99 个子路径，零工作区依赖）。
+包名：`@molis-ai/molis-work-contracts`。面向插件作者与平台共用的公开合同包（公开入口见 [package.json](package.json) 的 `exports`，零工作区依赖）。
 
 
 Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plugin` 导出，`PluginStartContext.provider_id` 区分公共提供方与安装身份；`services.artifacts` 可缺省，Home 没有项目成果服务。`BoundActionClient.invoke` 支持仅限可信 Host 的控制参数，保留父子取消和 beforeEffect 授权链，页面来源通过 `page_context` 单独传递。详见 [作者合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
@@ -47,7 +47,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 
 ## 接入与边界
 
-公共子路径以 [package.json](package.json) 的 `exports`（100 个 exports key / 99 个子路径）为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
+公共子路径以 [package.json](package.json) 的 `exports`为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
 
 工作区依赖：无。其他运行依赖见 [package.json](package.json)。
 
@@ -96,7 +96,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 `ProjectReplicaDefinition.beforeClear` 在目标事务内、删除任何 owner 行之前校验刚读取的本机事实，替换与墓碑都须经过；不授予执行权限。`ProjectReplicaTable.journalColumns` 可把 UPDATE 日志限定在已声明的内容列，INSERT/DELETE 仍保留。owner 的 `restore` 只能消费同事务捕获一次的本机状态，不能从网络恢复运行绑定。
 
-- 负责：Module、Service、Platform 的公开合同子路径（100 个 exports key / 99 个子路径）：类型、schema 与负载解析规则（Manifest 的解析、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
+- 负责：Module、Service、Platform 的公开合同子路径：类型、schema 与负载解析规则（Manifest 的解析、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
 - 不负责：业务实现、数据库、网络客户端、App 或插件实现。
 - 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入），各子路径见 `package.json` 的 `exports`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
@@ -114,9 +114,9 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
   - 公开合同的动作（`services/*`、`modules/*` 和共享帮手）要留手写接口，schema 包 `inputSchemaFor`；包内部的动作要从 schema 推。共享帮手和一部分 `services/*`、`modules/*` 已经包上，其余由第 56-3 批补齐（`specs/action-input-contracts/spec.md` 第 13 节）；过不了的逐条写在 §4.4，帮手里是 `artifact` 三个。帮手自己的 schema 用 `platform/object-schema.ts` 的 `objectSchema` 保留字面量，它不进公开子路径。两种写法的取舍和过不了的名单在 §4.4。`inputSchemaFor` 没有关掉的参数，过不了就改接口或 schema，或者带理由进名单。
   - 导出的 schema 常量和帮手的类型是公开 API，加 `as const` 或改 `const` 泛型都要在 PR 里写对调用方的影响（API 快照已随 `113-2` 退役）。
   - Projects 的 `renameProject` 第四参 `expectedDisplayName` 是编辑方观察到的原始名称（可选，仅作观测基线；单人本机保存不因过期而拒绝）；Host HTTP、Workbench 表单和进程内调用同步传入。
-  - 项目目录的七个动作（`projectDirectoryActions`）和最近资料的两个动作（`materialRecentActions`）现在只声明，还没有提供方登记，调用得到 `actions.missing`。`ProjectDirectories.source_links` 只有 id 没有路径；目录的 `state` 只有 `ok`、`missing`；撤权按调用方的授权算，不是目录的状态；`projects.directory_revoked` 回答冻结轮次用到已经移除的目录。`MaterialOrigin` 的 `unmapped` 只用于 `source: "directory"`，这时不带 `directory`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md)。
+  - 项目目录的七个动作（`projectDirectoryActions`）和最近资料的两个动作（`materialRecentActions`）已由宿主登记，按本人或插件各自的权限调用。`ProjectDirectories.source_links` 只有 id 没有路径；目录的 `state` 只有 `ok`、`missing`；撤权按调用方的授权算，不是目录的状态；`projects.directory_revoked` 回答冻结轮次用到已经移除的目录。`MaterialOrigin` 的 `unmapped` 只用于 `source: "directory"`，这时不带 `directory`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md)。
   - `services/skills` 的 Skill 目录四个动作（`skillCatalogActions`，提供方 `system.skills`）与导入两个动作（`skillImportActions`，由 `plugin-install` 提供方登记，导入就是安装）已由宿主登记（第 08 批 #1984）。范围、操作者、调用方的安装从调用上下文来，输入 schema 都不收；`skills.body.read` 接收调用方选定的非空 `SkillSelection` 列表，逐项回答正文或 `SkillReadRefusal`，不换成别的技能；目录项不带正文。规则见 [技能包合同稿](../../specs/skill-packs/contract-design.md) 第 6～8 节。
-  - 能力包：上报协议在 `platform/kit-report`（两个合同类型、`defineKitReportAction`、条目类型与封闭 schema、`KIT_TOOL_ORIGINS`），它单独一个子路径、不经 `platform/actions` 转出，因为它用技能目录的条目，而 `services/skills` 引 `platform/actions`；汇总的 `kit.catalog.list`（`services/kit`，提供方 `system.kit`）只声明，还没有提供方登记。包不存、不登记，状态从内容读出；条目 schema 没有放正文、凭据、端点或路径的字段。点名名单是宿主写的调用上下文字段（`ActionCallContext.named_skills` 绑定安装与动作，`skill_round` 只在宿主对 `system.skills` 的调用上），动作输入里的 `SkillSelection`（如工作执行方 `run.start` 的 `skills`）不算点名；`SkillRef` 和 `SKILL_REF_SCHEMA` 仅标识插件 UUID 与技能 ID。目录给出的 `SkillSelection` 只多一个安装 ID（技能只留最新一版，决定 70），读技能和委派沿用这份选择，依 `SKILL_SELECTION_SCHEMA` 核对。改动后跑 `node scripts/run-tests.mjs tests/capability-pack-contract.test.ts`。规则见 [能力包合同稿](../../specs/capability-pack/contract-design.md) 第 2、4 节。
+  - 能力包：上报协议在 `platform/kit-report`（两个合同类型、`defineKitReportAction`、条目类型与封闭 schema、`KIT_TOOL_ORIGINS`），它单独一个子路径、不经 `platform/actions` 转出，因为它用技能目录的条目，而 `services/skills` 引 `platform/actions`；汇总的 `kit.catalog.list`（`services/kit`，提供方 `system.kit`）由宿主登记，返回当前调用者可见的能力包。包不存、不登记，状态从内容读出；条目 schema 没有放正文、凭据、端点或路径的字段。点名名单是宿主写的调用上下文字段（`ActionCallContext.named_skills` 绑定安装与动作，`skill_round` 只在宿主对 `system.skills` 的调用上），动作输入里的 `SkillSelection`（如工作执行方 `run.start` 的 `skills`）不算点名；`SkillRef` 和 `SKILL_REF_SCHEMA` 仅标识插件 UUID 与技能 ID。目录给出的 `SkillSelection` 只多一个安装 ID（技能只留最新一版，决定 70），读技能和委派沿用这份选择，依 `SKILL_SELECTION_SCHEMA` 核对。改动后跑 `node scripts/run-tests.mjs tests/capability-pack-contract.test.ts`。规则见 [能力包合同稿](../../specs/capability-pack/contract-design.md) 第 2、4 节。
   - 智能呈现的声明在 `platform/presentation`（Manifest 的 `presentation` 字段引用它），组合服务的合同在 `services/surface-composition`（C-2、C-3）。`surfaces.compose`、`surfaces.correct` 由 `system.surfaces` 登记；SDK 的 `parsePluginManifest` 用 `validatePresentationDeclaration` 查 `presentation`。values 与概况动作的 schema 只用 `JsonSchema` 有的写法，字段组合（`stale` 必有 `read_at`、概况的 `start` 是声明的子集）由 SDK `/presentation` 的共用校验查。描述里给人看的字是 `OwnedTextRef`；`excluded` 的件数和插件 id 只给 user 受众，这是服务的规矩，schema 两种都收。挂载位不另起声明：`UiSlotDescriptor`（`platform/ui`）上可选的 `accepts_forms`、`max`、`refuse_kinds` 说平台按形态往这个 slot 放别人的什么，没有 `accepts_forms` 的 slot 平台什么都不放；组合服务的位置叫 `plugin-slot`，带 `plugin_id` 和 `slot_id`。平台的关系类型只有 `modules/context-ledger` 的 `CONTEXT_RELATION_TYPES`，placement 的两种边从它取名。状态环的取值（`STATE_RING_FAMILIES`）在 `platform/ui-state-rings.ts`，经 `platform/ui` 转出，画法留在 SDK 的 `/ui`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md) 第 5～7 节。
 
   - 仅插件组的 `plugin_card` 可带本轮概况、说明的 `OwnedTextRef`，以及绑定确切安装的开始、打开和启用入口。开始分为直接动作和打开同 Manifest 视图的表单，项目成员恢复保留原观察的 `expected_revision`。实际路由和权限由宿主在点击时复核。首页块排法（含 `custom_page` 块与 `row_overrides`）收口于 `home_layouts`。

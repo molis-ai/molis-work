@@ -1,61 +1,61 @@
 ---
 name: overlay-ai-human-review
-summary: "为会影响用户、内容、资金或专业判断的 AI 能力叠加可观察、可干预和可恢复约束。"
-description: "为会影响用户、内容、资金或专业判断的 AI 能力叠加可观察、可干预和可恢复约束。附加约束；适用于：AI 决策辅助、自动化内容或操作、高影响模型输出。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「AI 人工复核」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Add observability, intervention and recovery to AI affecting people, content, funds or professional judgment. Added constraint; for: Decision support, Automated content or operations, High-impact outputs. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Add observability, intervention and recovery to AI affecting people, content, funds or professional judgment. Added constraint; for: Decision support, Automated content or operations, High-impact outputs. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Human review of AI” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# AI 人工复核
+# Human review of AI
 
-为会影响用户、内容、资金或专业判断的 AI 能力叠加可观察、可干预和可恢复约束。
+Add observability, intervention and recovery to AI affecting people, content, funds or professional judgment.
 
-适用于：AI 决策辅助、自动化内容或操作、高影响模型输出。
+For: Decision support, Automated content or operations, High-impact outputs.
 
-## 规划路径
+## Planning path
 
-1. 明确 AI 角色、消费上下文、产生的结果和不能代替的责任
-2. 按影响与可逆性划分自动执行、建议、复核和禁止边界
-3. 设计用户与操作人员的观察、解释、修改和接管入口
-4. 建立评测、监控、反馈、回滚和模型变化治理
-5. 用低质量、超时、偏差、对抗和恢复场景验证
+1. Define role, context, outputs and responsibilities AI cannot take over
+2. Divide automatic action, recommendation, review and prohibition by impact and reversibility
+3. Give people places to observe, understand, correct and take over
+4. Establish evaluation, monitoring, feedback, rollback and model-change governance
+5. Verify bad quality, timeout, bias, adversarial cases and recovery
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| ai_role_context | AI 角色与上下文 | AI 消费什么状态，产生什么 Artifact、决定或状态变化？ |
-| impact_reversibility | 影响与可逆性 | 错误会伤害谁，能否撤销，哪些动作必须先复核？ |
-| human_observation | 人工观察 | 用户或操作人员在哪里看到依据、不确定性和影响范围？ |
-| intervention_override | 干预与接管 | 人如何修改、拒绝、暂停、重试或完全接管？ |
-| evaluation_monitoring | 评测与监控 | 离线能力、真实结果、偏差和模型漂移如何观察？ |
-| ai_failure_recovery | 失败与恢复 | 超时、低质量、供应方故障和重启后如何恢复可信状态？ |
+| ai_role_context | Role and context | What state does AI consume, and what artifact, decision or state change results? |
+| impact_reversibility | Impact and reversibility | Who is harmed by errors, what can be undone, and what must be reviewed first? |
+| human_observation | Observation | Where do people see evidence, uncertainty and affected scope? |
+| intervention_override | Intervention | How can a person correct, reject, pause, retry or take over? |
+| evaluation_monitoring | Evaluation and monitoring | How are offline ability, real outcomes, bias and drift observed? |
+| ai_failure_recovery | Failure and recovery | How is a trustworthy state restored after timeout, poor output, provider outage or restart? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| automation-after-impact-boundary | 自动执行能力消费明确的影响分级、可逆性与人工责任边界。 | automation depends_on impact and oversight contract |
-| high-impact-release-after-evaluation | 高影响 AI 发布消费代表性评测、人工接管、监控和恢复证据。 | high-impact AI release depends_on evaluation and recovery evidence |
+| automation-after-impact-boundary | Automatic actions need explicit impact tiers, reversibility and human responsibility. | automation depends_on impact and oversight contract |
+| high-impact-release-after-evaluation | High-impact release needs representative evaluation, takeover, monitoring and recovery evidence. | high-impact AI release depends_on evaluation and recovery evidence |
 
-## 完成证据
+## Completion evidence
 
-- AI 角色、上下文、输出和状态变化契约
-- 代表性、边界和失败场景评测
-- 人工拒绝、修改、接管和恢复演练
+- Role, context, output and state contract
+- Representative, edge and failure evaluations
+- Human rejection, correction, takeover and recovery drill
 
-## 收口检查
+## Closeout checks
 
-- AI 不是只增加一个 Chat，而是明确改变什么结果或状态
-- 人工复核有足够上下文且真正能阻止或纠正动作
-- 模型或供应方变化不会绕过既有评测门槛
+- AI changes an explicit outcome or state
+- Review has enough context and can prevent or correct action
+- Model/provider changes cannot bypass evaluation
 
-## 常见误拆
+## Common mistakes
 
-- 用免责声明代替人工控制
-- 只评测平均质量不看高影响失败
-- 人工只能看结果却不能阻止、修改或恢复
+- Replacing control with disclaimers
+- Measuring averages while ignoring high-impact failures
+- Showing results with no way to stop, correct or recover
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

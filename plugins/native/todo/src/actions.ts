@@ -8,7 +8,6 @@ import { deleteTopics, notifyingWrites } from "./refresh.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoView } from "./contract.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoStores } from "./store.js";
@@ -78,8 +77,8 @@ export const todoActions = {
   list: define<TodoListResult>()("items.list", "列出待办", "按视图读取这里（个人空间或这个项目）的待办：today 今天要做、waiting 在等别人、unscheduled 没安排、upcoming 7 天内截止、all 全部进行中、closed 已完成或已取消、search 同时查进行中与已关闭。按 next_cursor 继续读取", "query",
     object({ ...pageFields, view, query: text, archived: { type: "boolean" }, today: date }, []),
     object({ today: date, ...pageOutput(listed).properties, total: { type: "integer" }, counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
-  get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "读取一件待办的全部内容、提示标记、可翻页的修改记录，以及关联到它的其他待办", "query",
-    object({ id, ...pageFields }, ["id"]), object({ item, flags: array(flag), history: object({ ...pageOutput(change).properties, total: { type: "integer" } }), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
+  get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; related: Pick<TodoItem, "id" | "status">[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "读取一件待办的全部内容、提示标记、可翻页的修改记录，以及关联到它的其他待办", "query",
+    object({ id, ...pageFields }, ["id"]), object({ item, flags: array(flag), history: object({ ...pageOutput(change).properties, total: { type: "integer" } }), related: array(object({ id, status })), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
   create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "记下一件要推进的事。日期只写原文或用户明确给出的，不猜；request_id 用于同一次请求的恢复，重试不会重复创建", "local_write",
     createInput,
     object({ item, change_id: id, replayed: { type: "boolean" } }), { invalidates: [], result_subject: resultSubject, result_view: { summary: "已加入待办", title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
@@ -134,14 +133,14 @@ function previewSnippet(value: string, maxChars: number): string {
 }
 
 function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
-  const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
+  const text = input.fragment.targets.map(target => target.text).join("\n").trim();
   if (!text) return [];
   // The title is the whole first line, never a cut of it; the page shortens it for display only. The full text goes to the notes.
   const title = (text.split("\n")[0] ?? text).trim() || text;
   const { object } = input.fragment;
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, input: {
-    title, ...(text !== title ? { notes: text } : {}), request_id: cutHead(input.request_id, 160),
+    title, ...(text !== title ? { notes: text } : {}), request_id: input.request_id,
     sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
       subject: { kind: object.kind, id: object.id }, open: null }] },
     // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
@@ -181,8 +180,9 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.get, (input, caller) => read(store => {
       const access = todoAccess(caller);
       const entry = store.get(input.id, access);
-      return { item: entry, flags: todoFlags(entry, today()), history: store.history(input.id, access, input),
-        backlinks: store.backlinks(input.id, access).map(({ item: other, link: back }) => ({ item_id: other.id, title: other.title, relation: back.relation })) };
+      const backlinks = store.backlinks(input.id, access).map(({ item: other, link: back }) => ({ item_id: other.id, title: other.title, relation: back.relation }));
+      const related = store.relatedStatuses([...entry.links.filter(link => link.kind === "todo").map(link => link.subject.id), ...backlinks.map(link => link.item_id)]);
+      return { item: entry, flags: todoFlags(entry, today()), history: store.history(input.id, access, input), related, backlinks };
     })),
     bindActionHandler(todoActions.fragmentOffers, input => ({ offers: prepareTodoFragmentOffers(input) })),
     bindActionHandler(todoActions.create, (input, caller) => write(caller, store => store.create(input, todoAccess(caller)))),

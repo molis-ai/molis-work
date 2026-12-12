@@ -118,7 +118,7 @@ export class ShelfAdmissions {
     const folderName = itemName(input.name);
     const entries = input.entries
       .map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }))
-      .filter((entry) => entry.relative && entry.bytes.byteLength > 0);
+      .filter((entry) => entry.relative);
     if (!entries.length) throw shelfErrors.empty_file("这个文件夹里没有可以加入的文件");
     const seen = new Set<string>();
     const dirs = new Set<string>();

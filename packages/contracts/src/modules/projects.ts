@@ -344,6 +344,8 @@ export interface ProjectsQueryApi {
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */
   listPartitions(): ProjectRecord[];
+  /** Only the requested ids that are still live, including the personal space. */
+  existingPartitionIds(ids: readonly string[]): ReadonlySet<string>;
   getProject(projectId: string): ProjectRecord;
   selections(): ProjectSelection[];
   listWorkspaceMemberships(): ProjectWorkspaceMembership[];
@@ -395,7 +397,7 @@ const WORKSPACE_SCHEMA = { type: "object", properties: {
   realpath_verified: { type: "boolean" }, display_name: { type: "string" },
 }, required: ["workspace_id", "canonical_path", "realpath_verified", "display_name"] };
 
-const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1, maxLength: 200 }, { type: "null" }] };
+const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] };
 
 /** Current-project settings: each item is its own action, asked of the permission service like any other.
  * No project selector, wildcard, private storage access, or arbitrary key bag.

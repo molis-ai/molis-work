@@ -1,5 +1,7 @@
 
 /** The kinds of question. A question that names no type is a choice question. */
+/** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */
+export const AGENT_QUESTION_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 export const AGENT_QUESTION_TYPES = ["choice", "text", "number", "date", "datetime", "reference"] as const;
 export type AgentQuestionType = (typeof AGENT_QUESTION_TYPES)[number];
 

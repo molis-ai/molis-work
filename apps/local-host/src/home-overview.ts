@@ -323,7 +323,7 @@ export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: Re
     const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
     const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
     const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);
-    if (missedAt === undefined && due > now && due <= until) upcoming.push(run);
+    if (missedAt === undefined && due >= now && due < until) upcoming.push(run);
   }
   return { upcoming, missed, expired, owners: [...owners.values()] };
 }

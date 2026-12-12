@@ -453,7 +453,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 1 | 页面发送 | `apps/workbench/src/scripts/client/work-records.ts`（唯一发送处；全局搜索、情境条、开场建议、首页建议调它） | 界面阶段 → 队列；每 2 秒至多一次，页面隐藏／离开时循环分批 `keepalive` 立即排空；一批至多 100 条 | 页面不带身份；项目页经 `host.route` 加项目前缀 | 失败不改页面 | `ui.open`、`ui.dwell`、`ui.candidates`、`ui.locate`（含 `loading` 与外壳历史后退的 `returned`） |
 | 2 | 路由与门 | `apps/local-host/src/observation-shell-entry.ts`、`apps/local-host/src/web-entry-actions.ts` 的 `webEntryDoor.entryOf` | `POST /api/observation/ui` 或 `/projects/<id>/api/observation/ui` → 这次请求的入口凭据 → `observation.report` | 只服务本人、没有 `host_plugin` 与 `delegated_by`、项目与签发时一致；别的路由、插件页面、手写的 `user` 调用一律 `actions.forbidden`；`owner = shell`，只收 `ui.*` | 拒绝，不写记录；`S-observation-records` 有拒绝用例 | `ui.*` |
 | 3 | 插件上报 | `plugins/native/workflows/src/observation.ts`、`plugins/native/workflows/src/plugin.ts`；能不能调问统一权限服务 | 工作流每次交接 → `observation.report`，以自己的安装身份、业务写完之后 await | 插件主人取宿主签发的 `host_plugin.plugin_id`，只收自己前缀；受众只有 `user` 与 `plugin` | 上报被拒或失败不改业务；动作被取消或撤权后不再报失败步骤（S-35） | `io.molis.work.native.workflows.step` |
-| 4 | 上报处理器 | `horizontal/observation/src/report.ts` 的 `handleReport` | 一次上报 → 逐条前缀校验、入队；单次至多 100 条与 1 MiB；已移除原每天 20,000 条业务硬顶，仅保留 `L5-15` 64 MiB 磁盘上限与 90 天滚动清理护栏 | 上报方从调用上下文取（插件安装或外壳），不从输入读 | 上报超限、上报方未知、事实不属于自己前缀各自的 `observation.*` 错误码；超限按上报方记一段 `lost` | 合格事实进队列 |
+| 4 | 上报处理器 | `horizontal/observation/src/report.ts` 的 `handleReport` | 一次上报 → 逐条前缀校验、入队；不限每日累计字节或条数，保留 `L5-15` 64 MiB 磁盘上限与 90 天滚动清理护栏 | 上报方从调用上下文取（插件安装或外壳），不从输入读 | 上报超限、上报方未知、事实不属于自己前缀各自的 `observation.*` 错误码；超限按上报方记一段 `lost` | 合格事实进队列 |
 
 ### 12.4 落盘、证据与清理
 

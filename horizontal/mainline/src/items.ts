@@ -217,9 +217,11 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
 
 /** `mainline.items.convert@1`: the source makes an object under the light item's name; the item keeps what it holds. */
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
-  const name = await withStore(caller, ports, store => store.readConversionName(request.item_id));
-  const subject = await makeSource(caller, client, sourceOf(await itemSources(caller, client, ports), request.kind, "create"), name,
-    sourceRequestId(caller, request.request_id, request.kind, ["item", request.item_id]));
+  const source = sourceOf(await itemSources(caller, client, ports), request.kind, "create");
+  await caller.beforeEffect();
+  const name = await withStore(caller, ports, store => store.beginConversion(request.item_id, request.kind));
+  const subject = await makeSource(caller, client, source, name,
+    sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]));
   await caller.beforeEffect();
   return withStore(caller, ports, store => { const converted = store.convert(request.item_id, subject); return { mainline: store.read(), item: converted }; });
 }

@@ -36,7 +36,7 @@ export function syncSectionsTracking(definition: SyncSectionsDeclaration): reado
 export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
   function fail(): never { throw syncError('invalid','sync.section_declaration_invalid'); }
   const object=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail();return value as Record<string,unknown>;};
-  const list=(value:unknown):unknown[]=>{if(!Array.isArray(value)||value.length>100)fail();return value;};
+  const list=(value:unknown):unknown[]=>{if(!Array.isArray(value))fail();return value;};
   const names=(value:unknown)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200)fail();};
   const value=object(input,['kind','business','platform','journal','journalIgnoredTypes']);
   if(typeof value.kind!=='string'||!/^[a-z][a-z0-9_]*$/u.test(value.kind)||typeof value.journal!=='boolean')fail();

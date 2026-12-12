@@ -371,7 +371,7 @@ export interface ExternalSessionDiscoveryRunOutput { queued: ExternalToolId[] }
 export interface ExternalSessionAttributionInput {
   session_key: string;
   /** `suggestion_accepted` marks a `project` decision as the suggestion taken; only that kind can carry it, and leaving it out is `false`. */
-  decision: { kind: "project"; project_id: string; suggestion_accepted?: boolean } | { kind: "leave_unfiled" } | { kind: "clear" };
+  decision: { kind: "project"; project_id: string; suggestion_accepted?: boolean } | { kind: "leave_unfiled" } | { kind: "clear" } | { kind: "undo" };
 }
 
 /** `retry` asks again for material already answered; without it the same material gets the stored answer. */
@@ -516,7 +516,7 @@ const scopeView = { type: "object", properties: { sources: { type: "array", item
 const projectId = { type: "string", minLength: 1, maxLength: 200 };
 const attributionDecision = { anyOf: [
   { type: "object", properties: { kind: { const: "project" }, project_id: projectId, suggestion_accepted: bool }, required: ["kind", "project_id"] },
-  { type: "object", properties: { kind: { enum: ["leave_unfiled", "clear"] } }, required: ["kind"] },
+  { type: "object", properties: { kind: { enum: ["leave_unfiled", "clear", "undo"] } }, required: ["kind"] },
 ] };
 
 /** The index reader the search asks when a result is opened, which rechecks the scope. It gives what is indexed and never the text, so it needs no `sessions:history`. */

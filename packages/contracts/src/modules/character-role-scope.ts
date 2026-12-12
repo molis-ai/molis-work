@@ -266,7 +266,7 @@ export type CharacterSectionPatch = { work_style?: { instructions: string }; cap
 export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: string; original?: CharacterSectionPatch;
   follow?: CharacterRoleSection[] };
 export type CharacterMemberSectionInput = { member_id: string; section: CharacterRoleSection; to: "follow" | "keep" };
-export type CharacterMemberStateInput = { member_id: string; state: "active" | "disabled" | "removed" };
+export type CharacterMemberStateInput = { member_id: string; state: "active" | "disabled" | "removed"; restore?: boolean };
 export type CharacterRoleResolveInput = { selection?: CharacterTaskSelection };
 type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
@@ -294,8 +294,8 @@ export const CHARACTER_ROLE_SCHEMAS = {
   },
   memberState: {
     input: inputSchemaFor<CharacterMemberStateInput>()(objectSchema({
-      member_id: nonEmptyString, state: { enum: ["active", "disabled", "removed"] },
-    })),
+      member_id: nonEmptyString, state: { enum: ["active", "disabled", "removed"] }, restore: { type: "boolean" },
+    }, ["member_id", "state"])),
     output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
   },
   defaults: {

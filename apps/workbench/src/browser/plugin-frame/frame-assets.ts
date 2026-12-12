@@ -175,8 +175,9 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
 /** A child proposes only small empty slots. The Host owns their references, labels and native dragstart. */
 export function childFrameAssets(port: MessagePort, scope: FrameScope, root: HTMLElement): void {
   let handle = "", scheduled = 0, last = "";
+  let targets: HTMLElement[] = [];
   const layout = () => {
-    const slots = [...root.querySelectorAll<HTMLElement>("[data-frame-drag-slot]")].flatMap(slot => {
+    const slots = targets.flatMap(slot => {
       const row = slot.closest<HTMLElement>("[data-frame-asset][data-frame-subject-kind]"); if (!row) return [];
       const rect = slot.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
       const shown = !document.body.hidden && slot.checkVisibility() && Boolean(hit && slot.contains(hit));
@@ -184,13 +185,23 @@ export function childFrameAssets(port: MessagePort, scope: FrameScope, root: HTM
     });
     const value = JSON.stringify({ handle, slots });
     if (last !== value) { last = value; port.postMessage({ type: "frame-asset-layout", handle, slots } satisfies FrameUp); }
-    scheduled = requestAnimationFrame(layout);
+    scheduled = targets.length ? requestAnimationFrame(layout) : 0;
   };
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<FrameDown>).data;
     if (message.type === "frame-asset-source" && message.handle !== handle) { handle = message.handle; last = ""; }
   });
-  scope.whenVisible(() => { last = ""; layout(); return () => { cancelAnimationFrame(scheduled); handle = ""; last = ""; }; });
+  scope.whenVisible(() => {
+    const collect = () => {
+      targets = [...root.querySelectorAll<HTMLElement>("[data-frame-drag-slot]")];
+      if (!scheduled) layout();
+    };
+    const observer = new MutationObserver(collect);
+    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-frame-drag-slot"] });
+    last = "";
+    collect();
+    return () => { observer.disconnect(); cancelAnimationFrame(scheduled); targets = []; scheduled = 0; handle = ""; last = ""; };
+  });
 }
 
 type FrameAssetsConsumerMessage = Extract<FrameUp, { type: "frame-assets-list" | "frame-assets-resolve" | "frame-assets-drag" | "frame-assets-read-block" | "frame-assets-cancel" }>;

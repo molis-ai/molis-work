@@ -54,12 +54,14 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
  * `<outputDirectory>/<plugin_uuid>.json` in the Host's build output. The Host reads it as its own content, as it reads a built-in
  * plugin's methods; nobody installs or signs it.
  */
-export async function packSystemPack(directory: string, outputDirectory: string): Promise<{ draft: ContentPackageDraft; file: string }> {
+export async function packSystemPack(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ draft: ContentPackageDraft; file: string }> {
   const options = await readBundledPackOptions(directory), system = await readSystemPackChoice(directory);
   if (!system) invalid('这个包没有写 system');
   const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   const file = join(outputDirectory, `${options.pluginId}.json`);
+  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
   await writeFile(file, JSON.stringify({ ...draft, default_state: system!.default_state }) + '\n', { flag: 'wx' });
@@ -72,9 +74,11 @@ export async function bundleContentProject(directory: string): Promise<PluginPac
 }
 
 /** Builds the release's ordinary installable content package. */
-export async function packBundledContent(directory: string, outputDirectory: string): Promise<{ bundle: PluginPackageBundle; file: string }> {
+export async function packBundledContent(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ bundle: PluginPackageBundle; file: string }> {
   const bundle = await bundleContentProject(directory), payload = bundle.payload;
   const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
+  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
   await writeFile(file, JSON.stringify(bundle) + '\n', { flag: 'wx' });

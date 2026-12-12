@@ -140,7 +140,7 @@ function validate(value: unknown, id: string, spaceId: string): { item: Row; cha
   for (const request of requests) {
     exact(request, requestColumns);
     if (typeof request.request_id !== "string" || !request.request_id ||
-      request.request_id.length > 500 || seenRequests.has(request.request_id) ||
+      seenRequests.has(request.request_id) ||
       request.item_id !== id || !stamp(request.created_at)) invalid();
     seenRequests.add(request.request_id);
   }

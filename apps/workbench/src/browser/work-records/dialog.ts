@@ -31,6 +31,11 @@ export function cleanupScopePayload(S: WorkRecordsState): ObservationCleanupScop
   };
 }
 
+export function confirmedCleanupScope(S: WorkRecordsState): ObservationCleanupScopeInput | undefined {
+  return S.dlgOpen && S.preview && S.previewScope && JSON.stringify(S.previewScope) === JSON.stringify(cleanupScopePayload(S))
+    ? S.previewScope : undefined;
+}
+
 export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecordsState, projects: readonly WorkRecordsProject[]): void {
   if (!dlg) return;
   if (!S.dlgOpen) {
@@ -38,7 +43,7 @@ export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecord
     return;
   }
   const kinds = selectedCleanupKinds(S);
-  const prev = kinds.length ? S.preview : null;
+  const prev = confirmedCleanupScope(S) ? S.preview : null;
   const sizeWord = prev ? fmtBytes(prev.estimated_freed_bytes) : "0 MB";
   const countWord = !kinds.length
     ? readText("workbench.settings-work-records.dlg-count", { count: fmtNum(0) })
@@ -64,7 +69,10 @@ export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecord
   const holdCount = prev?.preserved.evaluation_samples_count ?? S.settings?.evaluation_holds.count ?? 0;
   impacts.push(`<li class="ok">${inlineIconHtml("check")}<span>${esc(readText("workbench.settings-work-records.impact-samples", { count: fmtNum(holdCount) }))}</span></li>`);
 
-  dlg.innerHTML = `<form method="dialog" class="mw-form mw-dialog__shell"><header class="mw-form__header"><div><h2 id="wr-dlg-title">${esc(readText("workbench.settings-work-records.dlg-title"))}</h2><p>${esc(readText("workbench.settings-work-records.dlg-desc"))}</p></div>${iconBtnHtml(readText("common.control.close"), "x", { "data-wr-act": "closeDlg" }, "mw-dialog__close")}</header><div class="mw-form__body wr-dialog-body">${field(readText("workbench.settings-work-records.dlg-when"), whenCtl)}${field(readText("workbench.settings-work-records.dlg-project"), selectHtml(`data-wr-dlg-project aria-label="${esc(readText("workbench.settings-work-records.dlg-project"))}"`, projOpts, S.dlgProject))}${kindsField}<div class="wr-size"><strong>${esc(sizeWord)}</strong><span>${esc(countWord)}</span></div><ul class="wr-impact">${impacts.join("")}</ul></div><footer class="mw-form__footer">${btnHtml(readText("common.control.cancel"), { v: "ghost", attrs: { "data-wr-act": "closeDlg" }, disabled: S.busy })}${btnHtml(readText("workbench.settings-work-records.dlg-apply", { size: sizeWord }), { v: "danger", icon: "trash", attrs: { "data-wr-act": "applyDlg" }, disabled: S.busy || !kinds.length })}</footer></form>`;
+  const size = S.previewError
+    ? `<div role="alert">${esc(S.previewError)} ${btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "retryPreview" } })}</div>`
+    : `<div class="wr-size"><strong>${esc(sizeWord)}</strong><span>${esc(countWord)}</span></div>`;
+  dlg.innerHTML = `<form method="dialog" class="mw-form mw-dialog__shell"><header class="mw-form__header"><div><h2 id="wr-dlg-title">${esc(readText("workbench.settings-work-records.dlg-title"))}</h2><p>${esc(readText("workbench.settings-work-records.dlg-desc"))}</p></div>${iconBtnHtml(readText("common.control.close"), "x", { "data-wr-act": "closeDlg" }, "mw-dialog__close")}</header><div class="mw-form__body wr-dialog-body">${field(readText("workbench.settings-work-records.dlg-when"), whenCtl)}${field(readText("workbench.settings-work-records.dlg-project"), selectHtml(`data-wr-dlg-project aria-label="${esc(readText("workbench.settings-work-records.dlg-project"))}"`, projOpts, S.dlgProject))}${kindsField}${size}<ul class="wr-impact">${impacts.join("")}</ul></div><footer class="mw-form__footer">${btnHtml(readText("common.control.cancel"), { v: "ghost", attrs: { "data-wr-act": "closeDlg" }, disabled: S.busy })}${btnHtml(readText("workbench.settings-work-records.dlg-apply", { size: sizeWord }), { v: "danger", icon: "trash", attrs: { "data-wr-act": "applyDlg" }, disabled: S.busy || !prev })}</footer></form>`;
   if (!dlg.open) {
     try {
       dlg.showModal();

@@ -49,7 +49,9 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
       signal.throwIfAborted();
       const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
-      const reading = source.reading?.total === input.files.length
+      // Only a frozen upload has stable ordering and identities. Live readers may return
+      // a different set of messages or files with exactly the same count on retry.
+      const reading = source.files?.length && source.reading?.total === input.files.length
         ? source.reading
         : { done: 0, total: input.files.length, references: [], issues: [], held_secrets: [] };
       const counted = Boolean(source.files?.length);

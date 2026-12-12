@@ -190,6 +190,10 @@ test("the closed Assistant side pane leaves the single-choice waiting question v
   const prompt = "Which room should I book?";
   shown.rounds[0]!.awaiting_input = [{ ...questionnaire, prompt, questions: [{ index: 0, prompt, type: "choice", required: true,
     multiple: false, allow_other: false, options: [{ index: 0, label: "Small" }, { index: 1, label: "Large" }] }] }];
+  const restored = structuredClone(shown) as AssistantWorkView & Partial<ReturnType<typeof assistantStepRow>>;
+  drawAssistantReply({ view: restored }, { say, drafts: () => ({ "pending-1": { q0: ["1"] } }), card: () => "" });
+  assert.deepEqual([...(restored.next_html ?? "").matchAll(/data-ix-step-id="([^"]*)"/g)].map(match => match[1]), ["question:pending-1"]);
+  assert.equal(restored.has_waiting_step, true);
   const steps = assistantStepRow(shown, say);
   assert.ok(steps.next_html);
   assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");

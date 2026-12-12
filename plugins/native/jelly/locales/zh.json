@@ -155,7 +155,7 @@
     "jelly.field.weekdays": "在哪几天重复",
     "jelly.help.example-1": "点一天，在右边写下这天的安排或随手记",
     "jelly.help.example-2": "让助理帮你排日程，它用的是同一套日历",
-    "jelly.help.scope": "属于你的个人空间，在所有项目间共享；只在你开启个人空间同步时才会离开这台电脑。",
+    "jelly.help.scope": "个人空间和每个项目各有独立的日历和随手记。",
     "jelly.help.title": "Jelly",
     "jelly.help.what": "你自己的日历和随手记：按月、周或列表看日程，旁边是选中那天的安排和那天的随手记。",
     "jelly.item.all-day": "全天",

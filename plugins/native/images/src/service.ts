@@ -45,6 +45,9 @@ export interface ImagesServiceOptions {
   ui?: Pick<PluginUiClient, "invalidate">;
 }
 
+// A replacement activation can reclaim this directory while a prior job is committing its file references.
+const staging = new Set<string>();
+
 export class ImagesService {
   private readonly store: ImagesStore;
   private readonly active = new Map<string, AbortController>();
@@ -69,7 +72,8 @@ export class ImagesService {
     if (unreferenced.length) {
       await this.options.files.write(writer => {
         requireSynchronous(control.assert_authority_current?.());
-        for (const name of unreferenced) writer.removeTree(`${IMAGES_ASSETS}/${name}`);
+        const current = this.store.referencedFiles();
+        for (const name of unreferenced) if (!staging.has(name) && !current.has(name)) writer.removeTree(`${IMAGES_ASSETS}/${name}`);
       });
     }
   }
@@ -238,7 +242,7 @@ export class ImagesService {
     try {
       const execution = await this.options.background.start(async background => {
         if (!await admitted) return;
-        const outcome = await runImageJob({ files: this.options.files, imageGeneration: this.options.imageGeneration, job, connection, binding: state,
+        const outcome = await runImageJob({ staging, files: this.options.files, imageGeneration: this.options.imageGeneration, job, connection, binding: state,
           control: background, current: open, unchanged: current,
           read: () => this.store.getJob(job.id), write: (check, apply) => this.write(check, apply) });
         recorded = outcome === "recorded";
@@ -267,6 +271,7 @@ export class ImagesService {
       await this.write(control, store => store.finish(job.id, "cancelled", [], ""));
       this.active.get(job.id)?.abort();
     }
+    if (this.getJob(job.project_id, job.id).status === "cancelled") this.options.due?.cancel(dueKey(job.id));
     return this.getJob(job.project_id, job.id);
   }
 

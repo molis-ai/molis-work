@@ -160,8 +160,18 @@ export function severityGridSection(say: CatalogSay = resolveCatalogSay()): stri
   const every = (size: "small" | "large") => [3, 2, 1].flatMap((row) => [1, 2, 3].map((column) => renderSeverityGrid({
     row, column, tone: tone(row, column), size, label: say("workbench.catalog-board.ds.sev-cell-label", { impact: levels[row - 1]!, likelihood: levels[column - 1]! }),
   }))).join("");
-  const axes = renderSeverityGrid({ row: 3, column: 2, tone: "danger", size: "large", label: say("workbench.catalog-board.ds.sev-axes-label-1"), rowLabel: say("workbench.catalog-board.ds.sev-axes-row-1"), columnLabel: say("workbench.catalog-board.ds.sev-axes-col-1") })
-    + renderSeverityGrid({ row: 3, column: 2, tone: "danger", size: "large", label: say("workbench.catalog-board.ds.sev-axes-label-2"), rowLabel: say("workbench.catalog-board.ds.sev-axes-row-2"), columnLabel: say("workbench.catalog-board.ds.sev-axes-col-2") });
+  // The second specimen demonstrates the English axes in every locale. Both describe the same marked cell.
+  const cell = { row: 3, column: 2 } as const;
+  const english = [say("workbench.catalog-board.ds.sev-axes-en-low"), say("workbench.catalog-board.ds.sev-axes-en-medium"), say("workbench.catalog-board.ds.sev-axes-en-high")];
+  const axes = [levels, english].map((words, example) => {
+    const impact = words[cell.row - 1]!, likelihood = words[cell.column - 1]!;
+    return renderSeverityGrid({
+      ...cell, tone: tone(cell.row, cell.column), size: "large",
+      label: say(example ? "workbench.catalog-board.ds.sev-axes-label-2" : "workbench.catalog-board.ds.sev-axes-label-1", { impact, likelihood }),
+      rowLabel: say(example ? "workbench.catalog-board.ds.sev-axes-row-2" : "workbench.catalog-board.ds.sev-axes-row-1", { impact }),
+      columnLabel: say(example ? "workbench.catalog-board.ds.sev-axes-col-2" : "workbench.catalog-board.ds.sev-axes-col-1", { likelihood }),
+    });
+  }).join("");
   const row = `<div style="inline-size: min(390px, 100%); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px">${
     renderSeverityGrid({ row: 2, column: 3, tone: "danger", label: say("workbench.catalog-board.ds.sev-row-label") })}<span style="flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${escapeHtml(say("workbench.catalog-board.ds.sev-row-title"))}</span>${
     renderBadge({ label: say("workbench.catalog-board.ds.sev-row-status"), tone: "info" })}</div>`;

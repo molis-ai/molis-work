@@ -50,7 +50,13 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
   const densityOptions = ["standard", "compact"];
   const terminalThemeOptions = ["auto", "light", "dark"];
   const media = window.matchMedia("(prefers-color-scheme: dark)");
+  // A denied write still holds for this document, including settings panels opened later.
+  const transient = new Map();
+  const showStorageState = () => {
+    document.querySelectorAll("[data-appearance-session-only]").forEach(note => { note.hidden = transient.size === 0; });
+  };
   const readTheme = () => {
+    if (transient.has(themeKey)) return transient.get(themeKey);
     try {
       const value = localStorage.getItem(themeKey);
       return themeOptions.includes(value) ? value : "system";
@@ -59,6 +65,7 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
     }
   };
   const readDensity = () => {
+    if (transient.has(densityKey)) return transient.get(densityKey);
     try {
       const value = localStorage.getItem(densityKey);
       return densityOptions.includes(value) ? value : "standard";
@@ -67,6 +74,7 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
     }
   };
   const readTerminalTheme = () => {
+    if (transient.has(terminalThemeKey)) return transient.get(terminalThemeKey);
     try {
       const value = localStorage.getItem(terminalThemeKey);
       return terminalThemeOptions.includes(value) ? value : "auto";
@@ -77,7 +85,9 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
   const applyTerminalTheme = (preference, persist = false) => {
     const next = terminalThemeOptions.includes(preference) ? preference : "auto";
     if (persist) {
-      try { localStorage.setItem(terminalThemeKey, next); } catch { /* Ignore localStorage write failure for terminal theme. */ }
+      try { localStorage.setItem(terminalThemeKey, next); transient.delete(terminalThemeKey); }
+      catch { transient.set(terminalThemeKey, next); }
+      showStorageState();
     }
     const resolved = next === "auto"
       ? (document.documentElement.dataset.resolvedTheme || (media.matches ? "dark" : "light"))
@@ -96,7 +106,9 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
   const applyTheme = (preference, persist = false) => {
     const next = themeOptions.includes(preference) ? preference : "system";
     if (persist) {
-      try { localStorage.setItem(themeKey, next); } catch { /* Ignore localStorage write failure for theme. */ }
+      try { localStorage.setItem(themeKey, next); transient.delete(themeKey); }
+      catch { transient.set(themeKey, next); }
+      showStorageState();
     }
     document.documentElement.dataset.theme = next;
     document.documentElement.dataset.resolvedTheme = next === "system" ? (media.matches ? "dark" : "light") : next;
@@ -109,7 +121,9 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
   const applyDensity = (preference, persist = false) => {
     const next = densityOptions.includes(preference) ? preference : "standard";
     if (persist) {
-      try { localStorage.setItem(densityKey, next); } catch { /* Ignore localStorage write failure for density. */ }
+      try { localStorage.setItem(densityKey, next); transient.delete(densityKey); }
+      catch { transient.set(densityKey, next); }
+      showStorageState();
     }
     document.documentElement.dataset.density = next;
     document.querySelectorAll("[data-density-option]").forEach((button) => {
@@ -133,7 +147,7 @@ export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `
   });
   globalThis.molisWorkPreferences = Object.freeze({
     theme: readTheme, density: readDensity,
-    sync() { applyTheme(readTheme()); applyDensity(readDensity()); },
+    sync() { applyTheme(readTheme()); applyDensity(readDensity()); showStorageState(); },
   });
   media.addEventListener?.("change", () => {
     if (readTheme() === "system") applyTheme("system");

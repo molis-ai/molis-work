@@ -41,22 +41,28 @@ async function ownerRead(access: ReferenceAccess, subject: ActionSubject): Promi
 export async function findReferenceCandidates(search: { query(access: ReferenceAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> },
   access: ReferenceAccess, input: SearchReferencesRequest): Promise<SearchReferencesResponse> {
   const kinds = [...new Set(input.kinds)];
-  const limit = Math.max(1, input.limit ?? DEFAULT_LIMIT);
-  const found = await search.query(access, { query: input.query, kinds, scope: "project", limit });
   const seen = new Set<string>();
-  const hits = found.hits.filter(hit => {
-    const key = `${hit.subject.kind}\u0000${hit.subject.id}`;
-    // A reference names an object of the caller's own partition, or Home-level content (null), which every partition may cite.
-    if (seen.has(key) || !kinds.includes(hit.subject.kind) || (hit.project_id !== null && hit.project_id !== access.caller.project_id)) return false;
-    seen.add(key);
-    return true;
-  });
-  const read = await Promise.all(hits.map(hit => ownerRead(access, hit.subject)));
-  const candidates: SearchReferenceCandidate[] = hits.flatMap((hit, index) => {
-    const now = read[index];
-    return now ? [{ kind: hit.subject.kind, id: hit.subject.id, label: now.label, revision: now.revision, plugin_title: hit.plugin_title, snippet: hit.snippet }] : [];
-  });
-  return { status: found.status, candidates };
+  const candidates: SearchReferenceCandidate[] = [];
+  let cursor: string | null = null;
+  let status: SearchReferencesResponse["status"];
+  do {
+    const found: SearchQueryResponse = await search.query(access, { query: input.query, kinds, scope: "project", limit: input.limit ?? DEFAULT_LIMIT, cursor });
+    status = found.status;
+    cursor = found.next_cursor;
+    const hits = found.hits.filter(hit => {
+      const key = `${hit.subject.kind}\u0000${hit.subject.id}`;
+      // A reference may name a local object or Home-level content that every partition can cite.
+      if (seen.has(key) || !kinds.includes(hit.subject.kind) || (hit.project_id !== null && hit.project_id !== access.caller.project_id)) return false;
+      seen.add(key);
+      return true;
+    });
+    const read = await Promise.all(hits.map(hit => ownerRead(access, hit.subject)));
+    hits.forEach((hit, index) => {
+      const now = read[index];
+      if (now) candidates.push({ kind: hit.subject.kind, id: hit.subject.id, label: now.label, revision: now.revision, plugin_title: hit.plugin_title, snippet: hit.snippet });
+    });
+  } while (cursor && (input.limit === undefined || candidates.length < input.limit));
+  return { status, candidates: input.limit === undefined ? candidates : candidates.slice(0, input.limit) };
 }
 
 /**

@@ -1,6 +1,10 @@
 /** Public F2 sync configuration boundary; implementation remains outside contracts. */
 import type { PluginSyncIdentity } from "../platform/plugin-sync.js";
 
+/** PUT /v1/policy. The server and clients count each identity field in UTF-8 bytes. */
+export const SYNC_POLICY_MAX_SELECTIONS = 1000;
+export const SYNC_POLICY_ID_BYTES = 500;
+
 /** Persisted per-space selection. Host authenticates its editor separately. No device opt-in flag. */
 export interface SpaceSyncPolicy {
   readonly spaceId: string;

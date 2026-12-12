@@ -48,7 +48,7 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   assert.deepEqual(plugins(moved), ["feed", "inbox", "pages", "lingguang"]);
   assert.equal(moved.links.length, 3);
   assert.equal(moveStation(chain, 1, 1), chain);
-  assert.throws(() => parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }), /最多 12 站/);
+  assert.equal(parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }).stations.length, 13);
   assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), /站点插件无效/);
   assert.deepEqual(kinds(parseChain({ stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [{ kind: "bogus" }] })), ["manual"]);
 });
@@ -257,7 +257,13 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
       chain: { stations: saved.stations, links: [fn("{body}"), saved.links[1], fn("{body}", "{title} · 灵光")] },
     });
     assert.equal(updated.status, 200);
-    assert.equal((await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "stale" })).status, 409);
+    const merged = await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "Concurrent" });
+    assert.equal(merged.status, 200);
+    assert.deepEqual(merged.body.workflow.links, updated.body.workflow.links);
+    const conflict = await call("POST", `/workflows/${workflow.workflow_id}`, { revision: saved.revision, title: "Later" });
+    assert.deepEqual([conflict.body.previous.title, conflict.body.workflow.title], ["Concurrent", "Later"]);
+    const restored = await call("POST", `/workflows/${workflow.workflow_id}`, { revision: conflict.body.workflow.revision, title: conflict.body.previous.title });
+    assert.equal(restored.body.workflow.title, "Concurrent");
     const done = (await continueFrom(afterAi, {})).body.instance as WorkflowInstance;
     assert.equal(done.status, "done");
     assert.equal(done.chain.links[0]!.kind, "manual", "a crossed handoff is history");

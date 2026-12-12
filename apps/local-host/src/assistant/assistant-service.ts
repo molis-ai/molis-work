@@ -173,7 +173,7 @@ export class AssistantService {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
         return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
-      start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
+      start: (work, text, report) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, report })),
       followed: async projectId => new Set((await Promise.all(
         store.list(actorId)
           .filter(work => workPartition(work) === projectId)

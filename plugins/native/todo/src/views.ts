@@ -1,6 +1,6 @@
 import type { TodoItem, TodoView } from "./contract.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addDays } from "./dates.js";
+import { addDays, localDate } from "./dates.js";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
 
 /** Marks beside the status; none of them changes it. */
@@ -21,7 +21,7 @@ export function todoFlags(item: TodoItem, today: string): TodoFlag[] {
   if (item.due_date === today) flags.push("due_today");
   if (item.planned_date !== null && item.planned_date < today) flags.push("planned_past");
   if (item.planned_date === today) flags.push("planned_today");
-  if (item.updated_at.slice(0, 10) < addDays(today, -STALE_DAYS)) flags.push("stale");
+  if (localDate(new Date(item.updated_at)) < addDays(today, -STALE_DAYS)) flags.push("stale");
   return flags;
 }
 
@@ -53,7 +53,7 @@ export function inView(item: ViewItem, view: ListView, today: string): boolean {
 const order = (value: string | null) => value ?? "9999-99-99";
 
 /** The complete ordering travels in the cursor, so removing the last row read does not lose its successors. */
-function sortKey(view: ListView, item: ViewItem): string[] {
+export function sortKey(view: ListView, item: ViewItem): string[] {
   if (view === "archived") return [item.archived_at!, item.created_at, item.id];
   if (view === "closed") return [item.completed_at ?? item.updated_at, item.created_at, item.id];
   if (view === "waiting") return [order(followUpDate(item)), item.updated_at, item.created_at, item.id];

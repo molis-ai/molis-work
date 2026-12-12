@@ -3,6 +3,8 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "en",
   "messages": {
+    "inbox.ui.partial-load": "Some sources could not be read. Refresh your inbox later.",
+    "inbox.ui.source-recovery": "Source “{source}” needs manual recovery.",
     "inbox.directory.summary": "See only what needs your attention.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
     "inbox.judgment.rule-unbound": "No rule connected yet",

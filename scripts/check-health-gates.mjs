@@ -26,6 +26,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { acquireSlot } from "./machine-slot.mjs";
 import { isSource } from "./gates/giant-units.mjs";
 import { securityInvariantProblems } from "./gates/security-invariants.mjs";
@@ -35,8 +36,8 @@ import { testImportSplitProblems } from "./gates/test-import-splits.mjs";
 import { testAssertMatcherProblems } from "./gates/test-assert-matchers.mjs";
 import { vendoredProvenanceProblems } from "./gates/vendored-provenance.mjs";
 import { scanTree } from "./gates/translations.mjs";
-import { pluginRegistryProblems } from "./generate-plugin-registry.mjs";
-import { WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
+import { CATALOG_FILE, PLATFORM_FILE, pluginRegistryProblems } from "./generate-plugin-registry.mjs";
+import { nativePluginEntries, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
 const USAGE = "usage: check-health-gates.mjs [--root <dir>]";
 const fail = (message) => { console.error(message); process.exit(2); };
@@ -49,7 +50,7 @@ for (let index = 0; index < args.length; index++) {
   rootOption = inline ?? args[++index];
   if (!rootOption || rootOption.startsWith("--")) fail(`--root needs a value\n${USAGE}`);
 }
-const ownRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const ownRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const root = rootOption ? path.resolve(rootOption) : ownRoot;
 await acquireSlot("health", { label: `health ${path.basename(root)}`, say: line => console.error(line) });
 
@@ -73,14 +74,16 @@ const snapshot = {
 };
 
 // The plugin registry is generated from the workspace package list of the repository being checked; a scratch root has none.
-const ownPackages = root === ownRoot ? WORKSPACE_PACKAGES : null;
+const packages = root === ownRoot ? WORKSPACE_PACKAGES : nativePluginEntries(root);
+const hasRegistry = root === ownRoot || packages.some(item => item.registration !== undefined)
+  || files.some(file => file === CATALOG_FILE || file === PLATFORM_FILE || /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file));
 const guardrails = [
   ["security invariants", () => securityInvariantProblems(snapshot)],
   ["table owners", () => tableOwnerProblems(snapshot, { isSource })],
   ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isSource)],
   ["test import splits", () => testImportSplitProblems(snapshot)],
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
-  ["plugin registry", () => (ownPackages ? pluginRegistryProblems(snapshot, ownPackages) : [])],
+  [hasRegistry ? "plugin registry" : "plugin registry (not applicable, no registrations)", () => pluginRegistryProblems(snapshot, packages)],
   ["vendored packages", () => vendoredProvenanceProblems(root)],
   ["interface words", () => scanTree(snapshot, isSource).problems],
 ];

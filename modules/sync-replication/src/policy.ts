@@ -1,4 +1,4 @@
-import type { SpaceSyncPolicy } from "@molis-ai/molis-work-contracts/modules/sync-replication";
+import { SYNC_POLICY_ID_BYTES, SYNC_POLICY_MAX_SELECTIONS, type SpaceSyncPolicy } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { syncNamespace } from "./namespace.js";
 import { syncError } from "./sync-errors.js";
@@ -14,13 +14,13 @@ export function preserveSpaceSyncPolicy(input: unknown, expectedSpaceId: string)
     throw syncError("scope", "sync.policy_space_mismatch");
   }
   if (!Number.isSafeInteger(value.revision) || Number(value.revision) < 0
-    || !Array.isArray(value.selections) || value.selections.length > 1000) invalid();
+    || !Array.isArray(value.selections) || value.selections.length > SYNC_POLICY_MAX_SELECTIONS) invalid();
   const keys = new Set<string>();
   const wireSelections: Record<string, unknown>[] = [];
   const selections = value.selections.map(item => {
     const { fields: row, rest: itemRest } = splitFields(item, SELECTION_KEYS, invalid);
     const fields = ["plugin_uuid", "collection_id"] as const;
-    for (const field of fields) if (typeof row[field] !== "string" || !row[field].trim() || row[field].length > 500 || row[field] !== row[field].trim()) invalid();
+    for (const field of fields) if (typeof row[field] !== "string" || !row[field].trim() || Buffer.byteLength(row[field], "utf8") > SYNC_POLICY_ID_BYTES || row[field] !== row[field].trim()) invalid();
     if (row.cascade_children !== undefined && row.cascade_children !== true) invalid();
     // One selection per owner and collection.
     const key = JSON.stringify(fields.map(field => row[field]));

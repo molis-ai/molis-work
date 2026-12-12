@@ -258,7 +258,10 @@ async function open(t: TestContext, locale: "zh" | "en" = "zh") {
   // These pages test a plugin's own composer. Since K3 the bar carries the Assistant's composer too (tests/assistant-composer.e2e.test.ts):
   // it is taken off the page once it is there, so `.mw-composer…` names the plugin's and nothing of the bar sits under its stage.
   const load = async (keepAssistant = false) => {
-    await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) })]);
+    await Promise.all([
+      browser.event("Page.loadEventFired", (_, sessionId) => sessionId === page.sessionId),
+      page.command("Page.navigate", { url: f.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(path) }),
+    ]);
     await page.wait("typeof window.molisComposer === 'function' && typeof window.molisWorkRequest === 'function' && Boolean(document.querySelector('[data-assistant-composer] .mw-composer'))");
     if (!keepAssistant) await page.evaluate("document.querySelector('[data-assistant-composer]').remove()");
   };
@@ -434,6 +437,7 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   assert.equal(mount.sent.length, beforeAbort, "the canceled request never reaches the plugin");
   // UIC-10: removing the plugin from the project leaves none of its drafts on this machine.
   await page.evaluate("globalThis.composerHandle.insert('！')");
+  assert.notEqual((await state()).state, "failed", "inserting is an edit after a failed send");
   await page.wait(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
   await page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }))`);
   assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null);

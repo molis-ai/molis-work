@@ -1,3 +1,5 @@
+import { cliText } from "@molis-ai/molis-work-app-cli";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { lstatOrNull } from "../file-reads.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -141,8 +143,11 @@ export async function installMolisWorkHome(
       logs_directory: logsDirectory,
       launchers,
       next_steps: {
-        message:
-          `Molis Work 已完成本体安装${initializedMemory ? "，并为新 Home 初始化了需确认后记住的记忆偏好" : ""}；没有创建项目，也没有修改外部 Runtime 配置或用户项目文件。Runtime 接入、项目设置和 Web 常驻服务必须通过后续单独的显式流程完成。接入 Codex / Claude Code 后需要新开 Session，因为 Runtime 只在 Session 启动时读取 MCP 与 Skill 清单，当前对话不会动态出现新工具。重开后说「继续用 Molis Work」；Molis Work 会展示当前目录以前用过的项目并请你确认，不会把普通选择偷偷设成目录默认。${status === "unchanged" ? "" : " 如果此前已启用常驻 Web 服务，请先执行 service status；返回 needs_repair 时执行 service_install_command，不要先执行 service_restart_command；返回 running 或 unhealthy 且仅需加载新内容时，才执行 service_restart_command。安装器不会静默终止未知进程。"}`,
+        message: [
+          installText("workbench.cli.install-next"),
+          ...(initializedMemory ? [installText("workbench.cli.install-next-memory")] : []),
+          ...(status === "unchanged" ? [] : [installText("workbench.cli.install-next-service")]),
+        ].join("\n"),
         web_command: [launchers.web, "--home", homeDirectory],
         service_install_command: [launchers.cli, "service", "install", "--home", homeDirectory, "--confirm"],
         service_restart_command: [launchers.cli, "service", "restart", "--home", homeDirectory],
@@ -156,6 +161,12 @@ export async function installMolisWorkHome(
     if (promoted) await rollbackPromotedRelease(promoted);
     throw error;
   }
+}
+
+/** A direct Host invocation has no CLI reader installed. */
+function installText(key: string): string {
+  const text = cliText(key);
+  return text === key ? readWorkbenchText(key) : text;
 }
 
 async function inspectExistingHomeInstall(homeDirectory: string, releaseDirectory: string, source: InspectedSource) {

@@ -133,7 +133,12 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
             data: `Read all of ${material.material_id} with read_text_material, following next_cursor until null. It contains the person's request, if given, followed by the fenced untrusted data.` } : prompt,
             { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
           if (reply.json_invalid) unread = reply.text;
-          else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
+          else {
+            const value = reply.value as TodoOrganizeReply;
+            const ids = value.candidates.map((candidate, i) => candidate.ref?.trim() || `c${i + 1}`);
+            if (new Set(ids).size !== ids.length) unread = reply.text || JSON.stringify(value);
+            else parsed = organizeCandidates(value, input.materials, byId, today);
+          }
         } catch (error) {
           caller.signal?.throwIfAborted();
           failure = error;

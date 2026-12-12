@@ -2,11 +2,11 @@ import { readFile,writeFile,mkdir,copyFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseSkinFile,resolveSkin,renderRadioGroup,parseFontScheme,resolveFontScheme } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { BASELINE_SPEC } from '../../../packages/design-system/dist/baseline.js';
-import { lookRules } from '../../../packages/design-system/dist/primitives/catalog-appearance-looks.js';
-import { APPEARANCE_BOARD_STYLES } from '../../../packages/design-system/dist/primitives/catalog-appearance-styles.js';
-import { lookCardSection,lookProofSection } from '../../../packages/design-system/dist/primitives/catalog-appearance.js';
+import { lookRules } from '../../../tooling/design-board/dist/catalog-appearance-looks.js';
+import { APPEARANCE_BOARD_STYLES } from '../../../tooling/design-board/dist/catalog-appearance-styles.js';
+import { lookCardSection,lookProofSection } from '../../../tooling/design-board/dist/catalog-appearance.js';
 import { renderSheet } from '../../../packages/design-system/dist/primitives/overlay.js';
-import { EN } from '../../../apps/workbench/dist/i18n/en.js';
+import { catalogBoardSay } from '../../../apps/workbench/dist-board/board-text.js';
 import { directions,skinFile } from './directions.mjs';
 const out=resolve('.impeccable/qa/folio-baseline/site'); await mkdir(out,{recursive:true});
 const baseline=JSON.parse(await readFile('packages/design-system/resources/skins/soft-workbench.json','utf8'));
@@ -15,7 +15,10 @@ const parsedFont=parseFontScheme(JSON.stringify(fontFile),{file:'folio-rounded.j
 const looks=directions.map(d=>{const file=skinFile(d,BASELINE_SPEC);const parsed=parseSkinFile(JSON.stringify(file),BASELINE_SPEC,{file:`${d.id}.json`});if(!parsed.ok)throw Error(JSON.stringify(parsed.problems));const resolved=resolveSkin(BASELINE_SPEC,baseline,parsed.value);if(!resolved.ok)throw Error(JSON.stringify(resolved.problems));return {id:d.id,name:d.name,by:'内置',skin:resolved.value,font:resolvedFont.value};});
 const templates={};
 const radio=renderRadioGroup({legend:'字体',name:'font-policy',items:[{value:'follow',label:'跟随皮肤推荐',checked:true},{value:'system',label:'系统无衬线'}]});
-for(const lang of ['zh','en']){const say=(text,values={})=>{let result=lang==='en'?(EN[text]??text):text;return result.replace(/\{([^{}|]+)\}/g,(_,k)=>String(values[k]??`{${k}}`));};templates[lang]={cards:lookCardSection(say),proof:lookProofSection(say)};}
+for(const lang of ['zh','en']){
+  const say=catalogBoardSay(lang);
+  templates[lang]={cards:lookCardSection(say),proof:lookProofSection(say)};
+}
 await writeFile(resolve(out,'components.js'),`window.folioComponents=${JSON.stringify(templates)};window.folioRadio=${JSON.stringify(radio)};window.folioSheet=${JSON.stringify(renderSheet({labelledBy:'sheet-title',title:'样张',body:'<div id="sheet-body"></div>',footer:'',attrs:{id:'mobile-sheet'}}))};window.folioDirections=${JSON.stringify(directions.map(({id,name,en,note,enNote})=>({id,name,en,note,enNote})))};`);
 await writeFile(resolve(out,'appearance.css'),APPEARANCE_BOARD_STYLES+'\n'+lookRules(looks));
 for(const file of ['index.html','app.js','layout.css'])await copyFile(resolve('docs/design/folio-baseline',file),resolve(out,file));

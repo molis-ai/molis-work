@@ -378,16 +378,16 @@ export class SessionsStore {
     this.db.prepare(`
       INSERT INTO external_sessions (
         session_key, entry_id, location_key, native_id, seen_via, title, directory_key, directory_path,
-        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at
+        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at, seen_in_scan
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
       ON CONFLICT(session_key) DO UPDATE SET
         seen_via = excluded.seen_via, title = excluded.title,
         directory_key = excluded.directory_key, directory_path = excluded.directory_path,
         activity = excluded.activity, return_target_kind = excluded.return_target_kind,
         return_target_label = excluded.return_target_label, reported_project_id = excluded.reported_project_id,
         last_activity_at = excluded.last_activity_at,
-        forked_from = COALESCE(excluded.forked_from, external_sessions.forked_from), subagent = excluded.subagent, gone_at = NULL
+        forked_from = COALESCE(excluded.forked_from, external_sessions.forked_from), subagent = excluded.subagent, gone_at = NULL, seen_in_scan = 1
     `).run(
       row.session_key, row.entry_id, row.location_key, row.native_id, JSON.stringify(mergedSeen),
       row.title, row.directory_key, row.directory_path, row.activity,
@@ -396,14 +396,18 @@ export class SessionsStore {
     );
   }
 
-  markMissingSourceSessionsGone(entryId: ExternalToolId, locationKey: string, seenKeys: ReadonlySet<string>, now: string): void {
-    const rows = this.db.prepare(
-      "SELECT session_key FROM external_sessions WHERE entry_id = ? AND location_key = ? AND gone_at IS NULL",
-    ).all(entryId, locationKey) as Array<{ session_key: string }>;
-    const mark = this.db.prepare("UPDATE external_sessions SET gone_at = ? WHERE session_key = ?");
-    for (const row of rows) {
-      if (!seenKeys.has(row.session_key)) mark.run(now, row.session_key);
-    }
+  // Persist the coverage of each source in the same transaction as its cursor, including across a restart.
+  beginSourceScan(entryId: ExternalToolId, locationKey: string): void {
+    this.db.prepare("UPDATE external_sessions SET seen_in_scan = 0 WHERE entry_id = ? AND location_key = ? AND gone_at IS NULL")
+      .run(entryId, locationKey);
+  }
+
+  finishSourceScan(entryId: ExternalToolId, locationKey: string, skipped: number, now: string): boolean {
+    const where = "entry_id = ? AND location_key = ? AND seen_in_scan = 0 AND gone_at IS NULL";
+    // A skipped file can be the only record of an existing session. Keep it visible and offer a retry.
+    if (skipped > 0) return !this.db.prepare("SELECT 1 FROM external_sessions WHERE " + where + " LIMIT 1").get(entryId, locationKey);
+    this.db.prepare("UPDATE external_sessions SET gone_at = ? WHERE " + where).run(now, entryId, locationKey);
+    return true;
   }
 
   countActiveSessionsForSource(entryId: ExternalToolId, locationKey: string): number {

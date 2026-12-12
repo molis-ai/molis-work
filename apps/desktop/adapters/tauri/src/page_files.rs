@@ -13,7 +13,6 @@ use crate::shelf_http::post_json_with;
 use crate::web_service::molis_work_home;
 use std::path::Path;
 
-const MAX_PATHS: usize = 100;
 const MAX_RELATIVE_BYTES: usize = 1024;
 const MAX_PAGE_ID_BYTES: usize = 100;
 const MIN_PAGE_ID_BYTES: usize = 8;
@@ -61,7 +60,7 @@ fn checked_request<'a>(
     if !plain(page_id, MIN_PAGE_ID_BYTES, MAX_PAGE_ID_BYTES) {
         return Err(text(words::FILES_FILE_REQUESTS_MUST_COME_FROM).into());
     }
-    if relative.is_empty() || relative.len() > MAX_PATHS {
+    if relative.is_empty() {
         return Err(text(words::FILES_SELECT_FILES_YOU_WANT_USE).into());
     }
     if !relative.iter().all(|path| valid_relative(path)) {
@@ -240,7 +239,7 @@ mod tests {
         }
         assert!(checked_request(endpoint, "page_0123456789", &[]).is_err());
         let many: Vec<String> = (0..101).map(|index| format!("f{index}")).collect();
-        assert!(checked_request(endpoint, "page_0123456789", &many).is_err());
+        assert_eq!(checked_request(endpoint, "page_0123456789", &many).unwrap().len(), 101);
         assert!(checked_request(endpoint, "page_0123456789", &many[..100]).is_ok());
         for path in [
             "",

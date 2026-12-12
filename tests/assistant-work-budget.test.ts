@@ -1,5 +1,8 @@
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
@@ -72,6 +75,7 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   const incomplete = ["partial", "unknown", "missing-usage"];
   const day = await service.usage.today();
   assert.deepEqual(day, { input: reported.tokens.input + independent.tokens.input + partial.tokens.input, output: independent.tokens.output + partial.tokens.output, cached_input: partial.tokens.cached_input,
+    coverage: { input: "partial", output: "partial", cached_input: "partial" },
     rounds: ["crossed-midnight", "independent", ...incomplete].length, unreported_rounds: incomplete.length });
   const stored = (run: string) => db.prepare("SELECT input, output FROM assistant_usage WHERE run_id=?").get(run);
   assert.equal(stored("unknown")?.input, null);
@@ -89,4 +93,27 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   assert.equal(family.unreported_rounds, incomplete.length);
   assert.deepEqual(await service.usage.forWork(child), family);
   assert.deepEqual(await service.usage.today(), day);
+});
+
+test("usage keeps estimates, explicit zero and absent fields distinct after reopening SQLite", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "assistant-usage-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "usage.sqlite"), actor = "person", ended_at = "2026-12-12T12:00:00.000Z";
+  const store = new AssistantStore(new DatabaseSync(file));
+  for (const source of ["reported", "estimated", "unknown"] as const) {
+    store.usage.record(actor, { run_id: source, work_id: source, ended_at, input: 42, output: 8, cached_input: 0,
+      coverage: { input: source, output: source, cached_input: source === "reported" ? "reported" : "unknown" } });
+  }
+  store.close();
+  const reopened = new AssistantStore(new DatabaseSync(file));
+  t.after(() => reopened.close());
+  for (const source of ["reported", "estimated"] as const) {
+    const work = reopened.usage.of(actor, [source]);
+    assert.equal(work.input + work.output, 50);
+    assert.deepEqual(work.coverage, { input: source, output: source, cached_input: source === "reported" ? "reported" : "unknown" });
+  }
+  const day = reopened.usage.since(actor, ended_at);
+  assert.equal(day.input + day.output, 100);
+  assert.equal(day.unreported_rounds, 1);
+  assert.deepEqual(day.coverage, { input: "partial-estimated", output: "partial-estimated", cached_input: "partial" });
 });

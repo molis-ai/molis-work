@@ -105,7 +105,7 @@ function keptCard(result: { structured?: unknown; value: string }): KnowledgeDra
   const value = result.structured as Partial<Record<keyof KnowledgeDraft, unknown>> | undefined;
   const written = (field: unknown) => typeof field === "string" && field.trim().length > 0;
   if (value && typeof value === "object" && !Array.isArray(value) && (written(value.title) || written(value.brief))) return value as KnowledgeDraft;
-  return { title: "", brief: result.value.trim() };
+  return { title: "", brief: result.value.trim(), unstructured_reply: true };
 }
 
 const LOCATE_SCHEMA = { type: "object", properties: { sections: { type: "array", items: { type: "object",

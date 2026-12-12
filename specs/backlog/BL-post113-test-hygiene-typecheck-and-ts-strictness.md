@@ -9,7 +9,7 @@
 ## 现网基线与优化要点（`origin/main` `e9b78216aa`）
 
 - **`tests/` 类型检查债（`pnpm typecheck:tests`）**：`tooling/gates/test-typecheck-baseline.json` 已于 `113-2`（`#2667`）退出 CI 门禁；其退役前末次记录（`91841aff76~1`）为 **774 个文件 / 3,382 条 TS 诊断**（头部文件：`tests/observation-management.test.ts` 111、`tests/evaluation-service.test.ts` 102、`tests/tab-workspace-ops.test.ts` 101、`tests/fixtures/action-input-types.ts` 69、`tests/security-invariants-evaluation.test.ts` 57）。另实测 `tests/` 内 Biome 诊断含 `noExplicitAny` 355 处、`no-double-cast` 59 处、`noConsole` 10 处。
-- **`tests/` 内部深导入（`testImports`）**：现网 `tests/` 直接 import 包内部 `src/` **112 处 / 46 文件**、直接 import `dist/` **226 处 / 119 文件**；虽无源/构建混载分裂（护栏 5 为 0），但仍耦合内部文件布局，宜逐步改走公开包入口／子路径（协同 [BL-test-suite-unification](BL-test-suite-unification.md)）。
+- **`tests/` 内部深导入（`testImports`）**：现网 `tests/` 直接 import 包内部 `src/` **112 处 / 46 文件**、直接 import `dist/` **226 处 / 119 文件**；虽无源/构建混载分裂（护栏 5 为 0），但仍耦合内部文件布局，宜逐步改走公开包入口／子路径（原合并项已随 [#2952](https://github.com/molis-ai/molis-work/pull/2952) 结清，按现行测试入口核对）。
 - **硬编码慢等待（`setTimeout > 500ms`）**：`tests/` 共检出 **210 处 / 139 文件**（涵盖部分合理超时兜底及 32s–65s 级别的硬等待，如 `tests/prologue-writer-authority.test.ts:167` 65s、`tests/idle-request-budget.e2e.test.ts:27` 60s、`tests/page-reads-quiet.e2e.test.ts:113,174` 32s/50s），逐项区分超时护栏与裸 sleep，将裸 sleep 替换为条件轮询、屏障信号或可控时钟。
 - **碎片测试文件合并（`<40 行`）**：`tests/` 共 2,172 个测试文件，其中 **103 个文件不足 40 行**（含 6 个仅 4 行的 e2e 文件及大量 10–21 行单点回归文件），因运行器按文件启进程带来额外启动开销；将非独立隔离需求的小文件归并到各自事实主人测试套件（若合并安全不变量测试须同步更新 `docs/system/security-invariants/` 索引）。
 - **动作输入类型推导收尾（原 N22 口径实测）**：

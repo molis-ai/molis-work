@@ -244,14 +244,14 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: text(match.reason, 300) };
     }
-    const ref = text(value.ref, 20) || `c${position + 1}`;
+    const ref = value.ref?.trim() || `c${position + 1}`;
     if (refs.has(ref)) continue;
     refs.add(ref);
     candidates.push({
       ref, kind, title, why: text(value.why, 500), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
       suggested_date: suggested, topic: text(value.topic, 80) || null,
-      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => text(entry, 20)).filter(Boolean),
+      waiting, evidence, uncertain, depends_on: (value.depends_on ?? []).map(entry => entry.trim()).filter(Boolean),
       existing: existingLink,
       ...(unverified ? { unverified: true } : {}),
     });
@@ -269,15 +269,20 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     // Unverified only while neither side has a passage found in the material.
     const { unverified: strongerUnverified, ...strongerRest } = stronger;
     const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
+      depends_on: [...stronger.depends_on, ...weaker.depends_on],
       evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
       uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
     folded[folded.indexOf(kept)] = combined;
     keptFor.set(itemId, combined);
     alias.set(weaker.ref, combined.ref);
   }
+  const resolve = (ref: string) => {
+    while (alias.has(ref)) ref = alias.get(ref)!;
+    return ref;
+  };
   const known = new Set(folded.map(candidate => candidate.ref));
   const cleaned = folded.map(candidate => ({ ...candidate,
-    depends_on: [...new Set(candidate.depends_on.map(ref => alias.get(ref) ?? ref))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
+    depends_on: [...new Set(candidate.depends_on.map(resolve))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
   const reference_only = reply.reference_only.flatMap(entry => {
     const summary = text(entry.summary, 200), index = entry.material;
     return summary && index <= materials.length ? [{ summary, material: index }] : [];

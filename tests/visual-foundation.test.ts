@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
@@ -531,4 +532,37 @@ test("modifier enter submits the focused enabled button and leaves other dialogs
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /form\.requestSubmit\(focused\)/);
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /else form\.requestSubmit\(\)/);
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /!button\.disabled && button\.form === form/);
+});
+
+test("a denied appearance write is retained for this document and announced until a successful save", () => {
+  const data: Record<string, string> = {}, note = { hidden: true }, values = new Map<string, string>();
+  let denied = true, click!: (event: { target: Choice }) => void;
+  class Choice {
+    constructor(readonly kind: string, readonly option: string) {}
+    closest(selector: string) { return selector === "[data-" + this.kind + "-option]" ? this : null; }
+    getAttribute() { return this.option; }
+  }
+  const context = {
+    document: {
+      documentElement: { dataset: data },
+      querySelectorAll: (selector: string) => selector === "[data-appearance-session-only]" ? [note] : [],
+      addEventListener: (type: string, handler: typeof click) => { if (type === "click") click = handler; },
+    },
+    window: { matchMedia: () => ({ matches: false }), addEventListener() {}, dispatchEvent() {} },
+    localStorage: { getItem: (key: string) => values.get(key), setItem: (key: string, value: string) => { if (denied) throw new Error("denied"); values.set(key, value); } },
+    Element: Choice, CustomEvent: class {},
+    molisWorkPreferences: undefined as unknown as { sync(): void; theme(): string; density(): string },
+  };
+  runInNewContext(VISUAL_FOUNDATION_CLIENT_SCRIPT, context);
+  const selections = [new Choice("theme", "dark"), new Choice("density", "compact"), new Choice("terminal-theme", "light")];
+  for (const target of selections) click({ target });
+  context.molisWorkPreferences.sync();
+  assert.equal(context.molisWorkPreferences.theme(), "dark");
+  assert.equal(context.molisWorkPreferences.density(), "compact");
+  assert.equal(data.terminalTheme, "light");
+  assert.equal(note.hidden, false);
+  denied = false;
+  for (const target of selections) click({ target });
+  assert.equal(note.hidden, true);
+  assert.equal(values.get(MOLIS_WORK_THEME_STORAGE_KEY), "dark");
 });

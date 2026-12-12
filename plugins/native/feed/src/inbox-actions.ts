@@ -4,7 +4,7 @@ import { bindActionHandler as bind, retainActionAuthority, ActionError, type Act
 import type { FeedApplication } from "./application.js";
 import { admitToInbox, isIgnored } from "./inbox-admission.js";
 import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
 
 /**
  * What the Inbox plugin asks of Feed (FI-6, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §1.2.6): Feed's own facts
@@ -75,9 +75,6 @@ export interface FeedInboxActionPorts {
   readContentItem?(itemId: string): FeedItemRecord;
 }
 
-/** Who added an entry that was handed in, from the trusted audience of the call and never from its input: a workflow's handoff is `workflow`, a person's act `web_user`. */
-const addedByOf = (audience: ActionAudience): string => audience === "user" ? "web_user" : audience;
-
 const notFound = (error: unknown): boolean => error instanceof ActionError && (error.code === "feed.item_not_found" || error.code === "feed.source_not_found");
 const found = <T>(read: () => T): T[] => {
   try { return [read()]; } catch (error) { if (notFound(error)) return []; throw error; }
@@ -107,7 +104,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
       caller.signal?.throwIfAborted();
       const item = await ports.hydrate(current);
-      const body = item.body || item.materials.map(material => material.content || material.preview).join("\n\n") || item.summary;
+      const body = feedItemBody(item);
       if (!body.trim()) throw new ActionError("actions.subject_unavailable", "所选材料没有可读取的正文");
       return { item_id: item.item_id, revision: item.revision, title: item.title, body, url: item.url ?? null, source_label: item.source_label ?? null,
         provenance: item.materials.map(material => material.provenance) };
@@ -126,7 +123,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       })),
     // Not `async`: admission runs synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bind(feedInboxActions.admit, ({ item_id }, caller) => {
-      const { entry, created } = admitToInbox(feed, board, item_id, addedByOf(caller.delegated_audience ?? caller.audience));
+      const { entry, created } = admitToInbox(feed, board, item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with the handing-in caller's authority, and judges only the entry it admitted: the
       // action runs beside the project's queue while the model answers.
       return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedInboxActions.admit), [entry.entry_id])

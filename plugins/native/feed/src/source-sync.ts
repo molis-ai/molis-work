@@ -174,7 +174,7 @@ export class PublicSourceSync {
             externalId,
             title: material.title,
             summary: cutHead(material.preview.replace(/\s+/gu, " ").trim(), 320),
-            body: cutHead(material.preview, 1_600),
+            body: null,
             url: material.canonical_url,
             kind: "update",
             priority: "medium",

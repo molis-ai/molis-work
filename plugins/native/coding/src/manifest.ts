@@ -263,6 +263,7 @@ export const codingManifest: PluginManifest = {
         title: "Coding",
         contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
         settings_runtimes: true,
+        settings_mcp_connections: true,
         icon: "code",
       },
     ],

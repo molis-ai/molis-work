@@ -176,14 +176,7 @@ function framingLocaleOf(locale?: string): FramingLocale {
   return (primary ? FRAMING_LOCALES[primary] : undefined) ?? "zh";
 }
 
-/** The language the program's own words around one question are in: that question's. The other question may be in another one. */
-function wordingLocaleOf(text: string, requested?: string): FramingLocale {
-  const target = framingLocaleOf(requested);
-  const han = /\p{Script=Han}/u.test(text), kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
-  // The shipped wording is English, whatever language the page is in; only words the person wrote in another script change the framing.
-  if (!han && !kana) return "en";
-  return target === "ja" && !kana ? "zh" : target;
-}
+
 
 /**
  * The person's own words (a selection, a title, a heading, the text around it, a recent action, a memory) go whole and as
@@ -428,7 +421,7 @@ const NEXT_FRAMING_BY_LOCALE: Readonly<Record<FramingLocale, {
 export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus, wording: JudgmentWording = DEFAULT_JUDGMENT_WORDING, locale?: string): Record<string, unknown> {
   const available = judgedCandidates(candidates, focus);
   const many = (focus?.targets.length ?? 1) > 1;
-  const lang = wordingLocaleOf(wording.next, locale), said = NEXT_FRAMING_BY_LOCALE[lang];
+  const lang = wording.next === DEFAULT_JUDGMENT_WORDING.next ? "en" : framingLocaleOf(locale), said = NEXT_FRAMING_BY_LOCALE[lang];
   const hint = focus ? (focus.granularity === "word" ? said.word : ACTIVITY_HINTS_BY_LOCALE[lang][focus.activity] ?? "") : "";
   return {
     next: {
@@ -436,7 +429,7 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
       instructions: [many ? said.passages : said.passage, wording.next.trim(), hint].filter(Boolean).join("\n\n"),
       criteria: Object.fromEntries(available.map(candidate => [candidate.key, said.option(candidate)])),
     },
-    surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE[wordingLocaleOf(wording.surface, locale)] } },
+    surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE[wording.surface === DEFAULT_JUDGMENT_WORDING.surface ? "en" : framingLocaleOf(locale)] } },
   };
 }
 

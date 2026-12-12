@@ -452,6 +452,7 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   try {
     await Promise.race([created.promise, pending.then(() => assert.fail("the source must be held before the arrangement changes"))]);
     assert.equal(notes.state.made.size, beforeConversion + 1);
+    await assert.rejects(me.invoke(mainlineItemActions.rename, { item_id: light.item.item_id, name: "不能假称已保存" }));
     await me.invoke(mainlineItemActions.move, { item_id: light.item.item_id, group_id: "next", index: 0 });
   } finally {
     notes.state.afterCreate = undefined;
@@ -462,6 +463,17 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   assert.equal(notes.state.made.size, beforeConversion + 1, "the note made while the line moved is the one the item became");
   assert.equal(notes.state.notes.get(converted.item.source!.id)!.title, "先记下");
   assert.equal(groupOf(converted.mainline, light.item.item_id), "next", "the move made meanwhile stands");
+
+  for (const nextKey of ["retry", "other"]) {
+    const candidate = await me.invoke(mainlineItemActions.create, { name: "回执丢失" });
+    const before = notes.state.made.size;
+    notes.state.failAfterCreate = true;
+    const request = { kind: "note", item_id: candidate.item.item_id, request_id: "retry" };
+    await assert.rejects(me.invoke(mainlineItemActions.convert, request), code("notes.lost"));
+    const result = await me.invoke(mainlineItemActions.convert, { ...request, request_id: nextKey });
+    assert.equal(notes.state.made.size, before + 1);
+    assert.equal(notes.state.notes.get(result.item.source!.id)?.title, "回执丢失");
+  }
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;

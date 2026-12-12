@@ -33,7 +33,8 @@ export interface SendIntent { id?: string; answer_to?: AssistantSendInput["answe
    */
   handed?(): void;
   /** A round the Host starts only to report a task no conversation started: it reads, and does nothing else (`reportOnlyAuthority`). */
-  report_only?: true }
+  report_only?: true;
+  report?: { keys: readonly string[]; display: string } }
 
 /** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
 export interface AssistantMemorySourceRef { run_id: string; input_id: string | null; /** @record-revision Initial revision of immutable source input. */ version: "1"; original?: AgentOriginalInputRef }

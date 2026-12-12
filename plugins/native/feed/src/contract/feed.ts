@@ -51,8 +51,8 @@ export interface FeedItemRecord {
   linked_goal_id: string | null;
   read_at: string | null;
   revision: number;
-  source_created_at: string;
-  source_updated_at: string;
+  source_created_at: string | null;
+  source_updated_at: string | null;
   imported_at: string;
   updated_at: string;
   materials: FeedMaterialRecord[];
@@ -84,7 +84,9 @@ export interface IngestFeedItemInput {
   priority?: string;
   tags?: string[];
   author?: string | null;
-  occurred_at: string;
+  occurred_at: string | null;
+  source_created_at?: string | null;
+  source_updated_at?: string | null;
   attention?: false | FeedAttentionRequest;
   material?: Omit<FeedMaterialRecord, "project_id" | "item_id" | "imported_at" | "updated_at">;
 }

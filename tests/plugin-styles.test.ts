@@ -43,9 +43,25 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
     servedTotal += pack.stylesheet!.length;
   }
   assert.ok(servedTotal > 200_000, `plugins keep their styles in their own frame sheets (${servedTotal} bytes)`);
+  const jelly = pluginOnDemandStylesheet("jelly", packs);
+  assert.ok(jelly, "Jelly must have its own sheet");
+  // A single private selector leaking out is enough. Do not reject shared host stage decorations.
+  const selectors = new Set(jelly.match(/\.jelly-[\w-]+|\[data-jelly[^\]]*\]/g));
+  assert.ok(selectors.has(".jelly-page") && selectors.has(".jelly-head"), "Jelly's page and heading keep their rules");
+  for (const selector of selectors) {
+    assert.ok(!workbenchSheet.includes(selector), `workbench includes Jelly's ${selector}`);
+    assert.ok(!settingsSheet.includes(selector), `settings includes Jelly's ${selector}`);
+  }
 });
 
 const link = (name: string) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${name}.css">`;
+function assertSheetOrder(page: string, host: "workbench" | "settings", plugin: string) {
+  const main = page.indexOf(`href="/assets/molis-work-${host}.css"`);
+  const own = page.indexOf(`href="/assets/molis-work-plugins/${plugin}.css"`);
+  assert.ok(main >= 0, `missing ${host} stylesheet`);
+  assert.ok(own >= 0, `missing ${plugin} stylesheet`);
+  assert.ok(main < own, `${plugin} must follow ${host}`);
+}
 /** The page a surface hands its frame: the JSON string in the surface's data script. */
 const documentOf = (surface: string): string => JSON.parse(/<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/.exec(surface)![1]!) as string;
 
@@ -112,7 +128,7 @@ test("RAC-762 the component board's plugin rows link the sheets of the plugins w
   const options = parseConditionFrame(new URLSearchParams("part=rows"));
   const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
   assert.match(page, /<link rel="stylesheet" href="\/assets\/molis-work-plugins\/coding\.css">/, "Coding's rows are drawn with Coding's sheet");
-  assert.ok(page.indexOf("molis-work-workbench.css") < page.indexOf("molis-work-plugins/coding.css"), "after the workbench sheet");
+  assertSheetOrder(page, "workbench", "coding");
   assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), { readText, htmlLang }),
     /molis-work-plugins\//, "the reply part draws no plugin row");
 });
@@ -140,7 +156,7 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
     diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
   };
   const page = renderMolisWorkSettings(view);
-  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/shelf.css"'), "linked after the settings sheet");
+  assertSheetOrder(page, "settings", "shelf");
 });
 
 test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {
@@ -203,7 +219,7 @@ test("RAC-2591 Coding's rules reach the pages that use them: its own from coding
   }
   assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link("coding"), "the settings page links strictly its own sheet (C-10 isolation)");
   const page = renderMolisWorkSettings(codingSettingsView());
-  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/coding.css"'), "linked after the settings sheet");
+  assertSheetOrder(page, "settings", "coding");
 });
 
 test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {

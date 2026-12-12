@@ -67,6 +67,8 @@ export class AutomationRecommender {
     const save_token = randomUUID();
     const offered = new Map([...complete.flatMap(group => group.suggestions), ...preferences?.choices ?? []].map(item => [item.id, item.title]));
     assertCurrent(); directory.assertCurrent();
+    // Proactive scans never expose a save operation. They must not evict an open report.
+    if (ports.background) return { groups, evidence: files.evidence, gaps, preferences, save_token };
     if (this.#reports.size >= MAX_REPORTS) this.#reports.delete(this.#reports.keys().next().value!);
     this.#reports.set(save_token, { subject: { ...subject }, offered,
       input: { ...reportDocument(groups, gaps, ports.locale), request_id: "automation-report:" + save_token },

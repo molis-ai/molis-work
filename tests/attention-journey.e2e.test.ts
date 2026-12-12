@@ -126,5 +126,5 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await goals.waitFor("!document.querySelector('[data-goal-frame-surface]').hidden");
   assert.equal(await goals.evaluate("document.querySelector('[data-frame-goal-title]').textContent"),"整理设计反馈", "explicit Frame entry overrides the saved work view");
   assert.deepEqual(boardSnapshot(b.store, projectId).goals,before.goals);
-  assert.deepEqual((boardSnapshot(b.store, projectId) as unknown as Record<string, unknown>).runs, (before as unknown as Record<string, unknown>).runs);
+  assert.equal(boardSnapshot(b.store, projectId).cursor, before.cursor, "navigation must not append Goal events");
 });

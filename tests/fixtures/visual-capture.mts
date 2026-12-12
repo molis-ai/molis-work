@@ -3,14 +3,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { openGoalBrowser } from "./goal-browser.js";
+import { visualStyleSnapshot } from "./visual-style-snapshot.js";
 import { REVIEW_EVIDENCE } from "./review-evidence.js";
 
 /**
  * Full visual-comparison capture runner invoked by `scripts/visual-compare.mjs` (W4-12 / W5-05):
  * captures all key surfaces at 1440, 1024 and 390 wide in light and dark plus computed-style snapshots at 1440.
  * Kept under `tests/fixtures/` (not `tests/*.test.ts`) so CI `full-suite` does not spend ~9 minutes generating
- * unconsumed screenshots on every run; deterministic picture settlement and readiness checks remain in
- * `tests/visual-surfaces.e2e.test.ts`.
+ * unconsumed screenshots on every run; `tests/visual-compare.test.ts` checks the comparison and captures a plugin frame.
  */
 
 const WIDTHS = [
@@ -108,51 +108,6 @@ async function stablePicture(browser: Browser, label: string): Promise<Buffer> {
 }
 
 const STYLE_WIDTH = 1440;
-const CAPTURE_STYLES = `(() => {
-  const running = document.getAnimations().filter(animation => animation.effect?.getTiming().iterations === Infinity)
-    .map(animation => ({ animation, time: animation.currentTime, playing: animation.playState === "running" }));
-  for (const { animation } of running) { animation.pause(); animation.currentTime = 0; }
-  const skip = new Set(["caret-color"]);
-  const props = [], index = new Map(), vectors = [], keys = new Map(), elements = [];
-  const values = style => {
-    const out = new Map();
-    for (let i = 0; i < style.length; i++) { const name = style.item(i); if (!skip.has(name)) out.set(name, style.getPropertyValue(name)); }
-    return out;
-  };
-  const vector = (own, parent) => {
-    const delta = [];
-    for (const [name, value] of own) {
-      if (parent && parent.get(name) === value) continue;
-      if (!index.has(name)) { index.set(name, props.length); props.push(name); }
-      delta.push(index.get(name), value);
-    }
-    const key = JSON.stringify(delta);
-    if (!keys.has(key)) { keys.set(key, vectors.length); vectors.push(delta); }
-    return keys.get(key);
-  };
-  const label = node => node.localName + (node.id ? "#" + node.id : "") + [...node.classList].slice(0, 3).map(name => "." + name).join("")
-    + ([...node.attributes].filter(attribute => attribute.name.startsWith("data-")).slice(0, 1).map(attribute => "[" + attribute.name + "]").join(""));
-  const pending = [[document.documentElement, "0", null]];
-  try {
-    while (pending.length) {
-      const [node, path, parent] = pending.pop();
-      if (node.localName === "head" || node.localName === "script" || node.localName === "style") continue;
-      const computed = getComputedStyle(node);
-      if (!node.isConnected || computed.length === 0) throw new Error("Computed style unavailable for " + path);
-      const own = values(computed);
-      elements.push([path, label(node), vector(own, parent)]);
-      for (const pseudo of ["::before", "::after"]) {
-        const style = getComputedStyle(node, pseudo);
-        if (style.content && style.content !== "none" && style.content !== "normal") elements.push([path + pseudo, label(node) + pseudo, vector(values(style), own)]);
-      }
-      for (let i = node.children.length - 1; i >= 0; i--) pending.push([node.children[i], path + "/" + i, own]);
-    }
-    return { props, vectors, elements };
-  } finally {
-    for (const { animation, time, playing } of running) { animation.currentTime = time; if (playing) animation.play(); }
-  }
-})()`;
-
 test("visual-compare capture: key surfaces settle to the same picture at every width, light and dark", { timeout: 1_200_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
   const { origin, projectId, command, sessionId, navigate, waitFor, evaluate } = browser;
@@ -182,7 +137,7 @@ test("visual-compare capture: key surfaces settle to the same picture at every w
         await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
         const name = `${surface.id}@${size.width}-${scheme}`;
         await stablePicture(browser, name);
-        const snapshot = await evaluate<{ elements: unknown[] }>(CAPTURE_STYLES);
+        const snapshot = await visualStyleSnapshot(t, browser);
         assert.ok(snapshot.elements.length > 50, `${name}: the page has its elements`);
         await writeFile(join(out, `${name}.styles.json`), JSON.stringify(snapshot));
         styles.push(name);

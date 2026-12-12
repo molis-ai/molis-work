@@ -50,7 +50,7 @@ const colour = (state: JellyState, id: string): string => {
 export const shown = (state: JellyState, entry: JellyOccurrence): boolean =>
   (!state.filter.size ||
     state.filter.has(categoryOf(state, entry.category_id) ? entry.category_id : "uncategorized")) &&
-  (!state.query || `${entry.title}\n${entry.notes}`.toLocaleLowerCase().includes(state.query.toLocaleLowerCase()));
+  (!state.query || `${entry.title}\n${entry.notes}`.toLocaleLowerCase().includes(state.query.trim().toLocaleLowerCase()));
 const onDay = (state: JellyState, day: string): JellyOccurrence[] =>
   state.occurrences.filter((entry) => entry.start_date <= day && entry.end_date >= day && shown(state, entry));
 const timeOf = (entry: JellyOccurrence, long = true): string =>

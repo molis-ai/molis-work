@@ -6,10 +6,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { deflateSync } from "node:zlib";
 import { decodePng, diffImages, encodePng } from "../scripts/visual/png.mjs";
+import { visualStyleSnapshot } from "./fixtures/visual-style-snapshot.js";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { diffStyles, readStyles } from "../scripts/visual/styles.mjs";
 
 // The comparison behind W4-12 (scripts/visual-compare.mjs): reading Chrome's PNGs, the pixel diff and the verdict; and the
-// computed-style diff W5-05 added. The browser capture itself is tests/visual-surfaces.e2e.test.ts.
+// computed-style diff W5-05 added. The browser capture itself is tests/fixtures/visual-capture.mts.
 
 const image = (width: number, height: number, pixel: (x: number, y: number) => number[]) => {
   const data = new Uint8Array(width * height * 4);
@@ -154,4 +156,27 @@ test("W5-05: a style change is reported once, where it starts; inherited and res
   const same = compare("c");
   assert.equal(same.status, 0, same.stdout + same.stderr);
   assert.match(same.stdout, /0 of 1 pictures changed, 0 of 1 style snapshots changed/);
+});
+
+test("visual comparison observes both a shell button and a sandboxed plugin button", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
+  const root = mkdtempSync(join(tmpdir(), "visual-plugin-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor("Boolean(document.querySelector('.workbench-bar'))", 30_000);
+  await browser.showGoalStageList();
+  const capture = async (width: number) => {
+    for (const context of [browser, browser.goals]) await context.evaluate(`(() => {
+      const button = document.getElementById("style-comparison-probe") || document.body.appendChild(document.createElement("button"));
+      button.id = "style-comparison-probe";
+      button.style.cssText = "position:fixed;width:${width}px!important";
+    })()`);
+    const file = join(root, width + ".json");
+    writeFileSync(file, JSON.stringify(await visualStyleSnapshot(t, browser)));
+    return readStyles(file);
+  };
+  const diff = diffStyles(await capture(100), await capture(200));
+  const buttons = diff.changes.filter(change => change.label.includes("#style-comparison-probe") && change.prop === "width");
+  assert.deepEqual(buttons.map(change => [change.path.startsWith("frame-goals-"), change.before, change.after]),
+    [[false, "100px", "200px"], [true, "100px", "200px"]]);
 });

@@ -112,7 +112,7 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   }),
   build({
     ...DEFAULT_BROWSER,
-    entryPoints: [new URL("../src/browser/project-home.ts", import.meta.url).pathname],
+    entryPoints: [fileURLToPath(new URL("../src/browser/project-home.ts", import.meta.url))],
     globalName: "molisWorkHomeView",
     target: "es2022",
     legalComments: "none",

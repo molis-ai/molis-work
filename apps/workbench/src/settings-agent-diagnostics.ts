@@ -1,3 +1,4 @@
+import { ASSISTANT_USAGE_FORMAT } from "./assistant-usage-format.js";
 import { renderObjectRow, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * Settings › 诊断 › “助理与执行服务”: the execution runtime's own account of its assembly, and the Assistant's latest
@@ -135,8 +136,14 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
       + (material.explicit ? globalThis.t.text("workbench.settings-agent-diagnostics.added") : globalThis.t.text("workbench.settings-agent-diagnostics.page")) + (material.draft ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.unsaved-edits") : "")
       + (material.object ? globalThis.t.text("common.punctuation.clause-separator") + material.object.kind + ":" + material.object.id + (material.object.version !== undefined && material.object.version !== null ? "@" + material.object.version : "") : "")
       + (material.capability ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id : "") + (material.method ? globalThis.t.text("common.punctuation.clause-separator") + (material.method.kind === "skill" ? material.method.ref.skill_id + " v" + material.method.ref.version : material.method.method_id) : "") })).join(globalThis.t.text("common.list.separator"))));
-    if (round.usage) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage") + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.inputs") + " " + globalThis.format.number(round.usage.input) + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.output") + " " + globalThis.format.number(round.usage.output)
-      + (round.usage.cached_input ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.cached-reads") + " " + globalThis.format.number(round.usage.cached_input) : "")));
+    if (round.usage) {
+      ${ASSISTANT_USAGE_FORMAT}
+      const value = field => marked(round.usage[field], round.usage.coverage[field]);
+      item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage") + globalThis.t.text("common.punctuation.label-separator")
+        + globalThis.t.text("workbench.settings-agent-diagnostics.inputs") + " " + value("input")
+        + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.output") + " " + value("output")
+        + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.cached-reads") + " " + value("cached_input")));
+    }
     if (round.failures.length) {
       const failures = el("ul", "prompt-diagnostics-issues");
       // The runtime's summary often opens with the tool's name again: shown once. Its own words follow when the summary

@@ -35,10 +35,13 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
   };
   const showOffer = (message, unconfirmed) => stepRow?.offer(message, unconfirmed); ${ASSISTANT_THREAD_REPLY_SCRIPT}
   const delegate = async (message) => {
+    const revision = materialRevision;
     if (sending) { showOffer(message, false); return; }
     if (message.work_id && works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id);
     else await aboutObject(message.work_id ? null : message.object);
+    if (materialRevision !== revision) return;
     await ensureExecutors();
+    if (materialRevision !== revision) return;
     if (!message.work_id && message.executor && executorOffer(message.executor)) { nextExec = message.executor; nextMode = ""; paintAim(); paintSum(); } // e.g. the 成果库's 「交给 Coding」
     bring(message);
     if (!message.text) { setPanel(true); input.focus(); return; }
@@ -47,11 +50,14 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
   };
   document.addEventListener("molis:assistant-open", async (event) => {
     const detail = event.detail && typeof event.detail === "object" ? event.detail : {};
+    const revision = materialRevision;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     if (named && !works.some((work) => work.work_id === named)) await loadWorks(true);
+    if (materialRevision !== revision) return;
     // The work on show reads itself again, so a card just placed in it shows now.
     if (named && works.some((work) => work.work_id === named)) await (named === curId ? reload().then(poll) : switchTo(named));
     else if (detail.new === true || named) await startNew();
+    if (materialRevision !== revision) return;
     const source = detail.source && typeof detail.source.surface === "string" && detail.source.surface
       ? { surface: detail.source.surface.slice(0, 80), title: typeof detail.source.title === "string" && detail.source.title ? detail.source.title : detail.source.surface.slice(0, 80) } : null;
     // What was in hand goes in the strip with the object it came from, so the work is linked under it; no words are

@@ -122,7 +122,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
     if (again) recovering = false;
     const intent = again?.body.text === text ? again
-      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
+      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: curId, target, route, character, materialProject: project?.id ?? null, files: files.slice(), selection: sel, removed: [...removed], joined: [...joined] };
     if (recovering) {
       if (await recoverSend(kept, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.

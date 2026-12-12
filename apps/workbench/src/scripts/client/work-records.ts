@@ -32,20 +32,46 @@ interface Minute { readonly at: string; readonly key: string; readonly surface: 
  * its text (`WORK_RECORDS_FACTORY_SCRIPT`), so it uses nothing from outside its own body but the page's globals.
  */
 export function workRecordsFactory(host: { readonly route: (path: string) => string; readonly current: () => ShownObject | null }) {
-  const queue: UiFact[] = [];
+  const queue: { path: string; fact: UiFact }[] = [];
+  // An absent acknowledgement is uncertain. Report only counts under the original route, never replay actions.
+  const gaps = new Map<string, Map<string, number>>();
+  const missed = (path: string, facts: UiFact[]) => {
+    const batch = gaps.get(path) ?? new Map<string, number>();
+    for (const item of facts) {
+      const n = item.stage === "delivery_unknown" ? Number(item.detail?.count) : 1;
+      batch.set(item.fact, (batch.get(item.fact) ?? 0) + n);
+    }
+    gaps.set(path, batch);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined, lastSent = 0;
   const schedule = () => { timer ??= setTimeout(send, Math.max(0, 2000 - (Date.now() - lastSent))); };
   const send = (leaving?: boolean) => {
     clearTimeout(timer); timer = undefined;
-    if (!queue.length) return;
+    if (!queue.length && !gaps.size) return;
     lastSent = Date.now();
-    do {
-      void molisWorkRequest(host.route("/api/observation/ui"), { body: { facts: queue.splice(0, 100) }, keepalive: leaving === true }).catch(() => undefined);
-    } while (leaving === true && queue.length);
+    const batches = new Map<string, UiFact[]>();
+    for (const [path, counts] of gaps) {
+      batches.set(path, [...counts].map(([fact, count]) => ({ fact, stage: "delivery_unknown", outcome: "failed", detail: { count } })));
+    }
+    gaps.clear();
+    for (const { path, fact } of queue.splice(0, leaving === true ? queue.length : 100)) {
+      const batch = batches.get(path) ?? [];
+      batch.push(fact);
+      batches.set(path, batch);
+    }
+    for (const [path, batch] of batches) while (batch.length) {
+      const facts = batch.splice(0, 100);
+      void molisWorkRequest(path, { body: { facts }, keepalive: leaving === true }).catch(() => missed(path, facts));
+    }
     if (queue.length) schedule();
   };
-  // A page left open offline keeps at most this many; the rest of that stretch is not recorded.
-  const record = (fact: UiFact) => { if (queue.length < 500) { queue.push({ outcome: "succeeded", occurred_at: new Date().toISOString(), ...fact }); schedule(); } };
+  const record = (fact: UiFact) => {
+    const path = host.route("/api/observation/ui");
+    if (queue.length >= 500) { missed(path, [fact]); return; }
+    queue.push({ path, fact: { outcome: "succeeded", occurred_at: new Date().toISOString(), ...fact } });
+    schedule();
+  };
+  addEventListener("online", () => { if (gaps.size) schedule(); });
   const subject = (kind: string, id: string, version?: string | number): RecordedSubject => ({ kind: String(kind).slice(0, 256), id: String(id).slice(0, 256),
     ...(version !== undefined && version !== null && version !== "" ? { version: String(version).slice(0, 256) } : {}) });
   const keyOf = (shown: ShownObject | null) => shown ? shown.surface + "\u0000" + shown.id : "";
@@ -77,7 +103,6 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
   /** One interaction (a list shown, what was chosen from it, finding it): its stages share one reference. */
   const interaction = (list: string) => {
     const work = { work_ref: "ui:" + list + ":" + crypto.randomUUID() };
-    located = null;
     return {
       presented: (items: readonly RecordedSubject[], detail: Readonly<Record<string, string | number | boolean>> = {}) =>
         record({ fact: "ui.candidates", stage: "presented", work, subjects: items.slice(0, 16), detail: { list, count: items.length, ...detail } }),

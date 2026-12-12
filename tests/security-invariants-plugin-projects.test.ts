@@ -137,17 +137,24 @@ test("S-96 RAC-1062 the answer is one yes or no for each id asked, with nothing 
   assert.deepEqual(await leaky.exist(["asked", "absent"]), { asked: true, absent: false }, "what the Host knows beyond the ids asked never reaches the plugin");
 });
 
-test("S-96 RAC-1063 what is not a short list of ids is refused before the Host is asked, and a Host that cannot look says so instead of saying gone", async () => {
+test("S-96 RAC-1063 what is not a list of valid ids is refused before the Host is asked, and a Host that cannot look says so instead of saying gone", async () => {
   let asked = 0;
   const client = createPluginProjectsClient({ existing: async () => { asked += 1; return new Set(); } }, gate);
   const { ids: most, id_length: longest } = PLUGIN_PROJECTS_EXIST_LIMITS;
   const invalid = { code: "plugin.projects_input_invalid" };
-  await assert.rejects(client.exist(Array.from({ length: most + 1 }, (_, index) => `p${index}`)), invalid);
   for (const id of ["", "a\u0000b", "x".repeat(longest + 1)]) await assert.rejects(client.exist([id]), invalid, JSON.stringify(id.slice(0, 12)));
   await assert.rejects(Reflect.apply(client.exist, client, ["not-a-list"]), invalid);
   await assert.rejects(Reflect.apply(client.exist, client, [[7]]), invalid);
   assert.equal(asked, 0, "the Host was not asked");
   assert.equal(Object.keys(await client.exist(Array.from({ length: most }, (_, index) => `p${index}`))).length, most, "the limit itself is allowed");
+  const batches: string[][] = [];
+  const paged = createPluginProjectsClient({ existing: async ids => { batches.push([...ids]); return new Set([...ids, "unasked"]); } }, gate);
+  assert.deepEqual(await paged.exist(Array(most + 1).fill("same")), { same: true });
+  assert.deepEqual(batches, [["same"]]);
+  const ids = Array.from({ length: 2 * most + 1 }, (_, index) => `p${index}`);
+  assert.deepEqual(Object.keys(await paged.exist(ids)), ids);
+  assert.deepEqual(batches.slice(1).map(items => items.length), [most, most, 1]);
+  assert.deepEqual(batches.slice(1).flat(), ids);
   const unreadable = createPluginProjectsClient({ existing: async () => { throw new Error("catalog not readable"); } }, gate);
   await assert.rejects(unreadable.exist(["kept"]), /catalog not readable/u);
 });

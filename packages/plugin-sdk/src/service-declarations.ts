@@ -12,9 +12,9 @@ import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "
 const LOCAL_TOOLS_FIELDS = new Set(["tools", "directories", "custom_executables"]);
 const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 /** A bare file name: no separator, no leading dot, no spaces. */
-const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+const LOCAL_BINARY = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._-]{0,63}$/u;
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
-const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
+const LOCAL_DIRECTORY = /^(?:~\/|\/)[\p{L}\p{M}\p{N}._\/ -]{1,300}$/u;
 const RUNTIME_FIELDS = new Set(["scope"]);
 const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
 const IMAGE_FIELDS = new Set(["read_permission", "write_permission", "generate_permission"]);

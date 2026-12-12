@@ -1,57 +1,57 @@
 ---
 name: domain-market-analysis
-summary: "形成市场格局、差异、选项和待验证假设，而不是堆资料。"
-description: "形成市场格局、差异、选项和待验证假设，而不是堆资料。领域；适用于：市场研究、竞品分析、进入策略。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「市场分析」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Deliver market structure, differences, options and testable assumptions. Domain; for: Market research, Competitor analysis, Entry strategy. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Deliver market structure, differences, options and testable assumptions. Domain; for: Market research, Competitor analysis, Entry strategy. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Market analysis” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 市场分析
+# Market analysis
 
-形成市场格局、差异、选项和待验证假设，而不是堆资料。
+Deliver market structure, differences, options and testable assumptions.
 
-适用于：市场研究、竞品分析、进入策略。
+For: Market research, Competitor analysis, Entry strategy.
 
-## 规划路径
+## Planning path
 
-1. 定义市场边界和决策
-2. 分层识别用户、替代方案和价值链
-3. 比较关键差异与证据
-4. 形成方向选项和验证计划
+1. Define market boundaries and decision
+2. Identify users, alternatives and value chain by layer
+3. Compare differences and evidence
+4. Offer directions and a verification plan
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| market_boundary | 市场边界 | 在解决什么问题的哪一层竞争？ |
-| customer_moment | 用户时刻 | 谁在什么场景下选择或放弃现有方案？ |
-| alternatives_competition | 替代与竞争 | 真正的替代方案和结构性差异是什么？ |
-| strategic_options | 方向选项 | 对当前项目意味着哪些可选路径？ |
+| market_boundary | Market boundary | At what level do alternatives compete to solve what problem? |
+| customer_moment | User moment | Who chooses or abandons the current option, and when? |
+| alternatives_competition | Alternatives | What are real alternatives and structural differences? |
+| strategic_options | Directions | Which choices does this give the current project? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| comparison-after-boundary | 竞品和替代比较依赖已经明确的市场边界、用户时刻和比较维度。 | comparison depends_on market boundary |
-| recommendation-after-landscape | 方向建议依赖市场边界、用户和替代证据。 | recommendation depends_on market evidence |
+| comparison-after-boundary | Comparisons need agreed market boundaries, user moments and dimensions. | comparison depends_on market boundary |
+| recommendation-after-landscape | Recommendations need evidence about the market, users and alternatives. | recommendation depends_on market evidence |
 
-## 完成证据
+## Completion evidence
 
-- 一手或权威市场来源
-- 真实用户/产品证据
-- 关键假设的验证方式
+- Primary or authoritative market sources
+- Real user or product evidence
+- Method to test key assumptions
 
-## 收口检查
+## Closeout checks
 
-- 选项而非唯一武断结论
-- 明确对当前项目的含义
+- Give options rather than a single arbitrary answer
+- State what it means for the project
 
-## 常见误拆
+## Common mistakes
 
-- 竞品功能表代替市场分析
-- 用没有表达需求否定创新
-- 堆链接没有决策
+- Substituting a feature grid for analysis
+- Treating unexpressed demand as proof against innovation
+- Collecting links without a decision
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

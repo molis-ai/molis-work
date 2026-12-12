@@ -160,7 +160,7 @@ function linkRow(page: TodoPage, entry: LinkRow): HTMLElement {
   }
   line.append(tag(entry.kind, entry.detail), name);
   // Where the linked todo stands, when it is one this page can read.
-  const other = entry.target ? page.state.linkPool.find((todo) => todo.id === entry.target) : undefined;
+  const other = entry.target ? page.state.related.find((todo) => todo.id === entry.target) : undefined;
   if (other) {
     const status = make("small", "todo-link-status");
     status.dataset.mwState = STATUS_RINGS[other.status] ?? "idle";
@@ -191,8 +191,7 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
   const backDetail = (relation: string | null) => (relation === "blocked_by" ? uiText.text("todo.relation.blocked-by-reverse") : relation === "blocks" ? uiText.text("todo.relation.blocked-by") : uiText.text("todo.relation.related"));
   const backKind = (relation: string | null) => (relation === "blocked_by" ? "blocks" : relation === "blocks" ? "blocked_by" : "related");
   const box = page.$("[data-todo-links]");
-  const linked = new Set([...item.links.filter(link => link.kind === "todo").map(link => link.subject.id), ...state.backlinks.map(back => back.item_id)]);
-  const drawn = JSON.stringify([item.id, item.revision, state.backlinks, state.linkPool.filter(other => linked.has(other.id)).map(other => [other.id, other.status])]);
+  const drawn = JSON.stringify([item.id, item.revision, state.backlinks, state.related]);
   if (box.dataset.drawn === drawn) return;
   box.dataset.drawn = drawn;
   box.replaceChildren();

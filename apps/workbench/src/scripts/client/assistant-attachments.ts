@@ -94,7 +94,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
       return { material_id: material.material_id, kind: "image", title: material.title, image: material.image, explicit: true };
     }
     if (isDocument(file)) {
-      const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file) });
+      const { material } = await api("/attachments", "POST", file);
       return { material_id: material.material_id, kind: "file", title: material.title, text: material.text,
         ...(material.file_attachment ? { file_attachment: material.file_attachment } : {}), explicit: true };
     }

@@ -156,7 +156,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   return [...snapshot.materials, ...snapshot.results]
     .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
     .map(item => ({
-      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
+      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name,
       folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
       open: { surface: "shelf", id: item.item_id } }));
 }
@@ -177,7 +177,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       if (item.reference_only) {
         throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
       }
-      const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
+      const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
       if (item.kind === "url" || item.kind === "website") {
         // The whole stored copy: the catalog's preview is display-only and may stop early.

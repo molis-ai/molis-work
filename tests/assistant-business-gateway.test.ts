@@ -855,7 +855,7 @@ test("new rounds keep running and add their receipts to today's and the work's u
     };
     const first = await until(finished, "first receipt");
     assert.ok(first.usage && first.usage.tokens > 0);
-    const prior = { work_id: sent.work.work_id, run_id: "earlier-receipt", ended_at: new Date().toISOString(), input: 2_500_000, output: 0, cached: null, complete: true };
+    const prior = { work_id: sent.work.work_id, run_id: "earlier-receipt", ended_at: new Date().toISOString(), input: 2_500_000, output: 0, cached_input: 0, coverage: { input: "reported", output: "reported", cached_input: "unknown" } as const };
     f.store.usage.record("web-user", prior);
     const before = await f.service.usage.today();
     const again = await f.service.send({ work_id: sent.work.work_id, text: "接着整理", request_id: "usage-next-round" }, {});
@@ -1783,7 +1783,10 @@ test("a card a page prepared from the person's selection is checked like the Ass
   const source = { surface: "pages", title: "Pages" };
   try {
     const before = f.requests.length;
-    const placed = await f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
+    const deliver = () => f.service.offers.offerFromPage({ message_id: "page-message-0001", source, card }, { project_ref: f.project });
+    const [placed, parallel] = await Promise.all([deliver(), deliver()]);
+    assert.equal(parallel.work_id, placed.work_id);
+    assert.equal(parallel.card.card_id, placed.card.card_id);
     assert.equal(f.requests.length, before, "no model round starts");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "nothing runs before the click");
     assert.deepEqual([placed.card.status, placed.card.effect, placed.card.from, placed.card.source_object?.id], ["ready", "local_write", source, "doc-7"]);

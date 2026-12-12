@@ -467,6 +467,7 @@ test("decision 70: a card the model wrote out of shape, cut off or in prose is k
   await f.organizer.kick("a");
   assert.deepEqual([card(f, "p1").state, card(f, "p1").title, card(f, "p1").brief], ["ready", "试用说明", reply],
     "a cut-off card is not closed up from its text: the answer is the brief, whole, under the title the card has");
+  assert.equal(card(f, "p1").unstructured_reply, true);
   assert.deepEqual(asked[0], [undefined, "model-window"], "no clock of organizing's own and no output number of ours (D-30)");
   reply = "这份手册讲十月内部试用怎么开始。";
   assert.equal(f.manage.organize(owner, { subjects: [{ kind: "page", id: "p1" }] }).queued, 1);

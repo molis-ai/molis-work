@@ -10,6 +10,15 @@ const t = globalThis.t;
 
 const VIA_KEYS: Record<string, string> = { assistant: "issues.via.assistant", manual: "issues.via.manual", mcp: "issues.via.mcp" };
 
+export function retainDraft(page: IssuesPage): void {
+  const { current, edits } = page.state;
+  if (!isPending(current)) return;
+  current.text = page.el.detailInput.value;
+  current.images = edits;
+  current.card = { title: page.el.titleInput.value, type: page.el.editor.dataset.type ?? "" };
+  page.remember();
+}
+
 export function reportUnreadable(page: IssuesPage, id: string, error: unknown, quiet = false): void {
   const status = statusOf(error);
   if (status !== 404 && status !== 403) throw error;
@@ -114,9 +123,7 @@ export function installDetail(page: IssuesPage): void {
   page.back = async (signal = page.scope.signal) => {
     const current = state.current;
     if (isPending(current)) {
-      current.text = el.detailInput.value;
-      current.images = state.edits;
-      current.card = { title: el.titleInput.value, type: el.editor.dataset.type ?? "" };
+      retainDraft(page);
     } else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
     void page.stopReview();
     const id = current?.id;

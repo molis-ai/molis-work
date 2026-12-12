@@ -73,12 +73,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
   const directory = resolve(input.directory);
-  // A new or empty directory only: a developer's existing project is never written over.
-  await mkdir(directory, { recursive: true });
-  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
-  await mkdir(join(directory, "locales"));
-  await mkdir(join(directory, "prompts"), { recursive: true });
-  await mkdir(join(directory, "skills/guide"), { recursive: true });
+
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
     plugin_uuid: input.plugin_id,
@@ -144,6 +139,12 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
       + "Health can be explicitly authorized for MCP. Personal results use the local startup owner's identity and are not exposed to other clients.\n"
       + "It performs no network request, Team sharing, or Runtime configuration changes.\n",
   };
+  // Validate and render the whole project first, so a malformed manifest leaves no partial scaffold.
+  await mkdir(directory, { recursive: true });
+  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
+  await mkdir(join(directory, "locales"));
+  await mkdir(join(directory, "prompts"));
+  await mkdir(join(directory, "skills/guide"), { recursive: true });
   for (const [name, contents] of Object.entries(files)) await writeFile(join(directory, name), contents, { flag: "wx" });
   return { directory, plugin_id: manifest.plugin_uuid };
 }

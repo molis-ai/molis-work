@@ -23,7 +23,7 @@ export const datasetSearchActions = {
 /** RFC 4180 CSV of the table, columns in their order. */
 export function datasetCsv(dataset: DatasetRecord): string {
   const columns = [...dataset.columns].sort((a, b) => a.order - b.order);
-  const cell = (value: unknown) => { const text = String(value ?? ""); return /[",\n\r]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
+  const cell = (value: unknown) => { const text = String(value ?? ""); if (!text && columns.length === 1) return '""'; return /[",\n\r]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
   return [columns.map(column => cell(column.name)).join(","), ...dataset.rows.map(row => columns.map(column => cell(row.cells[column.id])).join(","))].join("\r\n");
 }
 

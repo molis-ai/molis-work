@@ -85,7 +85,7 @@ test("BLIND-19 思考预算：按预算思考存下来、读回来一样；不�
   assert.match(adaptive, /data-model-thinking-budget-field hidden/, "the budget field stays out of the way until a budget is chosen");
 });
 
-test("思考档：关着时配置里没有这个字段；设置页只在 Anthropic 格式上可选", () => {
+test("思考档：关着时配置里没有这个字段；设置页保留两种文字协议的思考档", () => {
   const selection = (provider: ModelProviderRecord) => prologueModelConfiguration({ provider, model: { model_id: "m", enabled: true }, api_key: "k" });
   assert.equal("thinking" in (selection(record())! as object), false);
   assert.equal("thinking" in (selection(record({ thinking: "off" }))! as object), false);
@@ -93,8 +93,8 @@ test("思考档：关着时配置里没有这个字段；设置页只在 Anthrop
   const html = renderModelSettingsDocument({ templates: [], providers: [record({ thinking: "adaptive" })], health: [], selected_provider_id: "minimax", primitives: p });
   assert.match(html, /data-model-thinking="minimax">.*value="adaptive" selected/s);
   assert.match(html, /用量和等待时间都会增加/);
-  const openai = renderModelSettingsDocument({ templates: [], providers: [record({ provider_id: "openai", api_format: "openai-chat-completions" })], health: [], selected_provider_id: "openai", primitives: p });
-  assert.match(openai, /data-model-thinking="openai" disabled/);
+  const openai = renderModelSettingsDocument({ templates: [], providers: [record({ provider_id: "openai", api_format: "openai-chat-completions", thinking: "adaptive" })], health: [], selected_provider_id: "openai", primitives: p });
+  assert.match(openai, /data-model-thinking="openai">.*value="adaptive" selected/s);
 });
 
 test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着时请求里没有这个字段", { timeout: 30_000 }, async t => {
@@ -143,6 +143,13 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     assert.deepEqual(bodies.at(-1).thinking, { type: "enabled", budget_tokens: 16_000 });
     assert.equal(bodies.at(-1).max_tokens, 32_768);
     assert.deepEqual(budgeted.frozen.thinking, { type: "enabled", budget_tokens: 16_000 }, "the round records the budget it thought with");
+    thinking = { type: "enabled", budget_tokens: 1_024 };
+    const beforeRefusal = bodies.length;
+    await assert.rejects(async () => {
+      const started = await adapter.start({ ...owner, directory, session, task: "不够", role_id: "reader", role, budget: { max_output_tokens: 400 } });
+      await done(started.ref as never);
+    });
+    assert.equal(bodies.length, beforeRefusal);
     thinking = { type: "enabled", budget_tokens: 40_000 };
     await done((await adapter.start({ ...owner, directory, session, task: "第五句。", role_id: "reader", role })).ref as never);
     assert.deepEqual(bodies.at(-1).thinking, { type: "enabled", budget_tokens: 40_000 }, "a budget above the usual ceiling is not cut down");

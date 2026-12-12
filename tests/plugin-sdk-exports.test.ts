@@ -217,5 +217,7 @@ test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, re
 
   assert.equal(finishCursorPage([1, 2, 3], 2, x => String(x)).items.length, 2);
   assert.equal(finishCursorPage([1, 2], 2, x => String(x)).next_cursor, null);
+  const onePage = Array.from({ length: 200_000 }, (_, index) => index);
+  assert.deepEqual(collectPagesSync(() => ({ items: onePage, next_cursor: null })), onePage);
   assert.throws(() => collectPagesSync(cursor => ({ items: [1], next_cursor: cursor ?? "same" })), /cursor|loop|repeat|循环/i);
 });

@@ -200,7 +200,7 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
   if (!answer) { page.render(); return; }
   page.state.review = { state: "ok", review: answer.review };
   page.state.pop = "";
-  page.toast(text("review.scheduled-at", { when: globalThis.format.date(at, "datetime") }));
+  page.toast(answer.review.state === "scheduled" ? text("review.scheduled-at", { when: globalThis.format.date(at, "datetime") }) : text(answer.review.state === "paused" ? "review.paused" : "review.done"));
   page.render();
 }
 

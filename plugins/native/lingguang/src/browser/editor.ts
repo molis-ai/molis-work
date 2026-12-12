@@ -156,11 +156,20 @@ export function installEditor(page: LingguangPage): void {
     const record = s.selected, base = s.editorBase;
     if (!record || !base || s.conversation) return null;
     const title = el.titleInput.value, body = el.bodyInput.value;
+    const captured = base.record, queued = base.submitted;
+    const submitted = base.submitted = { title, body };
     const pending = s.saveQueue.then(async () => {
       const current = base.record;
-      if (current.title === title && current.body === body) return current;
+      const changed = {
+        ...((captured.title !== title || (queued && queued.title !== title)) && current.title !== title ? { title } : {}),
+        ...(((captured.body ?? "") !== body || (queued && queued.body !== body)) && (current.body ?? "") !== body ? { body } : {}),
+      };
+      if (!Object.keys(changed).length) {
+        if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) page.showSave("saved");
+        return current;
+      }
       if (s.editorBase === base) page.showSave("saving");
-      const payload = await request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, { title, body, expected_updated_at: current.updated_at });
+      const payload = await request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, { ...changed, expected_updated_at: current.updated_at });
       base.record = payload.spark;
       page.remember(payload.spark, base);
       if (s.editorBase === base) {
@@ -176,7 +185,7 @@ export function installEditor(page: LingguangPage): void {
       if (s.editorBase === base) page.showSave("failed");
       throw error;
     });
-    s.saveQueue = pending.catch(() => {});
+    s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
     return pending;
   };
 

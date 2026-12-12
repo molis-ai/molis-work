@@ -107,10 +107,13 @@ test("保存合并: one line both changed differently keeps the person's, then t
   assert.equal(result.text, lines("a", "mine", "theirs", "c"));
   // The mark names the line the other version starts on, and holds it; it is not written into the text.
   assert.deepEqual(result.marks, [{ start: 2, text: "theirs\n" }]);
-  // Touching changes count as both changed: nothing is spliced line by line.
+  // Adjacent lines are independent, two inserts at the same point are both kept.
   const touching = mergeLines({ base, mine: lines("A", "b", "c"), theirs: lines("a", "B", "c") });
-  assert.equal(touching.text, lines("A", "b", "a", "B", "c"));
-  assert.deepEqual(touching.marks.map(mark => mark.text), [lines("a", "B")]);
+  assert.equal(touching.text, lines("A", "B", "c"));
+  assert.deepEqual(touching.marks, []);
+  const inserted = mergeLines({ base, mine: lines("a", "mine", "b", "c"), theirs: lines("a", "theirs", "b", "c") });
+  assert.equal(inserted.text, lines("a", "mine", "theirs", "b", "c"));
+  assert.deepEqual(inserted.marks.map(mark => mark.text), [lines("theirs")]);
   // The person deleted a line the other changed: the other's version comes back, marked.
   const deleted = mergeLines({ base, mine: lines("a", "c"), theirs: lines("a", "B", "c") });
   assert.equal(deleted.text, lines("a", "B", "c"));
@@ -182,4 +185,12 @@ test("保存合并: mergeLine keeps the person's value in the field and the othe
   assert.deepEqual(mergeLine({ base: "t", mine: "same", theirs: "same" }), { text: "same", other: null });
   assert.deepEqual(mergeLine({ base: "t", mine: "mine", theirs: "theirs" }), { text: "mine", other: "theirs" });
   assert.deepEqual(mergeLine({ base: undefined, mine: "mine", theirs: "theirs" }), { text: "mine", other: "theirs" });
+});
+
+test("many additions under one anchor keep their relative order exactly once", () => {
+  const a = item("a", "A"), b = item("b", "B");
+  const added = Array.from({length: 4000}, (_, i) => item(String(i), String(i), 2));
+  const result = merge([a, ...added, b], [b, a], []);
+  assert.deepEqual(result.items, [b, a, ...added]);
+  assert.deepEqual(result.kept, ids(added));
 });

@@ -23,6 +23,22 @@ function space(t: { after(callback: () => void): void }, actor = "actor-a") {
 }
 const refused = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
 
+test("undo removal brings back the same member's local instructions and effective project default", t => {
+  const service = space(t), original = service.create(content);
+  const member = service.roles.addMember(PROJECT, original.character_id);
+  const ref = { kind: "project" as const, member_id: member.current.member_id };
+  service.roles.saveMember(PROJECT, ref.member_id, { work_style: { instructions: "Local instructions" } });
+  service.roles.setDefault(PROJECT, { layer: "project", selection: ref });
+  service.roles.setMemberState(PROJECT, ref.member_id, "removed");
+  assert.equal(service.roles.effective(PROJECT).kind, "assistant");
+  service.roles.setMemberState(PROJECT, ref.member_id, "active", true);
+  assert.deepEqual(service.roles.effective(PROJECT), { kind: "role", source: "project", role: member.current });
+  assert.equal(service.roles.content(PROJECT, ref).content.instructions, "Local instructions");
+  service.roles.setMemberState(PROJECT, ref.member_id, "removed");
+  service.roles.addMember(PROJECT, original.character_id);
+  assert.throws(() => service.roles.setMemberState(PROJECT, ref.member_id, "active", true), refused("characters.conflict"));
+});
+
 // QEA-148 verifies that merged role settings still resolve and persist through the Characters owner.
 test("ROLE-02: a member follows the original's latest version in both sections; overriding one keeps the other following and an earlier override", t => {
   const service = space(t), original = service.create(content), member = service.roles.addMember(PROJECT, original.character_id);

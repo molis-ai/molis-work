@@ -307,7 +307,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   // Seen with MiniMax-M3 before writes were checked: another editor's node names, stored as they were.
-  const foreign = { type: "doc" as const, content: [{ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "原来的要点" }] }] }] }] };
+  const foreign = { type: "doc" as const, content: [...paragraph("仍可读").content, { type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "原来的要点" }] }] }] }] };
   const setup = openPagesStore(homeDirectory, projectId!);
   const [shown, unreadable] = (() => { try { return [setup.create({ title: "别处会改的文档", body: paragraph("第一版正文") }), setup.create({ title: "结构不对的文档", body: foreign })]; } finally { setup.close(); } })();
   const open = async (id: string) => {
@@ -342,6 +342,7 @@ test("the open page never saves over what it cannot show or has not seen: change
     getSelection().anchorNode?.textContent, getSelection().anchorOffset, getSelection().focusOffset]`), [true, "第一版正文", 1, 3]);
   // A body the editor cannot show opens read-only with a note, and nothing is saved over it.
   await open(unreadable.id);
+  await waitFor(`["仍可读", "原来的要点"].every(word => document.querySelector("[data-pages-editor] .ProseMirror").textContent.includes(word))`);
   await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");

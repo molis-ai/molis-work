@@ -161,9 +161,9 @@ export function pageComposerSourcePicker(
           });
           scope.assertCurrent(sessionSignal);
           if (active === session && !closed && scope.visible && visible() && !frame.hidden) closeActive(picked);
-          else closeActive(null);
+          else if (active === session) closeActive(null);
         } catch {
-          closeActive(null);
+          if (active === session) closeActive(null);
         }
       })();
     };
@@ -407,12 +407,13 @@ export function pageComposerSourcePicker(
           body: {}, scope, signal: sessionSignal, headers: { "x-molis-plugin-page": pageId },
         });
         scope.assertCurrent(sessionSignal);
-        if (closed || active !== session || !scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
+        if (closed || active !== session) return;
+        if (!scope.visible || !visible() || frame.hidden) { closeActive(null); return; }
         const root = mountOverlay();
         if (mode === "sources") renderSourcesList(root);
         else renderMention(root);
       } catch {
-        closeActive(null);
+        if (active === session) closeActive(null);
       }
     })();
   };

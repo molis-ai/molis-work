@@ -293,18 +293,23 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
     // Under a heading: the nearest heading names it; the text is the selection, then where it came from.
     const [under] = await offerOf({ heading_path: ["方案", "兼容性"] });
     assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create" }]);
-    assert.deepEqual(under!.input, { title: "兼容性", markdown: "接口先不改，只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
-    assert.deepEqual(under!.editable, ["title", "markdown"]);
+    const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    const asDocument = (...blocks: unknown[]) => ({ type: "doc", content: [...blocks, paragraph("摘自『留存计划』")] });
+    assert.deepEqual(under!.input, { title: "兼容性", body: asDocument(paragraph("接口先不改，只加一层适配。")), request_id: "req-1" });
+    assert.deepEqual(under!.editable, ["title"]);
+    const literal = "  # heading\n\n**/*.md  ";
+    const [selected] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: literal }] }, "literal");
+    assert.deepEqual(pagesBodyContent((await bound.invoke(actions.create, selected!.input as never)).document.body), asDocument(paragraph(literal)));
     // No heading: the selection's own first line, as written.
     const [plain] = await offerOf({ targets: [{ kind: "block", role: "list", text: "- 先做适配层\n- 再迁移调用方" }] });
     assert.equal((plain!.input as { title: string }).title, "- 先做适配层");
     // A selected heading is the title and stays a heading in the text.
     const [heading] = await offerOf({ granularity: "blocks", targets: [{ kind: "block", role: "heading", text: "兼容性" }, { kind: "block", role: "paragraph", text: "只加一层适配。" }] });
-    assert.deepEqual(heading!.input, { title: "兼容性", markdown: "## 兼容性\n\n只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
+    assert.deepEqual(heading!.input, { title: "兼容性", body: asDocument({ ...paragraph("兼容性"), type: "heading", attrs: { level: 2 } }, paragraph("只加一层适配。")), request_id: "req-1" });
     // A long passage loses nothing: the whole first line is the title, every line is in the text, and Pages stores both as given.
     const longLine = `开头${"很".repeat(3000)}😀结尾`, longText = `${longLine}\n第二行 🟢\n\n第三段`;
     const [long] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: longText }] });
-    assert.deepEqual(long!.input, { title: longLine, markdown: `${longText}\n\n摘自『留存计划』`, request_id: "req-1" });
+    assert.deepEqual(long!.input, { title: longLine, body: asDocument(paragraph(longText)), request_id: "req-1" });
     assert.doesNotMatch(long!.summary!, /太长/u);
     assert.equal((await bound.invoke(actions.create, long!.input as never)).document.title, longLine);
     // No document in a blank selection, a word, or whole objects.
@@ -329,7 +334,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "req-other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
-    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), markdown: "别的内容" } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
+    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
     // Without a request id, create behaves as it always did and issues a one-time creation token.
     const withoutId = await bound.invoke(actions.create, { title: "无请求号" });
     assert.equal(typeof withoutId.creation_token, "string");

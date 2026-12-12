@@ -113,3 +113,28 @@ test("W5-01-ALC-LIFE-08: real SEL composition retries failed transport cleanup w
   assert.equal(intelligenceClose.mock.callCount(), 1);
   await assert.rejects(runtime.intelligenceCollect.executeExact(request()), /Search service stopped/);
 });
+
+test("a full capped RSS batch keeps usable evidence without claiming the feed ended", async t => {
+  const f = fixture(t);
+  const items = Array.from({ length: 21 }, (_, index) =>
+    `<item><guid>https://example.com/posts/${index}</guid><title>Story ${index}</title><link>https://example.com/posts/${index}</link><description>Read the whole story numbered ${index}.</description></item>`).join("");
+  let calls = 0;
+  const runtime = createSourcePullRuntime({ db: f.storage.db, secretStore: f.secrets, content: f.content, fetch: async () => {
+    calls++;
+    return new Response(`<rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>${items}</channel></rss>`, { headers: { "content-type": "application/rss+xml" } });
+  } });
+  try {
+    const input = request();
+    await assert.rejects(runtime.intelligenceCollect.executeExact({ ...input, budget: { ...input.budget, deadlineMs: 999 } }));
+    assert.equal(calls, 0, "the external protocol declines sub-second requests before fetching");
+    for (const more of [{}, { maxMaterials: 21, deadlineMs: 90_000 }]) {
+      const next = request();
+      const result = await runtime.intelligenceCollect.executeExact({ ...next, budget: { ...next.budget, ...more } });
+      assert.equal(result.outcome, "partial");
+      assert.ok(result.warnings.includes("provider_limit_applied"));
+      assert.equal(result.requirementMet, true);
+      assert.equal(result.materials.length, result.budget.effective.materials);
+      assert.match(f.content.read(result.materials.at(-1)!.contentRef), /Read the whole story/);
+    }
+  } finally { await runtime.shutdown(); }
+});

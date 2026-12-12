@@ -45,7 +45,7 @@ export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pag
     const invoke = nativeFileInvoke();
     if (!invoke || !consumeGesture(message.credential) || !["copy", "drag", "open"].includes(message.operation)) throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
     if (message.operation === "open" && (!Array.isArray(message.paths) || message.paths.length !== 1)) throw new Error(uiText.text("workbench.plugin-frame.choose-one-file"));
-    if (message.itemIds !== undefined && (!Array.isArray(message.itemIds) || message.itemIds.length > 100
+    if (message.itemIds !== undefined && (!Array.isArray(message.itemIds)
       || message.itemIds.some(id => typeof id !== "string" || id.length > 200))) throw new Error(uiText.text("workbench.plugin-frame.invalid-file-id"));
     scope.assertCurrent();
     const input = { endpoint: route("/api/host/plugin-page-files"), pageId, paths: message.paths };

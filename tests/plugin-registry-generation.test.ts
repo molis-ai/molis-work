@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { HOST_SURFACE_REGISTRATIONS, catalogProblems } from "@molis-ai/molis-work-app-local-host";
-import { CATALOG_FILE, PLATFORM_FILE, PLUGIN_DEPENDENCY_MANIFESTS, contractKeys, pluginDependencyManifests, pluginRegistry, pluginRegistryProblems } from "../scripts/generate-plugin-registry.mjs";
+import { formatHeader, INVENTORY_DOC } from "../scripts/gates/package-inventory.mjs";
+import { REGISTRATION_CONTRACT, CATALOG_FILE, PLATFORM_FILE, PLUGIN_DEPENDENCY_MANIFESTS, contractKeys, pluginDependencyManifests, pluginRegistry, pluginRegistryProblems } from "../scripts/generate-plugin-registry.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { pluginOutsideMentions } from "../scripts/gates/assembly.mjs";
 import { projectRuntimePackages } from "../scripts/gates/home-runtime-entries.mjs";
@@ -412,4 +413,38 @@ test("RAC-576 W5-02-REG-05 a clean tracked fixture passes, then rejects another 
     rmSync(scratch, { recursive: true, force: true });
     rmSync(untracked, { recursive: true, force: true });
   }
+});
+
+test("repository tools decode a non-ASCII checkout and health checks the target's own registrations", { timeout: 60_000 }, t => {
+  const repo = mkdtempSync(path.join(tmpdir(), "项目 A-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const put = (file: string, text: string) => {
+    mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(repo, file), text);
+  };
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  cpSync(path.join(root, "scripts"), path.join(repo, "scripts"), { recursive: true });
+  symlinkSync(path.join(root, "node_modules"), path.join(repo, "node_modules"));
+  put("scripts/workspace-packages.mjs", "export const WORKSPACE_PACKAGES = [], nativePluginEntries = () => [];\n");
+  put(INVENTORY_DOC, formatHeader() + "\n");
+  execFileSync("git", ["add", "--", INVENTORY_DOC], { cwd: repo });
+  const run = (tool: string, ...args: string[]) => spawnSync(process.execPath, [tool, ...args], { cwd: repo, encoding: "utf8" });
+  for (const [file, ...args] of [["check-health-gates.mjs"], ["test-imports.mjs", "--check"], ["gates/package-inventory.mjs", "--check"]]) {
+    const result = run("scripts/" + file, ...args);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  }
+  const external = () => run(path.join(root, "scripts/check-health-gates.mjs"), "--root", repo);
+  assert.match(external().stdout, /plugin registry \(not applicable/u);
+  const generated = pluginRegistry({ read: readReal }, WORKSPACE_PACKAGES.filter(item => item.path === "plugins/native/feed"));
+  assert.deepEqual(generated.problems, []);
+  for (const file of [FEED, FEED_PACKAGE, REGISTRATION_CONTRACT]) put(file, readReal(file)!);
+  put(CATALOG_FILE, generated.text!);
+  put(PLATFORM_FILE, generated.platformText!);
+  execFileSync("git", ["add", "--", FEED, FEED_PACKAGE, REGISTRATION_CONTRACT, CATALOG_FILE, PLATFORM_FILE], { cwd: repo });
+  const fresh = external();
+  assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+  put(CATALOG_FILE, generated.text + "// drift\n");
+  const stale = external();
+  assert.equal(stale.status, 1, stale.stderr);
+  assert.match(stale.stderr, /builtin-plugins\.ts is out of date/u);
 });

@@ -140,11 +140,16 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const control=$('[data-browser-control]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
   const esc=${escapeHtml};
   const ctx=canvas.getContext('2d');
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress=null,attached=false,lastMode='person',lastWork=null,reviewRead=0,reviewing=null,reviewMode=null,reviewRow=null;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',copyId=0,awaitingCopy=null,announced='',announcedUrgent=false,alertHeld=false,queuedAddress=null,attached=false,lastMode='person',lastWork=null,reviewRead=0,reviewing=null,reviewMode=null,reviewRow=null;
   const routePrefix=document.body.dataset.routePrefix||('/projects/'+encodeURIComponent(projectId));
   const approval=$('[data-browser-approval]'),sitesBox=$('[data-browser-sites]');
   const deciding=new Set();
   let fileChoice=null,sitesRender=0;
+  const invalidateCopy=()=>{
+    selection='';copyId++;
+    awaitingCopy?.reject();awaitingCopy=null;
+  };
+  const readSelection=()=>{invalidateCopy();sendRaw({type:'copy',request_id:copyId});};
   const sendRaw=(message)=>{if(socket&&socket.readyState===1&&ready)socket.send(JSON.stringify(message));};
   const picker=$('[data-search-picker]');
   let submittedAddress=null;
@@ -172,10 +177,17 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
           +browserButton('cancel-search',readText("common.control.cancel"),'ghost');
         address.value=message.input;picker.hidden=false;picker.querySelector('button')?.focus();return;
       }
-      if(message.type==='copied'){selection=message.text||'';return;}
+      if(message.type==='copied'){
+        if(message.request_id===copyId){
+          selection=message.text||'';
+          if(selection)awaitingCopy?.resolve(selection);else awaitingCopy?.reject();
+          awaitingCopy=null;
+        }
+        return;
+      }
       if(message.type==='error')say(message.message,true);
     });
-    socket.addEventListener('close',()=>{socket=null;ready=false;attached=false;retryTimer=setTimeout(connect,Math.min(15000,500*2**retry++));});
+    socket.addEventListener('close',()=>{invalidateCopy();socket=null;ready=false;attached=false;retryTimer=setTimeout(connect,Math.min(15000,500*2**retry++));});
   };
   // Listening starts with the workbench; the browser itself starts only when the tab is first shown.
   const attach=()=>{if(attached||!ready)return;attached=true;sendRaw({type:'attach',project_id:projectId,viewport:viewport()});sendRaw({type:'visible',visible:visible()});if(queuedAddress){navigate(queuedAddress.input,queuedAddress.engine);queuedAddress=null;}};
@@ -430,7 +442,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   let moveFrame=0,lastMove=null,down=false;
   canvas.addEventListener('pointerdown',event=>{
     if(!state||!cover.hidden)return;
-    event.preventDefault();canvas.setPointerCapture(event.pointerId);down=true;focusPage(event);
+    invalidateCopy();event.preventDefault();canvas.setPointerCapture(event.pointerId);down=true;focusPage(event);
     sendRaw({type:'mouse',event:'down',...point(event),button:buttonName(event.button),buttons:event.buttons,click_count:Math.max(1,event.detail||1),modifiers:modifiers(event)});
   });
   canvas.addEventListener('pointermove',event=>{
@@ -438,7 +450,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     lastMove=event;if(moveFrame)return;
     moveFrame=requestAnimationFrame(()=>{moveFrame=0;const e=lastMove;if(!e)return;sendRaw({type:'mouse',event:'move',...point(e),button:down?buttonName(0):'none',buttons:e.buttons,click_count:0,modifiers:modifiers(e)});});
   });
-  const release=(event)=>{if(!down)return;down=false;sendRaw({type:'mouse',event:'up',...point(event),button:buttonName(event.button),buttons:event.buttons,click_count:Math.max(1,event.detail||1),modifiers:modifiers(event)});sendRaw({type:'copy'});};
+  const release=(event)=>{if(!down)return;down=false;sendRaw({type:'mouse',event:'up',...point(event),button:buttonName(event.button),buttons:event.buttons,click_count:Math.max(1,event.detail||1),modifiers:modifiers(event)});readSelection();};
   canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
   canvas.addEventListener('contextmenu',event=>event.preventDefault());
   view.addEventListener('wheel',event=>{if(!state||!cover.hidden)return;event.preventDefault();const scale=event.deltaMode===1?16:event.deltaMode===2?view.clientHeight:1;sendRaw({type:'mouse',event:'wheel',...point(event),button:'none',buttons:0,click_count:0,modifiers:modifiers(event),delta_x:event.deltaX*scale,delta_y:event.deltaY*scale});},{passive:false});
@@ -455,17 +467,40 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     if(event.key==='Escape'&&event.shiftKey){event.preventDefault();event.stopPropagation();$('[data-browser-action="reload"]')?.focus();return;}
     const mod=event.metaKey||event.ctrlKey;
     if(mod&&(event.key==='v'||event.key==='V'))return; // the paste event below carries the text
-    if(mod&&(event.key==='c'||event.key==='C'||event.key==='x'||event.key==='X')){forwardKey(event,'down');return;} // the copy event below fills the clipboard
+    if(mod&&['c','x'].includes(event.key.toLowerCase()))return;
+    if(!['Meta','Control','Shift','Alt'].includes(event.key))invalidateCopy();
     event.preventDefault();event.stopPropagation();forwardKey(event,'down');
+    if(mod&&event.key.toLowerCase()==='a')readSelection();
   });
-  keys.addEventListener('keyup',event=>{if(composing||event.isComposing)return;event.preventDefault();forwardKey(event,'up');if(event.shiftKey||event.key.startsWith('Arrow'))sendRaw({type:'copy'});});
+  keys.addEventListener('keyup',event=>{if(composing||event.isComposing)return;event.preventDefault();forwardKey(event,'up');if(event.shiftKey||event.key.startsWith('Arrow'))readSelection();});
   keys.addEventListener('compositionstart',()=>{composing=true;});
   keys.addEventListener('compositionupdate',event=>sendRaw({type:'compose',text:event.data||''}));
   keys.addEventListener('compositionend',event=>{composing=false;sendRaw({type:'compose',text:''});if(event.data)sendRaw({type:'text',text:event.data});keys.value='';});
   keys.addEventListener('input',event=>{if(composing||event.isComposing)return;if(keys.value){sendRaw({type:'text',text:keys.value});keys.value='';}});
   keys.addEventListener('paste',event=>{event.preventDefault();const text=event.clipboardData?.getData('text/plain');if(text)sendRaw({type:'text',text});});
-  keys.addEventListener('copy',event=>{event.preventDefault();event.clipboardData?.setData('text/plain',selection);});
-  keys.addEventListener('cut',event=>{event.preventDefault();event.clipboardData?.setData('text/plain',selection);});
+  const copyFromPage=async(event)=>{
+    event.preventDefault();
+    if(!ready)return;
+    readSelection();
+    const id=copyId;
+    let timer;
+    try{
+      const reply=new Promise((resolve,reject)=>{
+        awaitingCopy={resolve,reject};
+        timer=setTimeout(reject,5000);
+      });
+      if(globalThis.ClipboardItem&&navigator.clipboard?.write){
+        await navigator.clipboard.write([new ClipboardItem({'text/plain':reply.then(text=>new Blob([text],{type:'text/plain'}))})]);
+      }else await navigator.clipboard.writeText(await reply);
+      if(event.type==='cut'&&id===copyId&&selection&&document.activeElement===keys){
+        const key={type:'key',key:'x',code:'KeyX',key_code:88,modifiers:/Mac/.test(navigator.platform)?4:2};
+        sendRaw({...key,event:'down'});sendRaw({...key,event:'up'});invalidateCopy();
+      }
+    }catch{if(id===copyId)say(readText('workbench.plugin-frame.copy-failed'),true);}
+    finally{clearTimeout(timer);if(id===copyId)awaitingCopy=null;}
+  };
+  keys.addEventListener('copy',copyFromPage);
+  keys.addEventListener('cut',copyFromPage);
   // Size and visibility follow the panel.
   let resizeTimer=null;
   new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(ready&&view.clientWidth)sendRaw({type:'resize',viewport:viewport()});if(state)renderControl();},120);}).observe(view);

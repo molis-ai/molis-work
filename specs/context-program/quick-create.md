@@ -214,23 +214,9 @@ interface ItemIntake {
 
 W4-6b 排在 BL-174 后面的理由：Inbox 不声明 `fits`。有了 BL-174，没有判断时 Inbox 不会只因为目录顺序在前就占到那一个推荐位。如果 W4-6b 先合，没有判断时也可能推到「放进 Inbox」。这不会写错东西，因为它只出卡片，但会改变 W4-1 定下的、人看得到的行为。
 
-### 11.2 存量工作流有没有固定 `receive` 的版本（只看代码，没有打开任何 Home 或数据库）
+### 11.2 工作流使用的动作身份
 
-**结论：固定了。** 而且不只固定 `receive`：保存下来的每个站点、每个角色都按确切版本固定。
-
-**依据**
-
-- **保存流程时固定。** 新建、修改、开始一次运行，都经过 `validChain`（`plugins/native/workflows/src/actions.ts:238-243`）解析全部站点。`bindingFor`（`plugins/native/workflows/src/content-client.ts:26-36`）把这个站点的每个角色（list、read、receive、create）记成 `{ capability_id, version }`，加上 `provider_id`。结果存进站点的 `content`（`plugins/native/workflows/src/model.ts:30`），落在 `workflows.chain_json` 表（`plugins/native/workflows/src/store.ts:212-230`）。
-- **运行中的实例也固定。** 推进之前，`prepareHandoff` 会再解析一遍后面的站点（`actions.ts:292-296`），然后把解析好的整条链存进实例（`actions.ts:332`，写进 `instances.chain_json`）。所以运行中的实例自己带着一份固定引用。
-- **固定的引用必须完全对上。** `resolve` 拿着保存的引用时，要求每个已保存的角色都能在目录里找到同一提供方、同一 `capability_id`、同一 `version` 的动作（`content-client.ts:38-51`）。找不到就报 `workflows.unavailable`：「已保存的接收能力 v1 不可用；原引用已保留，请检查插件或重新配置该站点」（`content-client.ts:46`），不会换成新版本。这正是 action-architecture §3「工作流存量内容站迁移」的规则。现有测试 `tests/workflow-content-actions.test.ts:110-134` 就断言了这一点（`register(2)` 之后报「v1 不可用」）。
-
-**升到 v2 之后会怎样**
-
-- 凡是用了八个接收站（Dataset、Feed、Form、Inbox、Jelly、灵光、Pages、PPT）之一的已存流程，打开时那一站标为不可用，并给出原因（`actions.ts:244-249`；`plugins/native/workflows/src/client.ts:265`）。开始不了，界面提示「先恢复不可用的站点」（`client.ts:323`）。
-- 站点在第一站也一样会坏：`resolve` 检查的是保存下来的**所有**角色，而 binding 里存着 `receive@1`。
-- 成果库这一站（`receive: false`）不受影响。
-- 修复办法：在编辑器里把这一站拿掉再加回来。新加的站点只带插件名（`client.ts:155`），保存时会固定到当前版本。
-- **运行中的实例没法在编辑器里修**：实例的链是自己存的一份，改流程碰不到它，所以这样的实例会一直停在「v1 不可用」。
+现行工作流在新建、编辑和开始运行时解析每个站点角色的提供方和能力 ID。再次交接仍按原引用核对。若插件撤回该角色或失去授权，内容站会保留配置并说明原因。需要换站时可在编辑器重新选择。内容协议的语义版本不参与动作身份匹配。详见 `plugins/native/workflows/src/content-client.ts` 的 `resolve` 和 `tests/workflow-content-actions.test.ts`。
 
 **不固定版本的地方**
 

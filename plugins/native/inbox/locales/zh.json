@@ -3,6 +3,8 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "zh",
   "messages": {
+    "inbox.ui.partial-load": "部分来源暂时无法读取，稍后请刷新收件箱。",
+    "inbox.ui.source-recovery": "来源「{source}」需要人工恢复。",
     "inbox.directory.summary": "只看需要你介入的事项。",
     "inbox.judgment.capability-bound": "已绑定判断能力",
     "inbox.judgment.rule-unbound": "还没绑定规则",

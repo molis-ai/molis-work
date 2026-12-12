@@ -20,7 +20,7 @@
     "work-brief.change.claim.removed": "1文削除",
     "work-brief.change.claim.reworded": "1文書き換え",
     "work-brief.change.first": "最初の版のため、比較対象はありません。",
-    "work-brief.change.none": "前の版から変化はありません。",
+    "work-brief.change.none": "前の版から情報源と引用した根拠に変更はありません。",
     "work-brief.change.removed": "{count} 件減少",
     "work-brief.change.source-gone": "このソースはなくなりました",
     "work-brief.change.summary": "概要が変わりました",

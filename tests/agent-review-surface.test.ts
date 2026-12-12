@@ -305,8 +305,7 @@ test('current decisions precede collapsed history without hiding execution failu
   const pending=row();pending.request.review_id='action';
   const failed=row({receipt:receipt({effect_error:'changed after preview'})});failed.request.review_id='conflict';
   const html=renderAgentReviewSurface({rows:[done,failed,pending],primitives:p});
-  assert.ok(html.indexOf('data-agent-review-item="action"')<html.indexOf('data-agent-review-item="conflict"'));
-  assert.ok(html.indexOf('data-agent-review-item="conflict"')<html.indexOf('data-agent-review-item="older"'));
+  assert.deepEqual([...html.matchAll(/data-agent-review-item="([^"]+)"/g)].map(match => match[1]), ["action", "conflict", "older"]);
   assert.match(html,/<details data-review-detail="history"><summary>/);assert.doesNotMatch(html,/<details data-review-detail="history" open/);
   assert.match(html,/changed after preview/);
 });

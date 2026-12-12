@@ -10,9 +10,9 @@ const longTitle = `题 ${wide(400)} 结尾`;
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
   await fixture(async ({ bound }) => {
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
-      targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; markdown: string };
+      targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
-    assert.equal(offered.markdown, `${longTitle}\n第二行\n\n摘自『${longTitle}』`, "the text and its source are whole");
+    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自『${longTitle}』`]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
   });
 });

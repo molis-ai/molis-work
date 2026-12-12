@@ -6,13 +6,15 @@ import {
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-test("a field's declared choices read by their labels: oneOf titles, or value=label pairs in the description", () => {
+test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
   assert.deepEqual(actionFieldOptions(titled), [{ value: "personal", label: "个人空间" }, { value: "project", label: "当前项目" }]);
   assert.equal(actionFieldValue("placement", "project", titled), "当前项目");
-  // The style the Assistant's own rule actions use.
   const described = { enum: ["pages", "coding", "home"], description: "pages=Pages，coding=Coding，home=项目主页" };
-  assert.equal(actionFieldValue("surface", "home", described), "项目主页");
+  assert.equal(actionFieldValue("surface", "home", described), "home");
+  const plan = { oneOf: [{ const: "review", title: "Review, then sign" }] };
+  assert.equal(actionFieldValue("action", "review", plan), "Review, then sign");
+  assert.equal(actionFieldValue("steps", ["review"], { items: plan }), "Review, then sign");
   // An enum without labels keeps its values; a value outside the choices and a field without them read as they are.
   assert.deepEqual(actionFieldOptions({ enum: ["a", "b"] }), [{ value: "a", label: "a" }, { value: "b", label: "b" }]);
   assert.equal(actionFieldValue("placement", "elsewhere", titled), "elsewhere");
@@ -121,4 +123,12 @@ test("action field labels, booleans and list joiners localize via readText while
   }
   // Outside any UI text context, actionCardView falls back cleanly to Chinese defaults.
   assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
+});
+
+test("the actual repeat declaration presents the local title without changing the chosen value", async () => {
+  const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const schema = ASSISTANT_FOLLOW_UP_ACTIONS.add.input_schema as { properties: { repeat: unknown } };
+  const japanese = (key: string) => key === "workbench.assistant-choice.weekly" ? "毎週" : undefined;
+  assert.equal(actionFieldValue("repeat", "weekly", schema.properties.repeat, japanese), "毎週");
+  assert.deepEqual(actionFieldOptions(schema.properties.repeat, japanese)?.at(-1), { value: "weekly", label: "毎週" });
 });

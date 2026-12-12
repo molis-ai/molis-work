@@ -1,61 +1,61 @@
 ---
 name: domain-customer-success-service
-summary: "从客户目标、采用阶段、支持闭环和续用证据建立可持续服务体系。"
-description: "从客户目标、采用阶段、支持闭环和续用证据建立可持续服务体系。领域；适用于：客户成功、用户支持、专业服务。要拆解这类目标、排出依赖和完成证据时使用。"
-when_to_use: "要把「客户成功与服务」这类目标拆成可独立交付、可验收的结果，并理清谁依赖谁、各自拿什么证明完成。"
+summary: "Build sustainable service from customer outcomes, adoption, support and renewal evidence. Domain; for: Customer success, User support, Professional services. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+description: "Build sustainable service from customer outcomes, adoption, support and renewal evidence. Domain; for: Customer success, User support, Professional services. Use it when breaking this kind of goal into results with dependencies and completion evidence."
+when_to_use: "You want a goal of the kind “Customer success and service” broken into results that can be delivered and accepted on their own, with what depends on what and what proves each is done."
 applies_to: assistant
 ---
 
-# 客户成功与服务
+# Customer success and service
 
-从客户目标、采用阶段、支持闭环和续用证据建立可持续服务体系。
+Build sustainable service from customer outcomes, adoption, support and renewal evidence.
 
-适用于：客户成功、用户支持、专业服务。
+For: Customer success, User support, Professional services.
 
-## 规划路径
+## Planning path
 
-1. 明确客户希望实现的结果、角色和成功信号
-2. 设计签约后启用、采用、扩展和续用阶段
-3. 建立知识、培训、支持、升级和异常恢复入口
-4. 连接产品使用、服务记录、客户健康与反馈闭环
-5. 用结果达成、响应质量、留存和主动推荐持续改进
+1. Identify customer results, roles and success signals
+2. Design onboarding, adoption, expansion and renewal
+3. Provide knowledge, training, support, escalation and recovery
+4. Connect usage, service history, customer health and feedback
+5. Improve using outcomes, support quality, retention and referrals
 
-## 必须覆盖
+## Required coverage
 
 | area | label | question |
 | --- | --- | --- |
-| customer_outcome | 客户结果 | 客户购买后希望哪项业务或个人结果发生变化？ |
-| stakeholder_roles | 客户角色 | 购买者、管理员、使用者和内部服务角色各自负责什么？ |
-| adoption_lifecycle | 采用生命周期 | 从启用到稳定使用、扩展和续用经过哪些状态？ |
-| support_escalation | 支持与升级 | 自助、人工支持、专家升级和紧急事件如何衔接？ |
-| customer_health | 客户健康 | 哪些使用、结果和关系信号能提前暴露风险？ |
-| feedback_learning | 反馈学习 | 服务问题如何进入产品、内容和流程改进？ |
+| customer_outcome | Customer outcome | What business or personal result should buying change? |
+| stakeholder_roles | Roles | What do buyers, admins, users and service staff own? |
+| adoption_lifecycle | Adoption lifecycle | What states lead from onboarding to routine use, expansion and renewal? |
+| support_escalation | Support and escalation | How do self-help, agents, specialists and emergencies connect? |
+| customer_health | Customer health | Which usage, outcome or relationship signals reveal risk early? |
+| feedback_learning | Learning | How do service problems improve the product, content and workflow? |
 
-## 依赖规则
+## Dependency rules
 
 | rule_id | statement | direction_hint |
 | --- | --- | --- |
-| service-plan-after-outcome | 启用、培训和支持设计消费客户目标、角色和产品使用路径。 | service plan depends_on customer outcome and product flow |
-| expansion-after-success | 扩展和续用动作消费客户已获得价值及风险处理证据。 | expansion depends_on demonstrated customer success |
+| service-plan-after-outcome | Onboarding, training and support need the customer's goals, roles and actual usage path. | service plan depends_on customer outcome and product flow |
+| expansion-after-success | Expansion and renewal rely on delivered value and evidence that risks were handled. | expansion depends_on demonstrated customer success |
 
-## 完成证据
+## Completion evidence
 
-- 客户结果、角色与采用阶段地图
-- 真实支持案例和升级记录
-- 客户健康、结果达成与续用信号
+- Map of outcomes, roles and adoption stages
+- Real support and escalation cases
+- Health, attainment and renewal signals
 
-## 收口检查
+## Closeout checks
 
-- 服务流程围绕客户结果而非内部工单流转
-- 异常和紧急问题有明确升级与恢复入口
-- 客户反馈能追溯到产品或流程决定
+- Service follows customer outcomes, not internal ticket routing
+- Clear escalation and recovery for exceptions
+- Feedback traces to product or process decisions
 
-## 常见误拆
+## Common mistakes
 
-- 把客户成功等同于被动客服
-- 只看回复速度不看问题是否解决
-- 在客户尚未获得价值时推动续费或扩展
+- Equating customer success with reactive support
+- Measuring response speed without resolution
+- Pushing expansion or renewal before value
 
-## 怎样用这份方法
+## How to use this method
 
-按「规划路径」把每个可独立交付、有限可验收的结果拆成一项；覆盖「必须覆盖」相关问题（缺事实列待确认）；依赖只按结果消费连边、其余并行；逐项标明「完成证据」并过「收口检查」；先给用户确认，再按要求用对应工具写入。
+Follow the planning path to split finite, independently deliverable items; answer relevant required-coverage questions (list unknowns as open); link dependencies only for consumed outputs and keep unrelated work parallel; attach completion evidence, run closeout checks, and show the person before writing to any tool.

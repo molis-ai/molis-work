@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,7 +10,7 @@ import { withFirstScreenHost } from "../scripts/first-screen/host.mjs";
 import { auditFirstScreen } from "../scripts/first-screen/audit.mjs";
 import { requestKey, SSE_FIRST_EVENT } from "../scripts/first-screen/manifest.mjs";
 
-const fixtureProof = "first-screen-artifact.test-scope";
+const fixtureProof = "first-screen-artifact.test-scope.test-channel";
 const fixtureCookie = "molis-work-web-report=first-screen-artifact-cookie";
 const fixtureDocument = `<meta name="molis-work-page-session" content="${fixtureProof}"><link href="/assets/linked.css"><script data-proof="${fixtureProof}">0</script>`;
 
@@ -130,9 +130,15 @@ test("FSS-BG-03 cancelling the reporter stops the blocked request and cleans the
 
 test("FSS-BG-03 a complete run publishes both locales and cleans the Home", { timeout: 8_000 }, async t => {
   const run = fixture(t, "complete");
+  mkdirSync(run.out, { recursive: true });
+  writeFileSync(join(run.out, "browser.json"), "{}");
   const result = await run.result;
   assert.equal(result.code, 0, result.stderr);
   const report = JSON.parse(readFileSync(join(run.out, "http.json"), "utf8"));
+  const summary = spawnSync(process.execPath, ["scripts/first-screen-report.mjs", "--summarize", run.out], { encoding: "utf8" });
+  assert.notEqual(summary.status, 0);
+  assert.match(summary.stderr, /No browser samples/);
+  assert.equal(readFileSync(join(run.out, "browser.json"), "utf8"), "{}");
   assert.equal(report["arrival-empty/zh"].assets["/assets/linked.css"].raw, Buffer.byteLength("asset body"));
   assert.equal(report["arrival-empty/en"].html.raw, Buffer.byteLength('<link href="/assets/linked.css" rel="stylesheet">'));
   assertClean(run);
@@ -232,7 +238,14 @@ export function openMolisWorkProjectCatalog({homeDirectory}) {
   writeFileSync("seed.json", JSON.stringify({ home: homeDirectory, pid: process.pid }));
   throw new Error("seed deliberately refused");
 }`);
+  const key = Symbol.for("molis.work.ui-text.v1"), installed = globalThis[key];
+  const provider = installed ?? {};
+  if (!installed) {
+    globalThis[key] = provider;
+    t.after(() => Reflect.deleteProperty(globalThis, key));
+  }
   await assert.rejects(withFirstScreenHost(run.root, { signal: new AbortController().signal }, () => assert.fail("must not measure")), /seed deliberately refused/);
+  assert.equal(globalThis[key], provider);
   const { home, pid } = JSON.parse(readFileSync(join(run.root, "seed.json"), "utf8"));
   assert.equal(existsSync(home), false);
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
@@ -260,4 +273,19 @@ export async function openMolisWorkProjectCatalog({homeDirectory}) {
   const { home, pid } = JSON.parse(readFileSync(marker, "utf8"));
   assert.equal(existsSync(home), false);
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+});
+
+test("first screen summary averages the middle pair and counts missing paints separately", t => {
+  const out = mkdtempSync(join(tmpdir(), "first-screen-summary-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const samples = [10, 40].map(ms => {
+    const visit = { timing: { dcl: ms, fcp: ms === 40 ? null : ms, load: ms }, load_average: 1,
+      requests: [{ url: "/assets/demo.js", kind: "js", wire: ms }] };
+    return { cold: visit, warm: visit };
+  });
+  writeFileSync(join(out, "browser.json"), JSON.stringify({ "demo/zh": samples }));
+  const summary = spawnSync(process.execPath, ["scripts/first-screen-report.mjs", "--summarize", out], { encoding: "utf8" });
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.ok(summary.stdout.includes("total 25/1"));
+  assert.ok(summary.stdout.includes("dcl 25 fcp 10 (1/2) load 25"));
 });

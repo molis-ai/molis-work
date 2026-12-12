@@ -137,7 +137,7 @@ export class FeedApplication {
 
   addToInbox(projectId: string, itemId: string): FeedItemRecord {
     const item = this.getFeedItem(projectId, itemId);
-    admitToInbox(this, projectId, itemId, "web_user");
+    admitToInbox(this, projectId, itemId, "user");
     return item;
   }
 
@@ -174,7 +174,9 @@ export class FeedApplication {
     priority?: string;
     tags?: string[];
     author?: string | null;
-    occurredAt: string;
+    occurredAt: string | null;
+    sourceCreatedAt?: string | null;
+    sourceUpdatedAt?: string | null;
     attention?: false | {
       reason: FeedAttentionReason;
       detail?: Record<string, unknown>;
@@ -199,6 +201,8 @@ export class FeedApplication {
       tags: input.tags,
       author: input.author,
       occurred_at: input.occurredAt,
+      source_created_at: input.sourceCreatedAt,
+      source_updated_at: input.sourceUpdatedAt,
       attention: input.attention,
       material: input.material ? {
         ...input.material,

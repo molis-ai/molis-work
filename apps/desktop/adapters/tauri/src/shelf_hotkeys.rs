@@ -810,11 +810,14 @@ fn replace_pre(html: &str) -> String {
             out.push_str(&rest[start..]);
             break;
         };
-        let code = strip_tags(&rest[inner..inner + end_rel]).trim().to_string();
+        let code = strip_tags(&rest[inner..inner + end_rel]);
         if !code.is_empty() {
             out.push_str("\n\n```\n");
             out.push_str(&code);
-            out.push_str("\n```\n\n");
+            if !code.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str("```\n\n");
         }
         rest = &rest[inner + end_after..];
     }
@@ -904,23 +907,33 @@ fn replace_open(html: &str, tag: &str, replacement: &str) -> String {
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
-    let pat = format!("{name}=");
-    let start = find_ignore_ascii_case(tag, &pat)? + pat.len();
-    let bytes = tag.as_bytes();
-    if start >= bytes.len() {
-        return None;
+    let mut rest = tag.get(tag.find(char::is_whitespace)?..)?.trim_start();
+    while !rest.is_empty() && !rest.starts_with('>') {
+        let end = rest.find(|c: char| c.is_whitespace() || c == '=' || c == '>')?;
+        let key = &rest[..end];
+        rest = rest[end..].trim_start();
+        if !rest.starts_with('=') {
+            continue;
+        }
+        rest = rest[1..].trim_start();
+        let value = match rest.chars().next()? {
+            quote @ ('"' | '\'') => {
+                let (value, tail) = rest[1..].split_once(quote)?;
+                rest = tail.trim_start();
+                value
+            }
+            _ => {
+                let end = rest.find(|c: char| c.is_whitespace() || c == '>')?;
+                let value = &rest[..end];
+                rest = rest[end..].trim_start();
+                value
+            }
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(value.to_owned());
+        }
     }
-    let quote = bytes[start];
-    if quote == b'"' || quote == b'\'' {
-        let end = tag.as_bytes()[start + 1..]
-            .iter()
-            .position(|&ch| ch == quote)?
-            + start
-            + 1;
-        Some(tag[start + 1..end].to_string())
-    } else {
-        None
-    }
+    None
 }
 
 fn strip_tags(html: &str) -> String {
@@ -993,7 +1006,14 @@ fn collapse_space(value: &str) -> String {
 fn collapse_blank_lines(value: &str) -> String {
     let mut lines = Vec::new();
     let mut blank = false;
+    let mut fenced = false;
     for line in value.lines() {
+        if line == "```" {
+            fenced = !fenced;
+        } else if fenced {
+            lines.push(line.to_owned());
+            continue;
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             if !blank && !lines.is_empty() {
@@ -1135,6 +1155,16 @@ mod tests {
         let (arc, _, arc_code) = capture_failure(Some(BrowserKind::Arc), true, true);
         assert!(arc.contains("地址栏"));
         assert_eq!(arc_code.code, Some("browser-show-address-bar"));
+    }
+
+    #[test]
+    fn html_markdown_preserves_code_and_exact_link_attributes() {
+        let md = html_to_markdown(r#"<a data-href="other" title="href='wrong'" HREF = '/right'>Open</a><pre><code>    one
+
+
+  two</code></pre>"#);
+        assert!(md.contains("[Open](/right)"));
+        assert!(md.contains("\n    one\n\n\n  two\n"));
     }
 
     #[test]

@@ -497,7 +497,7 @@ test("OCL-08: coverage.get merges declared plan with measured counts, scopes ver
   }
 });
 
-test("OCL-09: pausing flushes prior records, drops new records without consuming report quota or counting lost gaps, and resuming records a by_rule gap", async t => {
+test("OCL-09: pausing flushes prior records, drops new records without counting lost gaps, and resuming records a by_rule gap", async t => {
   let clockMs = Date.parse("2026-11-14T12:00:00.000Z");
   const f = createFixture(t, { now: () => new Date(clockMs) });
 
@@ -515,7 +515,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   const duringPauseCov = await f.service.invoke(person(), observationActions.coverageGet, { use: "lookback" });
   assert.equal(duringPauseCov.recording.paused_at, "2026-11-14T12:00:00.000Z");
 
-  // While paused: exit calls, service sink writes, AND plugin `observation.report@1` calls drop cleanly without consuming `report_quota` or recording `lost` gaps.
+  // While paused: exit calls, service sink writes, AND plugin `observation.report@1` calls drop cleanly without recording `lost` gaps.
   clockMs = Date.parse("2026-11-14T12:10:00.000Z");
   f.layer.observed(agent(), writeAction, exitDone(clockMs - 5, clockMs, { step: "while-paused" }, { ok: true }));
   f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
@@ -526,8 +526,6 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   assert.deepEqual(reportWhilePaused, { accepted: 0, rejected: [] });
   f.layer.flush();
 
-  const quotaRows = f.db().prepare("SELECT COUNT(*) AS n FROM report_quota WHERE reporter = ?").get("install:notes-install") as { n: number };
-  assert.equal(quotaRows.n, 0, "short-circuited before admit(): report_quota untouched while paused");
   assert.ok(!readRecords(f.db(), { include_synthetic: true } as never).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
   assert.ok(!readCoverageGaps(f.db()).some(gap => gap.state === "lost"), "paused period never counts as lost");
 

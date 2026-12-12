@@ -48,7 +48,7 @@ export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema = inputSchemaFor<ComposerP
   near: ACTION_SUBJECT_SCHEMA,
 }, ["query", "limit"]));
 export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
-  items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1, maxLength: 1000 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
+  items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
 });
 
 /** What a composer hands its mount page on send: an upload the page owns, or a picked reference. */

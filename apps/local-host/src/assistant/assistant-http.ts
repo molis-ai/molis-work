@@ -23,7 +23,8 @@ import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePluginBytes, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
@@ -504,7 +505,15 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   const composerDraft = url.pathname === "/api/assistant/composer-draft";
   // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
   const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
+  const filename = url.pathname === "/api/assistant/attachments" ? request.headers["x-molis-work-filename"] : undefined;
   return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
+    // Read a single chosen file under its own byte contract. The same panel action still owns validation and admission.
+    ...(typeof filename === "string" ? { async readBody(upload: IncomingMessage) {
+      let name: string;
+      try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("文件名无效"); }
+      const bytes = await readNativePluginBytes(upload, CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
+      return { name, data: bytes.toString("base64") };
+    } } : {}),
     async handle({ method, pathname, body }) {
       if (composerDraft) {
         const project = ports.projectRef;

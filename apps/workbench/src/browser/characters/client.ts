@@ -216,11 +216,13 @@ class RolesPage {
     const member = this.member(id);
     if (!member) return;
     const prevState = member.role.state;
-    const origCharId = member.role.current.original.character_id;
     await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state });
     await this.load();
     const undo = !allowUndo ? undefined
-      : state === "removed" ? () => this.addMember(origCharId, false)
+      : state === "removed" ? async () => {
+        await this.request("POST", "/members/" + encodeURIComponent(id) + "/state", { state: prevState, restore: true });
+        await this.load();
+      }
       : prevState === "active" || prevState === "disabled" ? () => this.memberState(id, prevState, false)
       : undefined;
     this.note(say(state === "active" ? "workbench.roles.turned-on" : state === "removed" ? "workbench.roles.removed" : "workbench.roles.turned-off-done", { name: member.title }), undo);

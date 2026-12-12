@@ -81,7 +81,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
         platformTotal += part.total;
         platformRows.push(...part.rows);
       }
-      const rows = [...candidates.slice(-historyLimit).map(review => reviewSourceSummary({
+      const rows = [...candidates.map(review => reviewSourceSummary({
         request: review, receipt: queue.receipt(review.review_id) ?? undefined,
       })), ...platformRows]
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);

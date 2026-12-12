@@ -112,6 +112,7 @@ function cloneInstallRecord(record: PluginInstanceRecord): PluginInstanceRecord 
 export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
   /** Every action's availability reads its installation's record: the statements are prepared once, the row read live each time. */
   private byId?: ReturnType<PluginRuntimeDatabase["prepare"]>;
+  private byPlugin?: ReturnType<PluginRuntimeDatabase["prepare"]>;
   private allRows?: ReturnType<PluginRuntimeDatabase["prepare"]>;
   private saveStmt?: ReturnType<PluginRuntimeDatabase["prepare"]>;
   private readonly parsed = new Map<string, { raw: string; record: PluginInstanceRecord }>();
@@ -135,8 +136,10 @@ export class SqlitePluginRuntimeRepository implements PluginRuntimeRepository {
     return this.decode(installId, row.record_json);
   }
 
-  list(): PluginInstanceRecord[] {
-    const rows = (this.allRows ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`)).all() as Array<{ install_id: string; record_json: string }>;
+  list(pluginId?: string): PluginInstanceRecord[] {
+    const rows = (pluginId !== undefined
+      ? (this.byPlugin ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} WHERE json_extract(record_json, '$.plugin_id') = ? ORDER BY install_id`)).all(pluginId)
+      : (this.allRows ??= this.db.prepare(`SELECT install_id, record_json FROM ${this.table} ORDER BY install_id`)).all()) as Array<{ install_id: string; record_json: string }>;
     return rows.map(row => this.decode(row.install_id, row.record_json));
   }
 

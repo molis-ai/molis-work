@@ -292,7 +292,6 @@ export function parseChain(value: unknown): WorkflowChain {
   const stations = Array.isArray(input.stations) ? input.stations.map(parseStation) : [];
   const rawLinks = Array.isArray(input.links) ? input.links : [];
   const links = stations.slice(1).map((_, index) => parseLink(rawLinks[index]));
-  if (stations.length > 12) throw workflowsErrors.invalid("一条流程最多 12 站");
   return { stations, links };
 }
 
@@ -353,7 +352,7 @@ function parseLink(value: unknown): WorkflowLink {
   const text = (field: unknown) => typeof field === "string" ? field : "";
   // Fields of the other kinds are kept, so switching back restores what was written.
   const judgment = parseJudgmentRef(raw.judgment);
-  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))].slice(0, 8) : undefined;
+  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))] : undefined;
   return {
     kind,
     title_template: text(raw.title_template),

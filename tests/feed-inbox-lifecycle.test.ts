@@ -333,6 +333,7 @@ esac
       assert.equal(items()[0]!.title, "第二版结论", "the item follows the republished package");
       assert.match(items()[0]!.body ?? "", /第二版结论/);
       assert.match(items()[0]!.materials[0]!.preview, /第二版结论/);
+      assert.equal(items()[0]!.materials[0]!.content_ref, null);
       // The next sync of the same version leaves the item alone.
       const revision = items()[0]!.revision;
       await sync("research-sync-three");

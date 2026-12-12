@@ -13,13 +13,15 @@ const hasMark = (line: string, mark: string): boolean => {
 /** The conflicts in a file's text: where each starts and ends, and the lines of each side. */
 export function conflictBlocks(text: string): ConflictBlock[] {
   const blocks: ConflictBlock[] = [];
+  let width = 0;
   let block: ConflictBlock | null = null, part: "ours" | "base" | "theirs" = "ours";
   text.split("\n").forEach((line, index) => {
-    if (hasMark(line, "<<<<<<<")) { block = { start: index, end: index, ours: [], base: [], theirs: [] }; part = "ours"; return; }
+    const start = /^(<+)(?=\s|$)/u.exec(line); // Git conflict syntax, including conflict-marker-size.
+    if (start) { width = start[1]!.length; block = { start: index, end: index, ours: [], base: [], theirs: [] }; part = "ours"; return; }
     if (!block) return;
-    if (part !== "theirs" && hasMark(line, "|||||||")) { part = "base"; return; }
-    if (part !== "theirs" && hasMark(line, "=======")) { part = "theirs"; return; }
-    if (part === "theirs" && hasMark(line, ">>>>>>>")) { block.end = index; blocks.push(block); block = null; return; }
+    if (part !== "theirs" && hasMark(line, "|".repeat(width))) { part = "base"; return; }
+    if (part !== "theirs" && hasMark(line, "=".repeat(width))) { part = "theirs"; return; }
+    if (part === "theirs" && hasMark(line, ">".repeat(width))) { block.end = index; blocks.push(block); block = null; return; }
     block[part].push(line);
   });
   return blocks;

@@ -21,6 +21,7 @@ export interface GoalHistoryIndexItem {
   received_at: string;
   title: string;
   type_label: string;
+  title_from_type?: boolean;
   type_key?: string;
   lane: GoalHistoryLane;
   actor_id: string;
@@ -127,6 +128,7 @@ export function mapJournalHistoryItems(
       received_at: event.at,
       // A reason is someone's own words; a journal record Goals wrote has none and is named by its type (plugins-10).
       title: relation ? `${relation.from_title} → ${relation.label} → ${relation.to_title}` : event.reason?.trim() || journalTypeLabel(event.type),
+      title_from_type: !relation && !event.reason?.trim(),
       type_label: journalTypeLabel(event.type),
       type_key: isJournalTypeKey(event.type) ? event.type : "record",
       lane: "other" as const,

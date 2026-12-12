@@ -16,7 +16,7 @@ import { pluginSettingsNavItemsFrom } from "./plugin-settings-catalog.js";
 import { listWorkbenchUiContributions } from "./ui-composition.js";
 
 const agentToolsSettingsHref = () => {
-  const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_runtimes);
+  const section = pluginSettingsNavItemsFrom(listWorkbenchUiContributions()).find(item => item.settings_mcp_connections);
   return section ? `/settings/${section.section_id}` : "/settings/runtimes";
 };
 

@@ -159,6 +159,7 @@ export class GoalEventState implements GoalEventStateApi {
       actorId,
       at: event.received_at,
     });
+    const latest = this.facts.workEvents.maxGoalCursor(goal.goal_id, event.event_id);
     return {
       event_id: event.event_id,
       observed_event_cursor: event.journal_seq,
@@ -173,8 +174,8 @@ export class GoalEventState implements GoalEventStateApi {
         next_actor: input.next_actor,
         recorded_at: event.received_at,
         actor_id: actorId,
-        stale: false,
-        stale_because_cursor: null,
+        stale: latest > input.based_on_cursor,
+        stale_because_cursor: latest > input.based_on_cursor ? latest : null,
       },
     };
   }

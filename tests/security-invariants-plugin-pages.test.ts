@@ -23,7 +23,7 @@ import m_plugin_page_files_test from "node:test";
 import { realpath, symlink, writeFile } from "node:fs/promises";
 import { join as m_plugin_page_files_join } from "node:path";
 import { serveHomeRuntime as m_plugin_page_files_serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { grantPartitionFixture, partitionProbe as m_plugin_page_files_partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { grantPartitionFixture, partitionOwnerFiles, partitionOwnerFilesProbe, partitionProbe as m_plugin_page_files_partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("ASR-07 page storage scopes isolate identical installations and projects by Home", () => {
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
@@ -1233,3 +1233,30 @@ m_plugin_page_files_test("SYS-15-F2 S-47 native handoff resolves only existing d
   m_plugin_page_files_assert.equal((await resolve([item.relative_path])).status, 403);
 });
 }
+
+m_plugin_page_files_test("S-47 a partition owner hands off its own file only while that page and installation are current", async t => {
+  const probe = partitionOwnerFilesProbe("pageowner");
+  const f = await m_plugin_page_files_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const { space, run, root, platform, install } = await partitionOwnerFiles(f, probe);
+  const many = Array.from({ length: 101 }, (_, i) => "documents/file-" + i + ".txt");
+  await run.write(writer => {
+    writer.writeFile("catalog.json", Buffer.from("{}"), "create");
+    for (const file of many) writer.writeFile(file, Buffer.from(file), "create");
+  });
+  const prefix = `/projects/${space.project_id}/api/host/`;
+  const opened = await f.request(prefix + "plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+  m_plugin_page_files_assert.equal(opened.status, 200, await opened.clone().text());
+  const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
+  const resolve = (file: string) => f.request(prefix + "plugin-page-files", { method: "POST", headers, body: { paths: [file] } });
+  const own = await resolve("catalog.json");
+  m_plugin_page_files_assert.equal(own.status, 200, await own.clone().text());
+  m_plugin_page_files_assert.deepEqual((await own.json()).paths, [m_plugin_page_files_join(await realpath(root), "catalog.json")]);
+  m_plugin_page_files_assert.equal((await resolve("unknown.json")).ok, false);
+  const batch = (paths: string[]) => f.request(prefix + "plugin-page-files", { method: "POST", headers, body: { paths } });
+  const all = await batch(many), base = await realpath(root);
+  m_plugin_page_files_assert.equal(all.status, 200, await all.clone().text());
+  m_plugin_page_files_assert.deepEqual((await all.json()).paths, many.map(file => m_plugin_page_files_join(base, file)));
+  m_plugin_page_files_assert.equal((await batch([...many, "documents/not-found.txt"])).ok, false);
+  await platform.runtime.stop(install.install_id);
+  m_plugin_page_files_assert.equal((await resolve("catalog.json")).status, 403);
+});

@@ -33,9 +33,10 @@ test("a judgment link hands content on only for the ticked results and records w
     const choice = input.includes("需要") ? "handle" : routine;
     return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 0.9 }, confidence: 0.9, model: record.model };
   } } };
+  const extra = Array.from({ length: 7 }, (_, i) => "other" + i);
   const published = await withFunctionsServiceAsync(home, async service => {
     const draft = service.create({ primitive: "choice", name: "要不要处理" });
-    service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [{ key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
+    service.update(draft.id, { instructions: "这条内容今天需要人处理吗", criteria: [...extra.map(key => ({ key, description: key })), { key: "handle", description: "需要处理" }, { key: "skip", description: "不需要" }] });
     await service.preview(draft.id, "需要处理的样例");
     return service.get(draft.id);
   }, functions);
@@ -50,7 +51,7 @@ test("a judgment link hands content on only for the ticked results and records w
     const judgments = await workflowChoices(cursor => actions.invoke(w.judgments, { cursor }));
     const rule = judgments.find(row => row.ref.capability_id === `functions.rule.${published.function_key}`)!;
     assert.ok(rule, JSON.stringify(judgments));
-    assert.deepEqual([...rule.choices].sort(), ["handle", "skip"]);
+    assert.deepEqual([...rule.choices].sort(), ["handle", ...extra, "skip"]);
     const hidden = await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: caller.permissions.filter(p => p !== "functions:invoke") })).invoke(w.judgments, {});
     assert.equal(hidden.items.length, 0, "rules the caller may not run are not offered");
 
@@ -109,6 +110,11 @@ test("a judgment link hands content on only for the ticked results and records w
     assert.equal(ended.status, "stopped");
     await assert.rejects(actions.invoke(w.retry, { id: ended.instance_id }), { code: "workflows.invalid" });
     assert.equal(judged.length, 4);
+    const all = [...extra, "skip", "handle"];
+    await actions.invoke(w.update, { id: workflow.workflow_id, chain: { stations: workflow.stations, links: [judgmentLink(all)] } });
+    assert.deepEqual((await actions.invoke(w.get, { id: workflow.workflow_id })).workflow.links[0]!.pass, all);
+    const ninth = await start("客户投诉");
+    assert.equal((await actions.invoke(w.continue, { id: ninth.instance_id })).instance.status, "done");
   } finally {
     await host.close(); db.close();
     rmSync(home, { recursive: true, force: true });

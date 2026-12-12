@@ -45,7 +45,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
       const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
       const questions = createSubtaskQuestions({ drafts, text: say, draft: (target, _binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, question.pending_id) : undefined,
         interaction: (root, options) => input.interaction(root, { references: async (source, query) => {
-        const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query, limit: 8 } });
+        const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query } });
         return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
       }, ...options }) });
       const work = assistantWorkSubtaskSource(api, drafts, (target, binding, original) => [...questions.remember(target, binding, original.rounds.flatMap(round => round.awaiting_input)), ...reviews.rememberWork(target, binding, original)]);

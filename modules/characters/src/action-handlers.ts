@@ -153,7 +153,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     memberSection: (input: CharacterMemberSectionInput) => write(() => ({ role: roles.setSection(requireProject(projectId), input.member_id,
       input.section, input.to) }), input.member_id),
     memberState: (input: CharacterMemberStateInput) => write(() => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
-      input.state) }), input.member_id),
+      input.state, input.restore) }), input.member_id),
     defaults: (input: CharacterDefaultSelection) => write(() => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); }),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {

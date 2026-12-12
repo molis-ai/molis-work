@@ -15,8 +15,8 @@ import { PAGES_SUBJECT_KIND, pagesPresentation } from "./presentation.js";
 export { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID };
 
 const PAGES_BODY_BYTES = 1_000_000;
-/** An import carries the uploaded files themselves (base64), up to a hundred of them. */
-const PAGES_IMPORT_BYTES = 15_000_000;
+/** L5-16. The larger document envelope covers UTF-8, block identities and edited_blocks, or base64 files for import. */
+const PAGES_DOCUMENT_BYTES = 15_000_000;
 
 export const pagesManifest: PluginManifest = {
   prompts: pagesPrompts,
@@ -39,9 +39,9 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.folders.list", method: "GET", path: "/pages/folders" },
     { route_id: "pages.folders.get", method: "GET", path: "/pages/folders/:id" },
     { route_id: "pages.templates", method: "GET", path: "/pages/templates" },
-    { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_BODY_BYTES },
-    { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_IMPORT_BYTES },
-    { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_IMPORT_BYTES },
+    { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_DOCUMENT_BYTES },
+    { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_DOCUMENT_BYTES },
+    { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.folders.create", method: "POST", path: "/pages/folders", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.update", method: "POST", path: "/pages/folders/:id", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.delete", method: "POST", path: "/pages/folders/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
@@ -51,7 +51,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.versions.diff", method: "GET", path: "/pages/:id/versions/diff" },
     { route_id: "pages.versions.list", method: "GET", path: "/pages/:id/versions" },
     { route_id: "pages.get", method: "GET", path: "/pages/:id" },
-    { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_BODY_BYTES },
+    { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.delete", method: "POST", path: "/pages/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.discard", method: "POST", path: "/pages/:id/discard", max_body_bytes: PAGES_BODY_BYTES },
   ],

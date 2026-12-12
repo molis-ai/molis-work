@@ -3,6 +3,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { after, before, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildTestIndex } from "../scripts/affected-tests/index.mjs";
@@ -146,6 +147,7 @@ before(() => {
   put("tests/helper-user-3.test.ts", `import { sharedSetup } from "./fixtures/shared.js";\ntest("3", () => sharedSetup());\n`);
   put("tests/fixtures/shared.ts", `import { quietHelper } from "../../apps/local-host/src/quiet.js";\nexport const sharedSetup = () => quietHelper();\n`);
   put("tests/i18n.test.ts", `test("i18n", () => {});\n`);
+  put("plugins/native/images/locales/en.json", '{"messages":{"images.account.label":"Account"}}\n');
   put("docs/system/NOTE.md", `# note\n`);
   git("add", "-A");
   git("commit", "-q", "-m", "base");
@@ -443,6 +445,25 @@ test("a dictionary file is text even when the line has no call and no Chinese: e
   assert.equal(picked(select(null)).includes(I18N_TEST), false, "outside the product folders there is no dictionary");
 });
 
+test("a one-line English translation edit selects i18n through the default local diff", () => {
+  const file = "plugins/native/images/locales/en.json";
+  assert.ok(existsSync(path.join(realRoot, file)));
+  put(file, '{"messages":{"images.account.label":"Account connection"}}\n');
+  const changes = readChanges(repo, resolveBase(repo, "main").mergeBase);
+  assert.deepEqual(changes.map(change => [change.path, change.added.length, change.removed.length]), [[file, 1, 1]]);
+  assert.ok(reasonsOf(select(null), I18N_TEST).includes("text"));
+});
+
+test("JSON locale packs select the language regression, ordinary product JSON does not", () => {
+  for (const file of ["plugins/native/dataset/locales/ja.json", "apps/workbench/resources/locales/scene/en.json", "plugins/official-integrations/catalog/providers/adobe/locales/zh.json",
+    ...["en", "zh", "ja"].map(locale => `plugins/native/form/locales/${locale}.json`)]) {
+    assert.ok(existsSync(path.join(realRoot, file)), file);
+    assert.ok(reasonsOf(realAt(file), I18N_TEST).includes("text"), file);
+  }
+  put("plugins/native/alpha/data/ja.json", JSON.stringify({ title: "タイトル" }));
+  assert.equal(picked(select(null)).includes(I18N_TEST), false);
+});
+
 test("a changed route adds every test that reads it, and only that route", () => {
   put("plugins/native/alpha/src/routes.ts", `export const ALPHA_ROUTE = "/api/alpha/items";\nexport const OTHER_ROUTE = "/api/alpha/other";\nexport const NEXT_ROUTE = "/api/alpha/items";\n`);
   const result = select(null);
@@ -699,6 +720,31 @@ test("every kind of DDL, in capitals or not, in a string or a template, is a sch
     assert.deepEqual(rulesOf(select(null)), [], text);
     restore();
   }
+});
+
+test("SQLite stores spaces inside quoted defaults and the selector recommends Full for that change", () => {
+  const file = "plugins/native/alpha/src/store.ts";
+  const ddl = (value: string) => `CREATE TABLE items (title TEXT DEFAULT '${value}');`;
+  const stored = (value: string) => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(ddl(value) + " INSERT INTO items DEFAULT VALUES;");
+      return db.prepare("SELECT title FROM items").get()?.title;
+    } finally { db.close(); }
+  };
+  const before = "in review", after = "in  review";
+  assert.equal(stored(before), before);
+  assert.equal(stored(after), after);
+  const source = (sql: string) => `export const TABLE = ${BT}${sql}${BT};`;
+  put(file, source(ddl(after)));
+  const files = listFiles(repo), packages = discoverPackages(repo, files);
+  const result = selectAffected({ root: repo, changes: [{ path: file, status: "M", added: [read(file)], removed: [source(ddl(before))], before: source(ddl(before)) }], packages, index: buildTestIndex(repo, files, packages) });
+  assert.deepEqual(result.storage, [file]);
+  assert.deepEqual(rulesOf(result), ["storage"]);
+  const baseline = (sql: string) => `const B: SqliteBaseline = { version: 1, schema: ${BT}${sql}${BT} };`;
+  assert.equal(schemaChanged(baseline(ddl(before)), baseline(ddl(after))), true);
+  assert.equal(schemaChanged(baseline(ddl(after)), baseline(ddl(after).replace("CREATE TABLE", "CREATE\n  TABLE"))), false);
+  assert.equal(schemaChanged(source(ddl("it''s good")), source(ddl("it''s  good"))), true);
 });
 
 test("a change that leaves the schema as it was is not a storage change: code beside it, comments in it, the way it is indented", () => {

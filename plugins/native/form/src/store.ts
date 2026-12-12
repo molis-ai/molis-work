@@ -111,6 +111,18 @@ export class FormStore {
     return fromRow(row, this.partition);
   }
 
+  createOnce(title: string, requestId?: string): FormRecord {
+    if (!requestId) return this.create({ title });
+    return this.atomically(() => {
+      const key = "create:" + requestId;
+      const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", [key]);
+      if (prior) return this.get(String(prior.target_id));
+      const made = this.create({ title });
+      this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", [key, "", made.id, made.updated_at]);
+      return made;
+    });
+  }
+
   create(input: FormCreate & Pick<FormRecord, "source_text">): FormRecord {
     const now = new Date().toISOString();
     const record: FormRecord = {

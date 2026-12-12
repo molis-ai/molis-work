@@ -16,6 +16,9 @@
 
 ## 在做的
 
+- [首页最近与成果正文读取](plugin-recent-and-artifact-read/spec.md) · [引用、工作树与技能目录](bl-product-followups/spec.md)。两项的工程验证和本人体验验收分别查各自记录。
+- 相关已交付工作见[硬编码整改](hardcoding-remediation/spec.md)。G 组另归第 127 批。
+
 - [全仓体验瘦身与统一轻量权限服务层](slimming-and-unified-permissions/spec.md)：2026-11-28 [决定 70](post-anticorruption-roadmap/reference/decisions.md#decision-70) 批准的双仓瘦身总规范——只守 12 条 Bucket C 真安全底线（`C-01` ～ `C-12`），确立防线左移、不干涉原则、平台-插件彻底解耦（`S01` ～ `S22` Opt-In Manifest）、插件大一统（零签名/UUID/无版本/独立分库/单扩展进程/懒加载 `srcdoc`）、目录极简两层模型、`UnifiedPermissionService`（22→1 收口＋默认长期/行为即授权/跨时间收口/同域默认互通）、Plugin Studio 特化 Coding Agent、Zero Dead Code 与测试/门禁/CI 革命，严守 `D-12`/`D-13` B/`D-40` B/`D-54`/`D-62` 与保留 `roadmap-board-sync.yml`，随路线书[第 113 批](post-anticorruption-roadmap/reference/batches/113.md)（`113-1` ～ `113-8`，验收 `SLIM-01` ～ `SLIM-20`）排在 `109` 之后、`110` 之前实施。
 
 - [任务板重构：上游给与粒度无关的能力，Work 按对话用](taskboard-refactor/spec.md)：2026-12-01 用户确认的第 113 批任务板方案（[总规范 §5.9](slimming-and-unified-permissions/spec.md) 第 24、27 ～ 30 条）——上游只提供与粒度无关的任务板能力，Work 一个对话一张板、项目常驻板每个对话一格，规矩用一份有主人的提示词讲给 AI；含上游与 Work 的接口、工具、切法、删除清单与验收编号。

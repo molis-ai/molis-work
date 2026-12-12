@@ -110,7 +110,7 @@ export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING } from './account-cache-
 export { pageSessionScope } from './account-cache-key.js';
 
 export { renderMolisWorkAssistantSubtasksClientScript } from "./assistant-subtasks-client.js";
-export { MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY, isHostGlobalSettingsSection, platformSettingsAt, type PlatformSettingsPage } from "./platform-settings-registry.js";
+export { PLATFORM_SETTINGS_REGISTRY, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY, isHostGlobalSettingsSection, platformSettingsAt, type PlatformSettingsPage } from "./platform-settings-registry.js";
 
 export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 

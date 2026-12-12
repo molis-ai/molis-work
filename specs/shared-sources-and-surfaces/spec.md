@@ -189,7 +189,7 @@ schema 是 `closedInput` 加 `oneOf: [{ required: ["workspace_id"] }, { required
 | 读 | 读这一列的只有 `workspace-repository.ts`，在那里把这种写法换成 `realpathSync.native(Home)/outputs/<project_id>`，`realpath_verified` 给 true（存 0：这个文件有几条查询，漏换一条时 `project-output:<id>` 也进不了 `agent-host-composition.ts:260` 的授权目录），`display_name` 给「默认输出目录」（中文原文，界面用 `L()` 翻译，文案随定样）。下游和合同拿到的还是绝对路径，公开合同不变。`<project_id>` 过 `projectDirectoryPath`，这一行的关联只许是这个项目，否则 `catalog.project_storage_invalid` |
 | 按路径写或查 | 绝对路径到行的换算也只在 `workspace-repository.ts` 一处，见下面「路径到行」 |
 | 碰磁盘之前 | `project-paths.ts` 放两个函数，规则相同：id 过 `projectDirectoryPath`，逐级 `lstat` `outputs` 和 `<id>`，碰到符号链接或不是目录就拒绝（`catalog.project_storage_invalid`），最后核 realpath。一个只核，文件夹不在时回答「还没建」；一个核后建。`ProjectsModule` 把它们包成 `prepareWorkspaceDirectory(workspace_id, "read" \| "write")`，用户自己选的目录什么也不做。**拿这一行碰磁盘的地方都先过它：要写或要起进程的用 `write`，只读的用 `read`**，名单在下面「碰磁盘的调用方」。建项目、升级段、查询都不用 `write` |
-| 文件夹还没建 | 不算 `missing`，`state` 是 `ok`，列目录读到空 |
+| 默认位置的文件夹还没建 | `state` 为 `not_created`，按 SSC-20 与已丢失的普通目录 `missing` 分开呈现 |
 | `repair` | 这一行不会是 `missing`，现有规则就不允许，不用另写。别的目录修到 `outputs/` 里，见下面「路径到行」 |
 | 改了输出目录 | 这一行没有关联了就删掉，文件留在原处（WMD-09）。这里的旧引用因此变成 `unmapped`，这是同一台设备上最常见的来路，界面写法见「另一台设备的文件夹名字」那一行，设回默认位置或指定到 `default_output` 就接回来。设回默认位置用 `set_output` 的 `default_output: true`，不带路径：这时行已经没了，调用方手里没有 id，文件夹可能从没建过，路径也核实不了。服务按 `project_id` 和最早的事件算回同样的 id，写回这一行，不要求文件夹存在。时钟回拨才可能算出另一个 id，后果是旧引用回到未指定，可以重新指定 |
 | 登记 | `homeStores()` 加 `{ path: "outputs", snapshot: omittedSnapshot("…", "preserve") }`，owner `modules/projects`。`uninstall --purge-user-data` 随之清除 |
@@ -199,14 +199,14 @@ schema 是 `closedInput` 加 `oneOf: [{ required: ["workspace_id"] }, { required
 
 所有按路径写或查的都走这一处：`add_input`、`set_output`、`repair`、`map_source`、`addWorkspaceProject`（`system-agent-service.ts:53`、`web-onboarding.ts:99`）、运行上下文绑定、按路径解析（`project-resolution.ts:43`、`project-binding-commands.ts:122`、`project-setup.ts:52`）。路径先过 `realpathSync.native`，再和 `realpathSync.native(Home)/outputs` 比（`workspace.ts:26` 用的也是它，`realpathSync` 不归一大小写）：
 
-| 路径 | 查 | 用户明确要关联（`add_input`、`set_output`、`map_source`、`workspace_member`） | 运行上下文绑定（`session`） |
+| 路径 | 查 | 用户明确关联（`add`、`set_default`、`map_source` 等） | 运行上下文绑定（`session`） |
 | --- | --- | --- | --- |
 | 不在 `outputs/` 下 | 按 `canonical_path` | 和别的目录一样 | 和别的目录一样 |
-| 正好是 `outputs/<id>` | 这一行；没有这一行就是没有 | 是这个项目的：认回，这一行没了就按同样的 id 再写。别的项目的：拒绝，`projects.directory_duplicate`（否则那个项目删除时，文件会被一起删掉） | 是这个项目的：认回。别的项目的：只绑会话 |
+| 正好是已有项目的 `outputs/<id>` | 按实际归属项目认回默认位置的目录行 | 可以是本项目或其他项目的默认位置。按 D-10 关联到当前项目，访问权分别设置 | 认回相同目录行，按当前项目建立关联 |
 | `outputs/` 里别的位置（子目录、`outputs` 本身） | 没有行 | 拒绝，`projects.directory_duplicate` | 只绑会话，不写目录行 |
 
 - `repair` 修到 `outputs/` 里（后两行）一律拒绝，`projects.directory_duplicate`，否则下面那道守卫不写表，动作却报成功。
-- 文件夹没建时路径核实不了，第二行走不到；要用默认位置，给 `default_output: true`。
+- 项目的默认位置可以先关联，文件夹尚未创建时标为 `not_created`。设回本项目的默认位置使用 `default_output: true`。普通目录仍要求能核实真实路径。
 - 运行上下文绑定不能拒绝，否则终端开不了：`directory.path` 可以让工作目录落在子目录。这种会话靠会话绑定，新会话按路径解析不到项目，和用户自己选的目录的子目录一样。
 - `upsertWorkspace` 是写这张表的唯一一处，这里再守一次：路径落在 `outputs/` 里就不写这张表，只写关联。它的 `ON CONFLICT` 会更新 `canonical_path`，读出来的绝对路径再传回来就写回库了。
 - 首次使用页选的文件夹加进项目时就是**输出**（输出也能读），Agent 和 Coding 在那里干活，建项目时写下的默认输出目录那一行随之去掉（文件夹从没建过）；没选文件夹的照旧用默认输出目录。和升级段「只关联一个的设成输出」同一条思路（用户 2026-11-08 定）。`addWorkspaceProject` 只剩写手目录以外的可信入口，加为输入。
@@ -268,7 +268,7 @@ schema 是 `closedInput` 加 `oneOf: [{ required: ["workspace_id"] }, { required
 | 存在哪 | 目录库新表 `workspace_source_links`，`modules/projects` 独占：`project_id`、`source_workspace_id`、`workspace_id`、`bound_by`、时间。`project_id` 和 `workspace_id` 都带外键，`ON DELETE CASCADE`。只在本机：`portable-project.ts` 不投影它，同步内容里没有。跟着目录库进 Home 快照。升级段见第 8 节 |
 | 怎么读 | `resolveWorkspaceFileSubject(subject, directories)`，纯函数，放在 `parseWorkspaceFileSubjectId` 旁边：id 是这个项目的目录就是它，否则查 `source_links`，都没有返回 null。**只有读引用的地方调它**：`horizontal/knowledge/src/workspace.ts:68`、`plugins/native/files/src/actions.ts:108`、`plugins/native/files/src/browser/client.ts:14`、平台现读出处。它们拿到的是本机的目录 id，之后走现有的读动作，授权、realpath 和符号链接检查都不变。`plugins/native/files/src/browser/client.ts:14` 打开引用时自己切 id、和当前目录比，也要先换算，否则指定过的引用点开会提示不在当前目录。所以读动作和写动作都只认本机 id，**写入给原设备的 id 照旧被拒**。指定不改变目录的角色，指定到输入目录时 Agent 写不了（SSC-15） |
 | 谁能改 | `projects.directories.map_source@1`、`unmap_source@1`，提供方是现有的 `system.project-workspaces`，受众只有 user，权限 `projects:settings`，和 `add_input` 同一个声明工厂。插件、Agent、MCP 都调不到。操作者和项目从调用上下文来，输入里没有。输入是 `source_workspace_id` 加目标（`workspace_id`、`workspace_path`、`default_output: true` 三选一），加 `expected_revision`。已有对应时再调就是换。`unmap_source` 只去掉对应，文件夹还是这个项目的目录。`revision` 把对应算进去。合同写法在第 3 节开头 |
-| 目标文件夹过哪些校验 | 目标三种写法（`workspace_id`、`workspace_path`、`default_output: true`）过同一个检查。给 `workspace_id`：必须已经是这个项目的目录。给 `workspace_path`：在同一个事务里走 `add_input`，所以 realpath 必须核实成功（`projects.directory_missing`，符号链接存的是它指向的真实路径），也走上面「路径到行」，别的项目的默认位置被拒。给 `default_output`：这个项目的默认输出目录，文件夹没建也可以；这一行不在时补回来，角色是 input（指定不改变已有角色，见下面「怎么读」）。**目标和根 Home 不能互相包含**（这个项目的默认位置除外），`actions.input_invalid`：引用里的相对路径是另一台设备写的，不能让它指进 Home 的库和密钥，目标是 `~` 时 `.molis-work/…` 一样指得进去。根 Home 是 Home 本身；账号 Home（`<根 Home>/spaces/<spaceId>`，`space-web-server.ts:105`）比根 Home，这样也挡住根 Home 和别的账号 Home。两边都用 `realpathSync.native`，它才归一大小写。写法同 `home-snapshot-publication.ts:18,29`。`add_input` 本身不加这条，那是现有行为，不在这里改 |
+| 目标文件夹过哪些校验 | 目标三种写法（`workspace_id`、`workspace_path`、`default_output: true`）过同一个检查。给 `workspace_id`：必须已经是这个项目的目录。给 `workspace_path`：普通目录必须核实真实路径。按上述路径规则也可关联其他项目的默认位置，当前项目单独授权。给 `default_output`：这个项目的默认输出目录，文件夹没建也可以；这一行不在时补回来。**普通目录和根 Home 不能互相包含**（已登记项目的默认位置按专用规则核对），`actions.input_invalid`：引用里的相对路径是另一台设备写的，不能让它指进 Home 的库和密钥，目标是 `~` 时 `.molis-work/…` 一样指得进去。根 Home 是 Home 本身；账号 Home（`<根 Home>/spaces/<spaceId>`，`space-web-server.ts:105`）比根 Home，这样也挡住根 Home 和别的账号 Home。两边都用 `realpathSync.native`，它才归一大小写。写法同 `home-snapshot-publication.ts:18,29`。`add_input` 本身不加这条，那是现有行为，不在这里改 |
 | `source_workspace_id` 的校验 | 它只作键，不拼路径。形状同 `folderId`。只有这个 id 已经是**这个项目的**目录才拒绝（`projects.directory_duplicate`）：那不是另一台设备的目录。目标就是这一行时（比如给的路径正好哈希到它），只写关联，不写对应。之后这个 id 被加进这个项目时，对应在同一个事务里去掉 |
 | 读的时候怎么跳不出去 | 引用的相对路径过 `parseFilePath`，`..` 进不来（`assertMaterialRef` 也查）。读文件时 `workspace-files.ts` 逐段 `lstat`、`O_NOFOLLOW`、核根目录的 realpath，符号链接不跟。对应到默认输出目录时先过 `prepareWorkspaceDirectory(…, "read")` |
 | 什么时候失效 | 目录从这个项目移除（`remove_input`、改输出目录后这一行没了），对应在同一个事务里去掉，引用回到未指定。`repair` 换路径时 id 不变，对应不动，所以这一行有对应时 `repair` 也过上面「目标和根 Home 不能互相包含」的检查。文件夹找不到时照旧是 `missing`，由 `repair` 修 |
@@ -347,7 +347,7 @@ schema 是 `closedInput` 加 `oneOf: [{ required: ["workspace_id"] }, { required
 
 | 位置 | 主人 | 存在哪里 | 能不能写或执行 |
 | --- | --- | --- | --- |
-| 项目配置（输入和输出） | `modules/projects` | 项目库，持久 | 只有输出目录可写；只作输入的目录对谁都只能读，Agent、插件、Git 一样（WMD §2.1、WMD-11）。要在某个文件夹里写，就把它设成输出（输入和输出可以是同一个） |
+| 项目目录配置 | `modules/projects` 与统一权限服务 | 项目关联和授权分别持久化 | 一个项目有一个可读写的默认工作目录，也可授权其他目录读写。同一目录可被不同项目关联，各项目独立设置只读或可读写（D-10） |
 | 本轮执行位置 | agent-host，在轮次开始时冻结 | 轮次记录 | 是输出目录，或临时工作树 |
 | 面板正在看的位置 | 工作台的视图状态 | 页面，按窗口各自记 | 永远不能，只是看 |
 
@@ -375,7 +375,7 @@ interface RunDirectories {
 - **冻结的是「在哪」，不是「准不准」。** 每次读、写、执行，都按**当前**的目录角色和授权重新核一遍。撤权、文件夹失效、移除输入会立即拒绝之后的访问，不能拿「已经冻结了」当理由继续（WMD-09）。被拒的调用照 AGENTS 的规矩不写业务记录。
 - **配置变了**：轮次视图同时给出 `RunDirectories` 和当前的 `ProjectDirectories`，界面据此显示「本轮还在原位置，下一轮起用新位置」。
 - **浏览不改权限**：面板正在看哪里不进任何合同，只是工作台的页面状态。临时查看一个输入目录不改执行位置（CHO-36～39），也不获得写入权限。
-- **只有输出目录可写**（#1805 第 5 条）。现在 `agent-host-composition.ts` 里，`workspaceRefFor` 取的是最近更新的那条关联，`workspaceGrants` 给的是所有已验证目录；目前没有因此多放权，但改成 `roles` 以后要说死：一轮里能写的只有 `RunDirectories.output`（或它的临时工作树），输入目录只读，和上表对所有写入方的规矩一致。实现时补一条断言「写输入目录被拒」的测试，并在 `docs/system/SECURITY-INVARIANTS.md` 加一行（编号由实现片取）。
+- **写权限按当前项目核对。** 同一个目录在项目甲可以只读，在项目乙可以读写。Agent、插件、Git 都应核对实际目录、项目和授权，拒绝对只读目录的写入，撤权后停止新写入。把只读目录选成默认工作目录前，须先明确切换为可读写。
 - **失效时的错误**：用 `projects.directory_missing`、`projects.directory_revoked`、`projects.directory_duplicate`，在 `modules/projects` 的 `defineErrorCodes("projects", …)` 里声明。
 
 ## 5. 智能呈现的声明
@@ -747,7 +747,7 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 | 5 放在哪个包 | 合同在 contracts；共用校验在 SDK（只依赖 contracts）；状态环取值下沉到 contracts 的 `platform/ui.ts`（D 轨）；组合服务进 `horizontal/`，宿主只装配 |
 | 6 表与存储 | `workspaces` 去掉 `is_default`、改 `roles`；删 `project_browsing_settings`；新增 `material_recent_uses`（项目库，`modules/projects`）和组合服务的纠正表（项目库与它自己的 Home 库）。都登记进 `table-owners.json`，都走升级段（第 8 节）。新目录 `outputs/`：默认输出目录，登记进 `homeStores()`，第 3 节。新表 `workspace_source_links`（目录库，`modules/projects`），第 3 节 |
 | 7 兼容与迁移 | 不加读取兼容。哈希 id 照旧当不透明字符串用，不从路径推，不算兼容路径。重建之后才落的，走 U1 升级链，这几段用户 2026-11-06 已同意（§8），写的时候不用再问 |
-| 8 安全边界 | 碰。只有输出目录可写，有拒绝测试和不变量一行（SSC-15）；撤权、移除后马上拒绝（SSC-04）；`materials.recent` 给 plugin 不泄露无权项（SSC-12），`excluded` 件数只给 user；`record` 先按调用方授权现读、读不了不记；`host.workspace.changed@1` 的载荷改动核 S-54；默认输出目录的路径由可信 Home 推导，读、建、删都先核（SSC-21）；不写回目录库（SSC-22）；MCP、CLI 删不了这些文件，选择由入口给（SSC-23）；指定文件夹只有 user 能改，目标过校验，写入不认原设备的 id（SSC-27）；读出处的动作有 plugin 受众，不能借它探测别人的对象，加之前定形状并过评审（第 2 节，SSC-30） |
+| 8 安全边界 | 碰。目录访问按各项目的只读或可读写设置核对（SSC-15）；撤权、移除后马上拒绝（SSC-04）；`materials.recent` 给 plugin 不泄露无权项（SSC-12），`excluded` 件数只给 user；`record` 先按调用方授权现读、读不了不记；`host.workspace.changed@1` 的载荷改动核 S-54；默认输出目录的路径由可信 Home 推导，读、建、删都先核（SSC-21）；不写回目录库（SSC-22）；MCP、CLI 删不了这些文件，选择由入口给（SSC-23）；指定文件夹只有 user 能改，目标过校验，写入不认原设备的 id（SSC-27）；读出处的动作有 plugin 受众，不能借它探测别人的对象，加之前定形状并过评审（第 2 节，SSC-30） |
 | 9 调用次数 | values 一次最多 50 个对象；授权核对复用 `discover()`；`record` 一次最多 10 个引用；描述可缓存，值另取。`readMaterialOrigins` 一次只比前 5 份的内容，每份最多读 8 MB，边读边算，总时限 1 秒（第 2 节）；其余只 `lstat`；`record` 不比内容 |
 | 10 升级与数据 | 「最近用过」与纠正记录的生命周期写在第 2.1、6 节：裁剪、停用卸载后怎么显示、删项目、Home 快照。默认输出目录不进快照，永久删除时非空才问，用户 2026-11-07 定，否掉的方案和理由在第 3 节（SSC-23）。另一台设备上的引用加指定文件夹，用户 2026-11-07 定，否掉的方案在第 3 节（SSC-25～28）；脱钩之前建的目录行还剩一种静默读，用户 2026-11-07 定接受并写明，否掉「旧绑定标成待确认」和「目录 id 加设备盐」，范围、出路和两个方案的代价在第 3 节（SSC-29）。目录 id 修复后不变，历史引用照读（SSC-16） |
 | 11 成果与过程项 | `pin` 分 current、fixed（成果库）、snapshot（过程项），不把过程项放进成果库 |
@@ -775,19 +775,19 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 | SSC-12 | 「最近用过」由引用发生处在提交成功后调 `materials.recent.record@1` 记，插件与平台同一个动作，读不了的引用不记；`materials.recent@1` 按调用方和项目读，最多 5 份显示，出处现读；给 plugin 受众时无权或不在的项连 `subject` 都不返回；被拒或取消的调用不记；每个调用方每个项目只留 20 份；没有授权的 plugin 调 `materials.recent@1` 时文件没有被打开；`record` 一次 10 个也不读内容 | WMD-01、WMD-05 |
 | SSC-13 | 主人读不到时 `PresentationValues` 给 `stale` 和 `read_at`，界面写「x 分钟前的值」，不当成当前值 | IUI-10 |
 | SSC-14 | 不经组合服务，按声明和 `PresentationValues` 单独画出「行」（MLN-23），与组合服务画出的同一形态一致 | MLN-23、IUI-03；随 `renderPresentationForm` 移到[第 15 批第 2 项](../post-anticorruption-roadmap/reference/batches/15.md#batch-15-item-2)（统筹 11-08 定） |
-| SSC-15 | Agent 只能写输出目录（或它的临时工作树）；写输入目录被拒，有断言拒绝本身的测试和安全不变量一行 | WMD-09、#1805 第 5 条 |
+| SSC-15 | 当前项目明确只读的目录拒绝写入。默认工作目录可读写，其他获准目录按各自权限处理。用同一目录在两个项目设置不同权限，验证实际允许与拒绝结果 | D-10、`tests/workspace-project-actions.test.ts` |
 | SSC-16 | `repair` 只在文件夹失效时允许，以后 id 不变，关联它的每个项目的旧 `MaterialRef` 照样能读；修到已有的另一行时被拒；realpath 核实不了的路径 `add`、`repair` 都被拒；不再有从路径推 id 的读法 | WMD-04、#1805 第 2 条 |
 | SSC-17 | 没传 `workspace_id` 的读、写、执行都取输出目录；要用输入目录必须显式传，并按当前角色核对 | WMD-07、#1805 第 3 条 |
 | SSC-18 | 插件级概况的动作 schema 与平台定的一字不差，否则安装被拒；声明的 `start` 只能是本 Manifest 自己的动作，动作返回的 `start` 只能是声明的子集 | #1798 第 12 节第 1 条；schema、安装时、运行时三半都在 C-2 |
 | SSC-19 | 只换了授权、别的不变时，`surfaces.compose` 的 revision 也变 | #1798 评审；由第 15 批 S-1 证明（SCS-01），合同不加算 revision 的函数 |
 | SSC-20 | 默认输出目录：目录库里没有路径；Home 拷到别处后读到新位置，原 Home 的文件不变；文件夹没建时 `state` 是 `not_created`（不是 `missing`）；升级段不拿 Home、不碰文件，回收站里的项目也有，同一个库两次跑出的 id 相同，两台设备上同一个项目的 id 不同（整份 Home 拷过去的除外）；`project_id` 含 `:` 时引用照样切得对 | WMD-03、S-102 |
 | SSC-21 | 这些都被拒（`catalog.project_storage_invalid`），Home 外没有新东西，有断言拒绝本身的测试和安全不变量一行（S-102 的延伸）：项目 id 是 `../../x`；`canonical_path` 手改成 `project-output:../../x`；这一行手工关联到别的项目；`outputs` 或 `outputs/<id>` 是符号链接（读、建各一条，终端和 Git 也拒绝）。选了删时 `outputs` 是符号链接：不删，Home 外的文件还在，这一步留着重试 | S-102 |
-| SSC-22 | 新项目改到自己的目录再用 `default_output: true` 设回默认，文件夹没建也成功，id 不变；路径到行：`add_input`、`set_output` 给的路径是这个项目的默认位置时认回同一行，是别的项目的或 `outputs/` 里别的位置时被拒；`repair` 修到 `outputs/` 里被拒；大小写不同的路径也认得出来；在默认输出目录开终端以后，目录库里还是一行、没有绝对路径；工作目录在这里的会话能解析到所属项目；工作目录在子目录时终端能开，只绑会话，不写目录行；读出来的路径再传给 `upsertWorkspace`，这一行不变 | WMD-02、S-102 |
+| SSC-22 | 设回本项目默认位置时可复用原 ID，目录未建也可关联。其他项目的默认位置可按路径关联，不能直接拿未关联的外项目目录 ID 当本项目目录。`outputs/` 内非项目默认位置的显式关联与修复仍拒绝。核对路径大小写、目录去重及子目录仅绑定会话的行为 | D-10、WMD-02、S-102 |
 | SSC-23 | Home 快照不含 `outputs/`，里面有符号链接和 `.sqlite` 也不影响快照，恢复不动它；回收站里文件不动。永久删除：空的不问，非空时只有设置页问；选了留文件还在，结果里有路径；选了删文件没了，失败留着重试，里面的符号链接不跟过去；同一个键换选择被拒；还有任务时选了删被拒。MCP 请求带 `output_files: "delete"`、CLI 和卸载都留着（断言拒绝本身）；示例项目重建不动这些文件；purge 清掉留下的 | 第 3 节，用户 2026-11-07 定 |
 | SSC-24 | 文件夹没建时：新项目第一个终端能开，Character 能启动，Git 面板显示「不是仓库」，平台资料服务列目录读到空 | 第 3 节 |
 | SSC-25 | 另一台设备的引用，指定之前（目录行是脱钩之后建的，旧行见 SSC-29）：默认输出目录和用户自己选的目录都是 `unmapped`；这台设备同路径有同名文件时也不读，没有指纹的引用同样；plugin、agent 的读取被拒，`materials.recent` 给 plugin 时不返回，`record` 不记；本机有这个 id 的行但这个项目没关联时也是 `unmapped`，可以指定，读取仍被拒。同一台设备：默认输出目录换走后旧引用是 `unmapped`，写「这个项目原来的默认输出目录」，用 `default_output` 接回来，id 不变 | 第 3 节，用户 2026-11-07 定 |
 | SSC-26 | 指定：一条对应接回这个目录的全部引用，引用文字不变，同步回原设备照读；换、取消各一次；目录移除后对应一起去掉；只影响这个项目；同步内容里没有这张表 | 第 3 节 |
-| SSC-27 | 这些都被拒，有断言拒绝本身的测试和安全不变量一行（S-102 的延伸）：plugin、agent、mcp 调 `map_source`；输入里带操作者或项目；目标 realpath 核实不了、是别的项目的默认位置；目标落在 Home 里、包含 Home（`~`）、在账号 Home 上落在根 Home 或别的账号 Home 里，三种写法都查，路径大小写不同也查；有对应的目录 `repair` 到这些位置；`source_workspace_id` 是这个项目的目录；写动作给原设备的 id；引用路径带 `..` 或经过符号链接 | S-102 |
+| SSC-27 | 这些都被拒，有断言拒绝本身的测试和安全不变量一行（S-102 的延伸）：plugin、agent、mcp 调 `map_source`；输入里带操作者或项目；普通目录无法核实 realpath，或普通目录落在 Home 里、包含 Home（`~`）、在账号 Home 上落在根 Home 或别的账号 Home 里，三种写法都查，路径大小写不同也查；有对应的目录 `repair` 到这些位置；`source_workspace_id` 是这个项目的目录；写动作给原设备的 id；引用路径带 `..` 或经过符号链接 | S-102 |
 | SSC-28 | 指定之后：内容相同是 `ok`，不同是 `changed`，读取不被拒；比不了的有 `note`；`goals.inputs.bind` 传了 `read_revision` 时 `snapshot_digest` 是 `sha256:<hex>`，`size:` 或没传时是 null 并显示「内容没有核对」；`read_revision` 不是这两种格式时 `assertMaterialRef` 拒绝。现读：`bytes` 读到的 300 KB 文本和 PDF 比内容；文本读 `too-large` 和超过 8 MB 的写 `size:`，只比大小，内容变了大小没变时比不出；`materials.recent@1` 一次只比前 5 份的内容，第 6 份起有 `note`；比较超过总时限时有 `note`，面板不等 | 第 2、3 节 |
 | SSC-29 | 脱钩之前建的行，同一个项目、两台设备路径相同：`MaterialRef` 内容不同时界面是 `changed`；没有指纹的绑定显示「内容没有核对」；Agent 经 `knowledge.read` 读到本机文件，不比不提示；这个路径还关联别的项目时，移除再加一次 id 不变；从那台设备的所有项目移除再加一次后 id 不同，变成 `unmapped`。这条用例钉住的是已知缺口，不是要的行为 | 第 3 节 |
 | SSC-30 | 加读出处的动作时：plugin 传别人的引用，分不出 `forbidden` 和 `missing`，也拿不到 `owner`、`directory`；`unmapped` 照回；没有授权时文件没有被打开；没有 `read_revision` 的引用只查在不在，`note` 写「内容没有核对」 | 第 2 节 |

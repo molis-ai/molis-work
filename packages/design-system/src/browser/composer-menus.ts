@@ -73,7 +73,7 @@ export function composerMenus(c: Composer): ComposerMenus {
     menu.hidden = true; menu.replaceChildren();
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
-  let timer = 0;
+  let timer = 0, sourceRequest = 0;
   /** One query at a time: after `wait`, unless the menu it was for has gone; the next one aborts it. */
   const later = (still: () => boolean, wait: number, run: () => void) => { c.queries.end(); clearTimeout(timer); timer = window.setTimeout(() => { if (still()) run(); }, wait); };
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
@@ -143,10 +143,11 @@ export function composerMenus(c: Composer): ComposerMenus {
       if (!c.offersSources || c.typed || parentPicker()) return;
       // Read on every opening (BL-composer-source-refresh): a source switched off, removed or no longer granted leaves the menu the
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
-      const before = JSON.stringify(c.sources ?? null);
+      const request = ++sourceRequest, before = JSON.stringify(c.sources ?? null);
       http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
-        .then((found) => { c.sources = found.sources; }, () => { c.sources = "unavailable"; })
-        .then(() => { if (!signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
+        .then((found) => { if (request === sourceRequest) c.sources = found.sources; },
+          () => { if (request === sourceRequest) c.sources = "unavailable"; })
+        .then(() => { if (request === sourceRequest && !signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
     },
     openParentSources(opener) {
       c.close();
@@ -190,8 +191,8 @@ export function composerMenus(c: Composer): ComposerMenus {
       const now = c.mention, caret = field.selectionStart;
       if (!now) return;
       const words = field.value.slice(now.at + 1, caret);
-      if (!"@＠".includes(field.value[now.at] ?? " ") || caret <= now.at || /\s/.test(words) || words.length > 200) { c.close(); c.mention = null; return; }
-      if (words === now.query && (c.open === menu || !words)) return;
+      if (!"@＠".includes(field.value[now.at] ?? " ") || caret <= now.at || /\s/.test(words)) { c.close(); c.mention = null; return; }
+      if (at === undefined && words === now.query && (c.open === menu || !words)) return;
       now.query = words; now.found = undefined;
       const glyph = own ? "file" : "package";
       // A bare `@` has nothing to look for yet (the search takes one word at least): the menu waits for it. A page's own `@` lists

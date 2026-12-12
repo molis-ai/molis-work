@@ -97,7 +97,7 @@ const choiceKey = (choice: WorkflowActionChoice | WorkflowJudgmentChoice): reado
   [choice.title, choice.ref.provider_id, choice.ref.capability_id];
 const CHOICE_KEY_TYPES = ["string", "string", "string"] as const;
 const ITEM_KEY_TYPES = ["string", "string"] as const;
-const chain = { type: "object", properties: { stations: { type: "array", maxItems: 12 }, links: { type: "array" } }, required: ["stations"] };
+const chain = { type: "object", properties: { stations: { type: "array" }, links: { type: "array" } }, required: ["stations"] };
 const workflow = { type: "object", properties: { workflow_id: text, revision: { type: "integer" } }, required: ["workflow_id", "title", "stations", "links", "revision"] };
 const instance = { type: "object", properties: { instance_id: text, workflow_id: text }, required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
 const payload = { type: "object", required: ["title", "body"] };
@@ -125,11 +125,11 @@ export const workflowsActions = {
   instances: define<InferActionInput<typeof instancesInput>, Page<WorkflowInstanceSummary> & { total: number }>("instances.list", "一条流程的运行",
     "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", instancesInput,
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
-  create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
+  create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的提供方和能力标识",
     "local_write", object({ title: text, chain }, []), object({ workflow }), write, workflowWrite),
-  update: define<{ id: string; revision?: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", "修改工作流程",
+  update: define<{ id: string; revision?: number; title?: string; chain?: unknown }, { workflow: Workflow; previous?: Workflow }>("update", "修改工作流程",
     "保存工作流程的标题、说明或站点编排内容", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: text, chain }, ["id"]),
-    object({ workflow }), write, workflowWrite),
+    object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
   delete: define<{ id: string }, { ok: true }>("delete", "删除工作流程", "从列表移除流程；已有运行的历史保留", "destructive", object({ id }), object({ ok: { const: true } }), write,
     { invalidates: ["self", "search"] }),
   stationItems: define<{ plugin: string } & PageRequest, Page<WorkflowStartItem> & { can_start_blank: boolean }>("stations.items", "起点可选内容",
@@ -281,7 +281,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.update, async (input, content, caller, reach) => {
       const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
-      return { workflow: await commit(caller, store => store.update(input.id, { revision: input.revision, title: input.title, chain: chainValue })) };
+      return commit(caller, store => {
+        const previous = store.get(input.id);
+        const workflow = store.update(input.id, { title: input.title, chain: chainValue });
+        return { workflow, ...(input.revision !== undefined && input.revision !== previous.revision ? { previous } : {}) };
+      });
     }),
     bind(workflowsActions.delete, async (input, _content, caller) => {
       await commit(caller, store => store.delete(input.id));

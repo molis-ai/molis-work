@@ -45,7 +45,7 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
       nodeFromUnknown(page.body).forEach(node => { nodes.push(node); });
       return { title: page.title, body: nodesToMarkdown(nodes).trim(), source: "Pages" };
     },
-    create: async ({ title }, caller) => ref((await invoke(pagesActions.create, { title }, caller)).document),
+    create: async ({ title, request_id }, caller) => ref((await invoke(pagesActions.create, { title, ...(request_id ? { request_id } : {}) }, caller)).document),
     receive: async (input, caller) => {
       const source = input.url && !input.body.includes(input.url) ? `\n来源：${input.source ?? ""} ${input.url}`.replace("： ", "：") : "";
       const markdown = [input.body, source].filter(Boolean).join("\n");

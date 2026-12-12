@@ -32,17 +32,23 @@ export function createPluginProjectsClient(port: PluginProjectsPort, gate: Plugi
       permit();
       const asked = projectIdsAsked(ids);
       options.signal?.throwIfAborted();
-      const found = await port.existing(asked, options.signal ? { signal: options.signal } : {});
-      permit();
-      options.signal?.throwIfAborted();
-      return Object.freeze(Object.fromEntries(asked.map(id => [id, found.has(id)])));
+      const entries: [string, boolean][] = [];
+      const size = PLUGIN_PROJECTS_EXIST_LIMITS.ids;
+      for (let offset = 0; offset < asked.length; offset += size) {
+        const page = asked.slice(offset, offset + size);
+        const found = await port.existing(page, options.signal ? { signal: options.signal } : {});
+        permit();
+        options.signal?.throwIfAborted();
+        for (const id of page) entries.push([id, found.has(id)]);
+      }
+      return Object.freeze(Object.fromEntries(entries));
     },
   });
 }
 
 function projectIdsAsked(ids: readonly string[]): readonly string[] {
-  const { ids: most, id_length } = PLUGIN_PROJECTS_EXIST_LIMITS;
-  if (!Array.isArray(ids) || ids.length > most) throw errors.projects_input_invalid(`一次最多查 ${most} 个项目 id`);
+  const { id_length } = PLUGIN_PROJECTS_EXIST_LIMITS;
+  if (!Array.isArray(ids)) throw errors.projects_input_invalid("需要项目 id 列表");
   const unique = new Set<string>();
   for (const id of ids) {
     if (typeof id !== "string" || id.length === 0 || id.length > id_length || id.includes("\0")) throw errors.projects_input_invalid("项目 id 必须是不含空字符的非空字符串");

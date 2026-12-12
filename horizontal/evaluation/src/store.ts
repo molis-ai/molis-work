@@ -130,6 +130,11 @@ export function applyReviewsToRun(base: EvaluationRunView, reviews: readonly Eva
     if (review.expectation_id === null) latestRunReview = review;
     else byExpectation.set(review.expectation_id, review);
   }
+  const seen = new Set<string>();
+  for (const item of base.expectation_results) {
+    if (seen.has(item.expectation_id)) byExpectation.delete(item.expectation_id);
+    seen.add(item.expectation_id);
+  }
   const expectationResults = base.expectation_results.map((item) => {
     const override = byExpectation.get(item.expectation_id);
     if (!override) return item;
@@ -509,8 +514,10 @@ export class EvaluationStore {
       const row = rowsAs<StoredRunRow>(db.prepare("SELECT * FROM evaluation_runs WHERE run_id = ?").all(review.run_id))[0];
       if (!row) throw evaluationErrors.not_found(`评测运行 ${review.run_id} 不存在`);
       const base = JSON.parse(row.run_json) as EvaluationRunView;
-      if (review.expectation_id !== null && !base.expectation_results.some((exp) => exp.expectation_id === review.expectation_id)) {
-        throw evaluationErrors.not_found(`评测运行 ${review.run_id} 中不存在预期 ${review.expectation_id}`);
+      if (review.expectation_id !== null) {
+        const matches = base.expectation_results.filter(exp => exp.expectation_id === review.expectation_id);
+        if (matches.length > 1) throw evaluationErrors.invalid("评测预期编号重复，无法单独复查");
+        if (!matches.length) throw evaluationErrors.not_found(`评测运行 ${review.run_id} 中不存在预期 ${review.expectation_id}`);
       }
       return homeTransaction(db, () => {
         db.prepare(

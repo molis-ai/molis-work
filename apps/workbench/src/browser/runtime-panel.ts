@@ -108,7 +108,8 @@ if (root && request) {
         await request("/api/runtime/runs/decide", { method: "POST", body: { scope_project_id: choice.dataset.scope || null, provider_id: choice.dataset.provider,
           run_id: choice.dataset.run, decision: choice.dataset.runtimeDecide }, fallback: text("decide-failed") });
         if (view) {
-          view = { ...view, missed: view.missed.filter(run => run.run_id !== choice.dataset.run) };
+          view = { ...view, missed: view.missed.filter(run => run.run_id !== choice.dataset.run
+            || run.source.provider_id !== choice.dataset.provider || run.source.scope_project_id !== (choice.dataset.scope || null)) };
           paint();
         }
       } catch {

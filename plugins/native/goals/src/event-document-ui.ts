@@ -181,7 +181,7 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
     const typeLabel = hasTypeKey ? uiText.text(HISTORY_TYPE_KEYS[item.type_key!]!) : item.type_label;
     const title = item.relation
       ? `${item.relation.from_title} → ${goalRelationLabel(item.relation.type, "out") ?? item.relation.label} → ${item.relation.to_title}`
-      : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : item.title);
+      : (item.title_from_type && hasTypeKey ? typeLabel : item.title);
     const statusLabel = isDecisionRequest && state
       ? pending ? uiText.text("goals.event-document-ui.needs-decision") : uiText.text("goals.event-document-ui.handled")
       : item.status_key && Object.hasOwn(HISTORY_STATUS_KEYS, item.status_key) ? uiText.text(HISTORY_STATUS_KEYS[item.status_key]!) : item.status_label;

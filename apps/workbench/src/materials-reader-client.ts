@@ -119,7 +119,7 @@ export const MATERIALS_READER_CLIENT_SCRIPT = String.raw`const materialsReader=(
     };
     const choosePassage=(button)=>{
       unlist();
-      const list=passages().slice(0,200);if(!list.length)return;
+      const list=passages();if(!list.length)return;
       const box=document.createElement('ul');box.className='side-materials-passages';box.setAttribute('role','listbox');box.setAttribute('aria-label',readText("workbench.materials-reader.choose"));box.setAttribute('data-'+name+'-passages','');box.tabIndex=0;
       list.forEach((item,index)=>{const row=document.createElement('li');row.setAttribute('role','option');row.id=name+'-passage-'+index;row.textContent=item.text.slice(0,120);row.dataset.index=String(index);box.append(row);});
       let at=0;const mark=()=>{box.querySelectorAll('[role=option]').forEach((row,index)=>row.setAttribute('aria-selected',String(index===at)));box.setAttribute('aria-activedescendant',name+'-passage-'+at);box.children[at]?.scrollIntoView({block:'nearest'});};

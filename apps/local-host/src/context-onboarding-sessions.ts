@@ -15,8 +15,8 @@ import type { ImportFile } from "./context-onboarding-store.js";
  * receipts apart and date what happened by the record, not by today.
  */
 
-/** The newest sessions of the project, and of each the latest entries: a round is about where the work stands. */
-export const ONBOARDING_SESSIONS_LIMITS = { sessions: 40, entries: 400, entry_chars: 6_000 } as const;
+/** All sessions filed to the project, and of each the latest entries: a round is about where the work stands. */
+export const ONBOARDING_SESSIONS_LIMITS = { sessions_per_page: 40, entries: 400, entry_chars: 6_000 } as const;
 
 /** The file name a session is read under; `sessionKeyOf` reads it back so adoption can keep one material per session. */
 export const sessionFilePath = (session_key: string) => `sessions/${session_key}.md`;
@@ -91,15 +91,15 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
   try {
     do {
       signal?.throwIfAborted();
-      const page: ExternalSessionListOutput = await client.invoke(sessionsActions.list, { view: "project", limit: Math.min(EXTERNAL_SESSION_LIST_MAX, ONBOARDING_SESSIONS_LIMITS.sessions), ...(cursor ? { cursor } : {}) });
+      const page: ExternalSessionListOutput = await client.invoke(sessionsActions.list, { view: "project", limit: Math.min(EXTERNAL_SESSION_LIST_MAX, ONBOARDING_SESSIONS_LIMITS.sessions_per_page), ...(cursor ? { cursor } : {}) });
       rows.push(...page.sessions);
       cursor = page.next_cursor;
-    } while (cursor && rows.length < ONBOARDING_SESSIONS_LIMITS.sessions);
+    } while (cursor);
   } catch (error) { const refused = sessionReadRefusal(error); if (refused) return { refused }; throw error; }
   if (!rows.length) return { refused: "这个项目还没有 AI 能读的外部会话：先在「外部会话」里把会话归到这个项目。" };
   const files: ImportFile[] = [], titles: Record<string, string> = {};
   let notice: string | undefined;
-  for (const row of rows.slice(0, ONBOARDING_SESSIONS_LIMITS.sessions)) {
+  for (const row of rows) {
     signal?.throwIfAborted();
     const path = sessionFilePath(row.session_key);
     titles[path] = sessionTitle(row);

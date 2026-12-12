@@ -359,6 +359,9 @@ export class PagesStore extends PagesGenerationStore {
       }
       const current = this.get(id);
       const createdVersion = Number(row.created_version);
+      if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
+        throw pagesErrors.conflict("新建后已有评论，无法撤销创建。需要时请在文档中删除整页");
+      }
       if (current.version !== createdVersion) {
         throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
       }

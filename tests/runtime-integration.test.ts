@@ -760,6 +760,7 @@ test("F-host-subsystems-w2-10 OpenCode JSONC connect and remove preserve comment
     const connected = await integration.confirm({ runtime_id: "opencode", plan_id: connectPlan.plan_id, decision: "confirmed" });
     assert.equal(connected.status, "connected");
     const afterConnect = await readFile(opencodeConfig, "utf8");
+    assert.ok(afterConnect.includes(withMcp.split("\n")[7]!));
     assert.match(afterConnect, /\/\/ Leading comment before root object/);
     assert.match(afterConnect, /\/\* Block comment before mcp \*\//);
     assert.match(afterConnect, /\/\* comment after colon \*\//);
@@ -771,6 +772,7 @@ test("F-host-subsystems-w2-10 OpenCode JSONC connect and remove preserve comment
     const removed = await integration.confirm({ runtime_id: "opencode", plan_id: removePlan.plan_id, decision: "confirmed" });
     assert.equal(removed.status, "removed");
     const afterRemove = await readFile(opencodeConfig, "utf8");
+    assert.ok(afterRemove.includes(withMcp.split("\n")[7]!));
     assert.match(afterRemove, /\/\/ Leading comment before root object/);
     assert.match(afterRemove, /\/\* Block comment before mcp \*\//);
     assert.match(afterRemove, /"other"/);

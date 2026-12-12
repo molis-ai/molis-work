@@ -51,7 +51,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
       if (previous) return { character: previous, replayed: true };
       const at = this.now();
       const draft: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
-        title: `${externalTool(selected.runtime_id).display_name} 角色`, instructions: "遵循已导入规则的适用范围，按选定技能的方法完成任务。可在这里补充个人要求。",
+        // Imported rules already belong to the snapshot. Only the person's own additions go in instructions.
+        title: externalTool(selected.runtime_id).display_name, instructions: "",
         host_tools: null, created_at: at, updated_at: at, import_snapshot: selected };
       this.repository.insert(draft);
       return { character: draft, replayed: false };
@@ -115,7 +116,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private save(record: CharacterRecord): CharacterRecord {
-    const next = { ...record, updated_at: this.now() };
+    const at = this.now();
+    const next = { ...record, updated_at: at > record.updated_at ? at : new Date(Date.parse(record.updated_at) + 1).toISOString() };
     this.repository.replace(next);
     return next;
   }

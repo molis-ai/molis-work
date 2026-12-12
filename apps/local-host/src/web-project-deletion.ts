@@ -9,7 +9,9 @@ import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-c
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
+import { registeredBuiltinText } from "./ui-text-provider.js";
 export { ownerLabel };
 import { resolveConfiguredHome } from "./product-home.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -26,10 +28,14 @@ export function projectDeletionLabels(home: string, projectId?: string) {
   const others = readdirSync(libraries, { withFileTypes: true }).filter(file => file.isFile() && file.name.endsWith(".db"))
     .map(file => file.name.slice(0, -3)).filter(id => isPluginUuid(id) && !listed.has(id));
   if (!others.length) return labels;
-  const declarations = effectivePluginManifests(projectId, home);
+  const installations = homeInstallationDirectory(home), packages = new PluginPackageStore(home);
   for (const id of others.sort()) {
-    const manifest = declarations.find(item => item.plugin_uuid === id);
-    const label = manifest ? namedProjectDataLabel("workbench.project-deletion.partition", manifest, null).readLabel()
+    const entry = installations.get(id);
+    // A library can outlive the running page. Read the declaration and its words together without starting the plugin.
+    const release = entry?.source === "installed" && entry.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
+    const manifest = entry?.source === "builtin" ? entry.manifest : release?.manifest;
+    const label = manifest ? namedProjectDataLabel("workbench.project-deletion.partition", manifest,
+      release?.localePacks ?? registeredBuiltinText(manifest)).readLabel()
       : uiText.text("workbench.project-deletion.retained-plugin", { id });
     labels.push({ owner_id: id, label });
   }

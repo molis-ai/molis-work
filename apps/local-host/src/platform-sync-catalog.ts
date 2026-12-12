@@ -7,9 +7,9 @@ import { PARTITION_ENABLEMENT_SYNC_KIND } from "@molis-ai/molis-work-contracts/m
 export interface PlatformSyncCollection {
   readonly selection: SyncSelection;
   readonly title: string;
-  readonly owner: "artifacts" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
+  readonly owner: "artifacts" | "publishing" | "characters" | "project-approvals" | "project-guidance" | "acceptance"
     | 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
-  readonly store: "library" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
+  readonly store: "library" | "publishing" | "process" | "characters" | "approvals" | "guidance" | "acceptance"
     | 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings' | 'attention';
 }
 /**
@@ -21,6 +21,7 @@ export const projectCatalogSyncSelection = { plugin_uuid: PROJECTS_CONTRACT_ID, 
 /** The person's partition enablement list (V4): its own kind, personal space included, filed under each partition for the server's purge. */
 export const partitionEnablementSyncSelection = { plugin_uuid: PROJECTS_CONTRACT_ID, collection_id: PARTITION_ENABLEMENT_SYNC_KIND } as const satisfies SyncSelection;
 export const projectApprovalSyncSelection = { plugin_uuid: "system.project-approvals", collection_id: "approvals" } satisfies SyncSelection;
+export const publishingSyncSelection = { plugin_uuid: "system.publishing", collection_id: "publications" } satisfies SyncSelection;
 /** The person's waiting list ("等你") and its history: the platform's own project collection, whichever plugin shows it (44B). */
 export const attentionSyncSelection = { plugin_uuid: "system.attention", collection_id: "attention" } satisfies SyncSelection;
 function personalConfiguration(owner: 'appearance' | 'surfaces' | 'home-layouts' | 'prompt-overrides' | 'blueprints' | 'judgment-rules' | 'person-settings',
@@ -30,6 +31,8 @@ function personalConfiguration(owner: 'appearance' | 'surfaces' | 'home-layouts'
 export const PLATFORM_SYNC_COLLECTIONS: readonly PlatformSyncCollection[] = [
   { owner: "artifacts", store: "library", title: "成果及固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "versions" } },
   { owner: "artifacts", store: "process", title: "过程材料与固定版本", selection: { plugin_uuid: "system.artifacts", collection_id: "process_items" } },
+  // What went from the personal space to which project, and each project's references (batch 111-1). Not a choice of its own: it follows 成果及固定版本.
+  { owner: "publishing", store: "publishing", title: "发布与引用", selection: publishingSyncSelection },
   { owner: "characters", store: "characters", title: "角色", selection: { plugin_uuid: CHARACTER_PLUGIN_ID, collection_id: "records" } },
   { owner: "project-approvals", store: "approvals", title: "项目审批记录与规则", selection: projectApprovalSyncSelection },
   // A project's guidance (contract-design §9): Goals carried it in `project_goals` until batch 44.

@@ -27,6 +27,8 @@ export class LocalPersonalSync extends PersonalSync {
     pluginWords?(namespace: string): import('@molis-ai/molis-work-ui-host').PluginTextReader | null;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
+    /** A round ended, however it did: what it brought is all here, and nothing of it is being sent or received any more. */
+    ended?(): void;
   }) {
     let self: LocalPersonalSync | undefined;
     super({ ...options, onTransfer: () => self?.statusChanged() });
@@ -56,8 +58,9 @@ export class LocalPersonalSync extends PersonalSync {
   override async run() {
     this.activeCycles++; this.invalidate();
     try { await withSyncOwnerConnections(this.settings.home, this.owners.signal, () => super.run()); }
-    finally { this.activeCycles--; this.invalidate(); }
+    finally { this.activeCycles--; this.invalidate(); if (!this.syncing) this.settings.ended?.(); }
   }
+  get syncing(): boolean { return this.activeCycles > 0; }
   override async save(policy: unknown) {
     try { return await super.save(policy); } finally { this.invalidate(); }
   }

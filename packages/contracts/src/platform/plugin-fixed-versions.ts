@@ -49,8 +49,9 @@ export interface PluginFixVersionResult {
 
 /**
  * `services.fixedVersions`, for a plugin running in a partition whose Manifest declares `artifacts.produces`. Fixing needs `artifact:write`
- * and runs outside the plugin's own transactions (the bytes are written first, the record second, each once). Reads answer this plugin's
- * own versions in this partition only, and `open` hands out the bytes for this one call.
+ * and runs outside the plugin's own transactions (the bytes are written first, the record second, each once). `get`, `list` and `latest` answer
+ * this plugin's own versions in this partition only. `open` hands out the bytes for this one call; besides those it opens a version this plugin
+ * fixed in the personal space and the person published into this project.
  */
 export interface PluginFixedVersionsClient {
   fix(input: PluginFixVersionInput): Promise<PluginFixVersionResult>;

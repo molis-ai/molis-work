@@ -26,7 +26,7 @@ export function connectionSettingsPathAllowed(path: string): boolean {
 
 const dedupePrefix = (connectionId: string) => `connection:${connectionId}:`;
 
-function withAssistantNotices<T>(home: string, create: boolean, run: (store: AssistantStore) => T): T | undefined {
+export function withAssistantNotices<T>(home: string, create: boolean, run: (store: AssistantStore) => T): T | undefined {
   // Settling needs no Assistant library; one is made only to raise a notice.
   if (!create && !existsSync(homeSqlitePath(home, ASSISTANT_STORE_NAME))) return undefined;
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);

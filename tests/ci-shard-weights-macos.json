@@ -12,7 +12,6 @@
  "tests/plugin-methods-runtime.test.ts": 72,
  "tests/plugin-sample-equal-standing.test.ts": 36,
  "tests/plugin-sdk-icon-names.test.ts": 9,
- "tests/probe-plugin-installed.test.ts": 53,
  "tests/run-tests-pool.test.ts": 47,
  "tests/sandbox-integration.test.ts": 6,
  "tests/secret-store-keychain-retry.test.ts": 34,

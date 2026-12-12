@@ -23,7 +23,7 @@ import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TA
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
-  checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
+  checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { observed } from "./fixtures/observation-block.js";
@@ -727,15 +727,9 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
-  const pushBase = { plugin_uuid: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
-  assert.deepEqual(partitionDeclarationProblems({
-    ...pushBase,
-    push: { kinds: [{ kind: "todo", export_action: "todo.push.export", put_action: "todo.push.put", revision: "/revision", local_refs: [{ path: "/folder_id", on_push: "strip" }], children: ["subtask"] }] },
-  }), []);
-  assert.ok(partitionDeclarationProblems({
-    ...pushBase,
-    push: { kinds: [{ kind: "todo", export_action: "todo.missing", put_action: "todo.push.put", revision: "bad-pointer" }] },
-  }).length >= 2);
+  for (const push of [null, {}, { kinds: [] }, { kinds: "todo" }]) {
+    assert.throws(() => parsePluginManifest(base({ push })), { code: "plugin.declaration_invalid", message: /push.*kinds/u });
+  }
 });
 
 test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight wake before db.close, and synchronous db.close during wake never records a false failure", async () => withHome(async home => {

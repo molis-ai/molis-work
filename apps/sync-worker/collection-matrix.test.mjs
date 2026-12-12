@@ -12,6 +12,7 @@ const platform = new Set([
   'io.molis.work.module.projects.v1/partition-enablement',
   'system.artifacts/versions',
   'system.artifacts/process_items',
+  'system.publishing/publications',
   'system.characters/records',
   'system.project-approvals/approvals',
   'system.project-guidance/guidance',
@@ -48,6 +49,14 @@ const plugins = [
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
   'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
+  // The fixed versions the platform keeps for each plugin that publishes results from its own partition library (batch 111-1).
+  '94020ba8-1177-4976-a21a-f2ee58b702e2/@fixed_versions',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/@fixed_versions',
+  '320281a5-951e-4d88-8059-982a0578e75e/@fixed_versions',
+  '2c190cf4-acdf-4090-b805-ddfbc6327da3/@fixed_versions',
+  'a1be8c16-c50b-45ea-9235-3bc9a4df9e89/@fixed_versions',
+  '4195638c-0ef3-4d89-9f95-e97baad5e8c8/@fixed_versions',
+  '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/@fixed_versions',
 ];
 
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {

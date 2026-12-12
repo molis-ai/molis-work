@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-plugin-probe",
   "version": "0.0.0",
   "private": true,
-  "description": "Declaration-only probe that walks the built-in plugin lifecycle in a one-off Home (W4-01).",
+  "description": "Notes probe for comparing shipped and installed plugin lifecycles.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

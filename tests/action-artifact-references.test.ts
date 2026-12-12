@@ -62,6 +62,53 @@ test("a type with every action it can name, produced and consumed, parses", () =
   assert.equal(manifestProblems(declarationManifest({ actions: [resumeFrom([{ artifact_type_id: "other.file", schema_version: 1 }])], artifacts: { produces: [], consumes: [{ artifact_type_id: "other.file", schema_version: 1 }] } })), "", "a plugin can continue from a type it only reads");
 });
 
+const publishNote = { kind: "note", pin_action: ref(pin), preview_action: ref(preview), continue_action: ref(resume) };
+const publishing = (...kinds: unknown[]) => ({ ...producing(noteType()), push: { kinds } });
+
+test("push accepts a producer's three artifact roles with or without local references", () => {
+  const local_refs = [{ path: "/folder_id", on_push: "strip" }, { path: "/source/goal_id", on_push: "strip" }];
+  for (const entry of [publishNote, { ...publishNote, local_refs }]) {
+    assert.deepEqual(parsePluginManifest(publishing(entry)).push?.kinds, [entry]);
+  }
+  const reader = declarationManifest({ actions: ALL, artifacts: { produces: [], consumes: [{ artifact_type_id: TYPE_ID, schema_version: 1 }] } });
+  assert.doesNotThrow(() => parsePluginManifest(reader));
+  assert.match(manifestProblems({ ...reader, push: { kinds: [publishNote] } }), /push.*artifacts\.produces/u);
+});
+
+test("push only accepts distinct, named kinds and their declared fields", () => {
+  assert.match(manifestProblems({ ...producing(noteType()), push: { kinds: [publishNote], extra: true } }), /push/u);
+  assert.match(manifestProblems(publishing(publishNote, publishNote)), /push\.kinds.*重复/u);
+  for (const kind of [undefined, "", "Bad-kind", 1]) {
+    assert.match(manifestProblems(publishing({ ...publishNote, kind })), /push\.kinds/u);
+  }
+  for (const [field, value] of Object.entries({ export_action: ref(pin), put_action: ref(resume), revision: "/revision", children: ["comment"], extra: true })) {
+    assert.ok(manifestProblems(publishing({ ...publishNote, [field]: value })).includes(field), field);
+  }
+});
+
+test("push requires each role to name the plugin's own action of the right shape and the pin to cover the kind", () => {
+  for (const [field, role, wrongRole] of [["pin_action", pin, resume], ["preview_action", preview, compare], ["continue_action", resume, pin]] as const) {
+    for (const id of [undefined, reference(role), "other.missing", ref(wrongRole)]) {
+      assert.ok(manifestProblems(publishing({ ...publishNote, [field]: id })).includes(field), field);
+    }
+    const capability_id = `${ID}.wrong`;
+    const wrongOperation = role.operation === "command" ? asQuery(role) : asCommand(role);
+    for (const invalid of [wrongOperation, altered(role, { output_type: "other.output" })]) {
+      const manifest = producing(noteType(), [...ALL, { ...invalid, capability_id }]);
+      const push = { kinds: [{ ...publishNote, [field]: capability_id }] };
+      assert.ok(manifestProblems({ ...manifest, push }).includes(field), field);
+    }
+  }
+  assert.match(manifestProblems(publishing({ ...publishNote, kind: "page" })), /pin_action.*subject_kinds/u);
+});
+
+test("push rejects malformed local references", () => {
+  const valid = { path: "/folder_id", on_push: "strip" };
+  for (const local_refs of [valid, [null], [{ ...valid, path: "folder_id" }], [{ ...valid, on_push: "keep" }], [{ ...valid, on_push: "remap" }], [{ ...valid, extra: true }]]) {
+    assert.match(manifestProblems(publishing({ ...publishNote, local_refs })), /local_refs/u);
+  }
+});
+
 // ---- (a) the name and the preview ------------------------------------------------------------------------------------
 
 test("a produced type without a display name is refused", () => {

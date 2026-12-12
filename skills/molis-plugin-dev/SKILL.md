@@ -13,7 +13,7 @@ For a view, start with [ui.md](ui.md). Identify what the person is doing before 
 
 | Topic | File |
 | --- | --- |
-| Opt-In Manifest blocks (`S01..S22`), `refresh`, `invalidates`, `services.due`, `read_groups` | [elements.md](elements.md) |
+| Opt-In Manifest blocks (`S01..S22`), `push.kinds`, `refresh`, `invalidates`, `services.due`, `read_groups` | [elements.md](elements.md) |
 | `srcdoc` views, choosing a layout, shared controls, drafts, feedback and recovery | [ui.md](ui.md) |
 | UI text ownership, language files, dates and `zh`/`en`/`ja` checks | [text-and-appearance.md](text-and-appearance.md) |
 | CLI workflow, `createIsolatedPluginHarness`, `localizeManifestActions` | [authoring.md](authoring.md) |

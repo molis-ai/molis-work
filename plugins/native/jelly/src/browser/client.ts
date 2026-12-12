@@ -186,7 +186,7 @@ export function mountJelly(host: JellyHost): void {
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
     const nextView = view!.ownerDocument.createElement("template");
-    nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"key" in state.notice ? uiText(state.notice.key) : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"gone" in state.notice ? uiText("jelly.sync.gone") : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
     if (view!.innerHTML !== nextView.innerHTML) {
       const previous = view!.firstElementChild, header = nextView.content.firstElementChild;
       if (previous && header && previous.isEqualNode(header)) {

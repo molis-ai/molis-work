@@ -321,7 +321,7 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
 
 test("W4-2-06: pages.create with a request id makes the document once; other content under the same request is refused; preparing needs the read permission", async () => {
   await fixture(async ({ bound, client, caller }) => {
-    const [offer] = (await bound.invoke(actions.intakeOffers, selection({}, "req-same"))).offers;
+    const [offer] = (await bound.invoke(actions.intakeOffers, selection({}, "x".repeat(160) + "first"))).offers;
     const first = await bound.invoke(actions.create, offer!.input as never);
     const again = await bound.invoke(actions.create, offer!.input as never);
     assert.equal(again.document.id, first.document.id, "the same request is the same document");
@@ -331,7 +331,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     assert.equal(again.creation_token, undefined);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     assert.equal(first.document.title, "接口先不改，只加一层适配。");
-    const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "req-other"))).offers;
+    const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "x".repeat(160) + "other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });

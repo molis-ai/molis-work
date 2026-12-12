@@ -24,6 +24,7 @@ export {
   resolveNvmBinDirectory,
 } from "./terminal-pty-env.js";
 
+// A rolling in-memory preview for reattaching clients. Never truncate the live terminal stream.
 const REPLAY_LIMIT = 200_000;
 const FORCE_KILL_GRACE_MS = 2_000;
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { CHART_STYLES, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
-import { COMPOSITION_BUDGET, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
+import { COMPOSITION_BUDGET, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
@@ -190,3 +190,41 @@ test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only t
     assert.ok(!("workbench.home.lead" in JSON.parse(source(`apps/workbench/resources/locales/${locale}.json`))), `${locale}: the lead sentence is gone with its key`);
   }
 });
+
+test("project examples display their actual initial in Chinese and Japanese", () => {
+  for (const [locale, name, initial] of [["zh", "增长实验", "增"], ["ja", "ブランドガイド", "ブ"]] as const) {
+    const page = withPageText(locale, [], () => renderPrimitiveCatalog({ page: "language" }));
+    const sample = page.split('<span class="mw-craft-mono">').find(part => part.split("</span></span>")[0]!.includes(name));
+    assert.ok(sample, name);
+    assert.ok(sample.includes(`>${initial}</span><span>${name}</span>`));
+  }
+});
+
+test("the directory lists all sections but an unrelated chapter never builds their bodies", () => withPageText("en", [], () => {
+  const host: string[] = [];
+  const keys: string[] = [];
+  const read = resolveCatalogSay();
+  const render = (selection: Parameters<typeof renderPrimitiveCatalog>[0]) => {
+    keys.length = 0; host.length = 0;
+    return renderPrimitiveCatalog({
+      ...selection,
+      say(key, args) { keys.push(key); return read(key, args); },
+      hostSections: [{ chapter: "display", id: "test-extra", titleKey: "workbench.env.title", render() {
+        host.push("display");
+        return '<section class="mw-catalog__section" id="test-extra"><h2>Example</h2>Extra specimen</section>';
+      } }],
+    });
+  };
+  for (const page of ["overview", "icons"] as const) {
+    const html = render({ page });
+    assert.ok(html.includes('data-catalog-section="test-extra"'));
+    assert.ok(!html.includes("Extra specimen"));
+    assert.deepEqual(host, []);
+    assert.ok(!keys.includes("workbench.catalog-board.dp.empty-body"), "a display-only specimen was not built");
+  }
+  for (const selection of [{ page: "display" }, { section: "test-extra" }, { page: "all" }] as const) {
+    assert.ok(render(selection).includes("Extra specimen"));
+    assert.deepEqual(host, ["display"]);
+    assert.ok(keys.includes("workbench.catalog-board.dp.empty-body"));
+  }
+}));

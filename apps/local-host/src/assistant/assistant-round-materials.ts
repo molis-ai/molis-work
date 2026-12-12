@@ -6,7 +6,8 @@ import { formatDate, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui
 import { contextWords } from "./assistant-context-words.js";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createHash } from "node:crypto";
+import { AGENT_TEXT_MATERIAL_ID_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -37,12 +38,19 @@ function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
 }
 
+/** The round reader has a protocol limit on its key. Keep the original id in the work. A distinct separator
+ * keeps derived keys disjoint from every short verbatim key, including ones that look like a digest. */
+function roundMaterialId(kind: "material" | "role" | "session", id: string): string {
+  const key = `${kind}-${id}`;
+  return key.length <= AGENT_TEXT_MATERIAL_ID_CHARS ? key : `${kind}~${createHash("sha256").update(id, "utf16le").digest("hex")}`;
+}
+
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
   let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    const item = roundTextMaterial(roundMaterialId("material", material.material_id), formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
     if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
@@ -57,7 +65,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 
 /** Plugin roles are delivered whole and validated against the configured inline budget. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
-  const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
+  const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
   agentTextMaterialContent(part, maxChars);
   return part;
@@ -239,7 +247,7 @@ export class AssistantRoundMaterials {
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
       const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id }, words);
-      if (progress) dynamic.push(...chunked({ title: words.text("sessionProgress", { title: object.title }) }, `session-${object.subject.id}`, progress));
+      if (progress) dynamic.push(...chunked({ title: words.text("sessionProgress", { title: object.title }) }, roundMaterialId("session", object.subject.id), progress));
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {

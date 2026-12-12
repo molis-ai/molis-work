@@ -29,6 +29,8 @@ export function runModelParams(
   // A budget the person set (BLIND-19) keeps the answer's room above it: the ceiling is the budget plus that room when it is larger.
   const ceiling = typeof thinking === "object" ? Math.max(THINKING_OUTPUT_TOKENS, thinking.budget_tokens + ANSWER_TOKENS) : THINKING_OUTPUT_TOKENS;
   const nativeThinking = thinking !== undefined && (!model.protocol || protocolSupportsKnob(model.protocol, "thinking"));
+  // The Anthropic-compatible provider requires at least 1,024 thinking tokens and room for the answer.
+  // Decline an impossible combination instead of silently increasing the caller's token budget.
   if (output !== undefined && nativeThinking && typeof thinking === "object" && output <= Math.max(1_024, thinking.budget_tokens)) {
     throw new RangeError("The output limit must leave room for an answer after the fixed thinking budget.");
   }

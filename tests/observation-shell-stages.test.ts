@@ -134,6 +134,19 @@ test("OCL-10: hiding the page drains every queued batch of UI stages at once wit
   assert.ok(p.sent.every(report => report.keepalive === true));
 });
 
+test("an active page delivers every queued stage, including long subject ids and the last candidate", () => {
+  const p = page(), base = "x".repeat(256);
+  for (let i = 0; i < 501; i++) {
+    const items = Array.from({ length: 17 }, (_, j) => p.records.subject("goal", base + i + "-" + j));
+    p.records.interaction("search").presented(items, { scope: "project" });
+  }
+  for (let batch = 0; batch < 6; batch++) p.timers();
+  assert.deepEqual(p.sent.map(report => report.body.facts.length), [100, 100, 100, 100, 100, 1]);
+  const last = p.sent.at(-1)!.body.facts[0]!;
+  assert.equal(last.stage, "presented");
+  assert.equal((last.subjects as { id: string }[])[16]!.id, base + "500-16");
+});
+
 test("an unconfirmed UI batch becomes a count on recovery and is never replayed", async () => {
   const p = page(true);
   p.records.interaction("first").dismissed();

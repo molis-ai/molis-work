@@ -58,7 +58,6 @@ export interface RuntimeOverviewPorts {
 
 /** The runs the panel lists: what comes in the next two days, and what the next day holds for the quit confirmation (the desktop asks for 24 hours). */
 const UPCOMING_HOURS = 48;
-const UPCOMING_SHOWN = 20;
 
 const SURFACE = /^[a-zA-Z0-9_-]{1,64}$/u;
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
@@ -148,7 +147,7 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
   const waiting = { network: !ports.online(), model: !ports.model() };
   return {
     state: "running", ...(projects?.refreshing?.some(id => allowed.has(id)) && { updating: true }), waiting, gaps: ports.gaps(),
-    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, UPCOMING_SHOWN)
+    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
       .map(run => ({ ...run, waiting: run.needs.some(need => need === "network" ? waiting.network : waiting.model) })),
     missed: missed.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
     expired: { count: [...expired.values()].reduce((sum, count) => sum + count, 0), through: now.toISOString(),

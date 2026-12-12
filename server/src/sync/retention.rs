@@ -40,7 +40,7 @@ pub(crate) async fn restore(
         ],
     )?;
     let (namespace, key, operation, revision) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
         string(&value, "operationId", 150)?,
         integer(&value, "revision")?,
@@ -68,7 +68,7 @@ pub(crate) async fn purge(
     fields(&value, &["namespace", "key", "revision", "confirm"])?;
     require(value["confirm"] == true, 400, "CONFIRM_REQUIRED")?;
     let (namespace, key, revision) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
         integer(&value, "revision")?,
     );

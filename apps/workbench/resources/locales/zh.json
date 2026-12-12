@@ -1347,7 +1347,7 @@
     "workbench.authorization.review-empty": "当前范围没有审批记录",
     "workbench.authorization.review-time": "时间",
     "workbench.authorization.decision": "决定",
-    "workbench.authorization.review-omitted": "另有 {count} 条较早的审批记录",
+    "workbench.authorization.review-omitted": "再显示 {count} 条较早的审批记录",
     "workbench.authorization.perm-lead": "这里是你已经长期放行的事，以及它们是怎么来的。撤销后立刻生效，正在进行的也会停下。",
     "workbench.authorization.scope-label": "范围",
     "workbench.authorization.scope-all": "全部",

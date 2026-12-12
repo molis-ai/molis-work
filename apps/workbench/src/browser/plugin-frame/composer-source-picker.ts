@@ -1,4 +1,4 @@
-import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
+import { mentionSearchHits, searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
@@ -376,12 +376,9 @@ export function pageComposerSourcePicker(
         initialQuery,
         null,
         async (query, signal) => {
-          const found = await molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), {
-            body: { query, scope: "all", limit: 8 },
-            scope,
-            signal,
-          });
-          return (Array.isArray(found?.hits) ? found.hits : []).map((hit: SearchHit) => ({
+          const hits = await mentionSearchHits(query, signal, body =>
+            molisWorkRequest<SearchQueryResponse>(route("/api/search/query"), { body, scope, signal }));
+          return hits.map((hit: SearchHit) => ({
             title: hit.title,
             hint: searchHitCaption(hit, globalThis.t.text),
             // Return only the human-selected MaterialRef without private search snippet text (C-11 / S-composer-source-call item 5).

@@ -230,6 +230,12 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const sources = (await reviewHistory.json() as { rows: { id: string; person: string; title: string }[] }).rows;
   assert.ok(sources.some(row => row.id === web.record.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "Web note"));
   assert.ok(sources.some(row => row.id === mcpRecord.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "MCP note"));
+  const limited = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid) + "&take=1");
+  const firstPage = await limited.json() as { rows: { id: string }[]; omitted: number };
+  assert.deepEqual(firstPage.rows, sources.slice(0, 1));
+  assert.ok(firstPage.omitted >= 1);
+  const expanded = await get("/api/settings/authorizations/reviews?project=" + encodeURIComponent(pid) + "&take=" + (firstPage.omitted + 1));
+  assert.deepEqual(await expanded.json(), { rows: sources, omitted: 0 });
   const beforeRuleChange = await read("stale");
   await env.web.post(settings(), { ...edit, requires_person: false, reason: "Policy updated" });
   await assert.rejects(env.web.post(prefix() + "/decide", { reference: beforeRuleChange.reference, choice_id: "accept", request_key: "old-rule" }),

@@ -1,9 +1,9 @@
 /** Public F2 sync configuration boundary; implementation remains outside contracts. */
 import type { PluginSyncIdentity } from "../platform/plugin-sync.js";
 
-/** PUT /v1/policy. The server and clients count each identity field in UTF-8 bytes. */
-export const SYNC_POLICY_MAX_SELECTIONS = 1000;
-export const SYNC_POLICY_ID_BYTES = 500;
+/** Existing sync read/write protocol. Count UTF-8 bytes of the encoded [plugin_uuid, collection_id] namespace.
+ * PUT /v1/policy has the same request-body budget as other sync control calls and no collection count limit. */
+export const SYNC_NAMESPACE_BYTES = 2500;
 
 /** Persisted per-space selection. Host authenticates its editor separately. No device opt-in flag. */
 export interface SpaceSyncPolicy {

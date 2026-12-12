@@ -1,4 +1,4 @@
-import { searchHitCaption } from "../search-hit-caption.js";
+import { mentionSearchHits, searchHitCaption } from "../search-hit-caption.js";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -201,7 +201,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       const draw = () => { if (c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; } };
       draw();
       later(() => c.mention === now, 250, () => void c.queries.latest(
-        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : http()!<SearchQueryResponse>(route("/api/search/query"), { body: { query: words, scope: "all", limit: 8 }, signal: aborted }).then((found) => found.hits),
+        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : mentionSearchHits(words, aborted, body => http()!<SearchQueryResponse>(route("/api/search/query"), { body, signal: aborted })),
         (found) => { now.found = found; draw(); },
         (error) => { now.found = own && error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" }); draw(); },
       ));

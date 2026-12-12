@@ -25,7 +25,7 @@ export interface ReferenceAccess {
 async function ownerRead(access: ReferenceAccess, subject: ActionSubject): Promise<{ label: string; revision: string } | null> {
   const nested = retainActionAuthority(access.caller, { ...searchActions.references, provider_id: SEARCH_PROVIDER_ID });
   try {
-    const { context } = await resolveActionSubject(access.client, nested, subject);
+    const { context } = await resolveActionSubject(access.client, nested, subject, undefined, undefined, "header");
     return { label: context.title || subject.id, revision: context.revision };
   } catch {
     access.caller.signal?.throwIfAborted();

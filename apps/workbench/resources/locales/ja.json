@@ -1337,7 +1337,7 @@
     "workbench.authorization.review-empty": "この範囲に承認履歴はありません",
     "workbench.authorization.review-time": "日時",
     "workbench.authorization.decision": "判断",
-    "workbench.authorization.review-omitted": "これより前の承認履歴{count}件は省略されています",
+    "workbench.authorization.review-omitted": "以前の承認履歴をさらに{count}件表示",
     "workbench.authorization.perm-lead": "長期的に許可した内容と、その経緯の一覧です。取り消すとすぐに反映され、進行中の処理も止まります。",
     "workbench.authorization.scope-label": "範囲",
     "workbench.authorization.scope-all": "すべて",

@@ -185,7 +185,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         }
         return;
       }
-      if(message.type==='error')say(message.message,true);
+      if(message.type==='error'){invalidateCopy();say(message.message,true);}
     });
     socket.addEventListener('close',()=>{invalidateCopy();socket=null;ready=false;attached=false;retryTimer=setTimeout(connect,Math.min(15000,500*2**retry++));});
   };
@@ -492,14 +492,13 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   keys.addEventListener('paste',event=>{event.preventDefault();const text=event.clipboardData?.getData('text/plain');if(text)sendRaw({type:'text',text});});
   const copyFromPage=async(event)=>{
     event.preventDefault();
-    if(!ready)return;
-    readSelection();
+    if(!ready||socket?.readyState!==1)return;
+    invalidateCopy();
     const id=copyId;
-    let timer;
     try{
       const reply=new Promise((resolve,reject)=>{
         awaitingCopy={resolve,reject};
-        timer=setTimeout(reject,5000);
+        sendRaw({type:'copy',request_id:id});
       });
       if(globalThis.ClipboardItem&&navigator.clipboard?.write){
         await navigator.clipboard.write([new ClipboardItem({'text/plain':reply.then(text=>new Blob([text],{type:'text/plain'}))})]);
@@ -509,7 +508,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
         sendRaw({...key,event:'down'});sendRaw({...key,event:'up'});invalidateCopy();
       }
     }catch{if(id===copyId)say(readText('workbench.plugin-frame.copy-failed'),true);}
-    finally{clearTimeout(timer);if(id===copyId)awaitingCopy=null;}
+    finally{if(id===copyId)awaitingCopy=null;}
   };
   keys.addEventListener('copy',copyFromPage);
   keys.addEventListener('cut',copyFromPage);

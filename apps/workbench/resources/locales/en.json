@@ -1373,7 +1373,7 @@
     "workbench.authorization.review-empty": "No reviews in this scope",
     "workbench.authorization.review-time": "Time",
     "workbench.authorization.decision": "Decision",
-    "workbench.authorization.review-omitted": "{count} older reviews are omitted",
+    "workbench.authorization.review-omitted": "Show {count} more reviews",
     "workbench.authorization.perm-lead": "Everything you’ve allowed for the long term, and how it was allowed. Revoking takes effect right away, and anything in progress stops.",
     "workbench.authorization.scope-label": "Scope",
     "workbench.authorization.scope-all": "All",

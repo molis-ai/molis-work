@@ -10,7 +10,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_LIMITS, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -140,13 +140,13 @@ test("S-96 RAC-1062 the answer is one yes or no for each id asked, with nothing 
 test("S-96 RAC-1063 what is not a list of valid ids is refused before the Host is asked, and a Host that cannot look says so instead of saying gone", async () => {
   let asked = 0;
   const client = createPluginProjectsClient({ existing: async () => { asked += 1; return new Set(); } }, gate);
-  const { ids: most, id_length: longest } = PLUGIN_PROJECTS_EXIST_LIMITS;
+  const most = 200; // S-96 specifies an internal batch size, not a limit on the caller.
   const invalid = { code: "plugin.projects_input_invalid" };
-  for (const id of ["", "a\u0000b", "x".repeat(longest + 1)]) await assert.rejects(client.exist([id]), invalid, JSON.stringify(id.slice(0, 12)));
+  for (const id of ["", "a\u0000b"]) await assert.rejects(client.exist([id]), invalid, JSON.stringify(id.slice(0, 12)));
   await assert.rejects(Reflect.apply(client.exist, client, ["not-a-list"]), invalid);
   await assert.rejects(Reflect.apply(client.exist, client, [[7]]), invalid);
   assert.equal(asked, 0, "the Host was not asked");
-  assert.equal(Object.keys(await client.exist(Array.from({ length: most }, (_, index) => `p${index}`))).length, most, "the limit itself is allowed");
+  assert.equal(Object.keys(await client.exist(Array.from({ length: most }, (_, index) => `p${index}`))).length, most, "one complete batch");
   const batches: string[][] = [];
   const paged = createPluginProjectsClient({ existing: async ids => { batches.push([...ids]); return new Set([...ids, "unasked"]); } }, gate);
   assert.deepEqual(await paged.exist(Array(most + 1).fill("same")), { same: true });
@@ -155,6 +155,9 @@ test("S-96 RAC-1063 what is not a list of valid ids is refused before the Host i
   assert.deepEqual(Object.keys(await paged.exist(ids)), ids);
   assert.deepEqual(batches.slice(1).map(items => items.length), [most, most, 1]);
   assert.deepEqual(batches.slice(1).flat(), ids);
+  const prefix = "x".repeat(200);
+  assert.deepEqual(await paged.exist([prefix + "a", prefix + "b"]), { [prefix + "a"]: true, [prefix + "b"]: true });
+  assert.deepEqual(batches.at(-1), [prefix + "a", prefix + "b"]);
   const unreadable = createPluginProjectsClient({ existing: async () => { throw new Error("catalog not readable"); } }, gate);
   await assert.rejects(unreadable.exist(["kept"]), /catalog not readable/u);
 });

@@ -32,14 +32,15 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
 function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
-    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; limit?: number; from?: { before: string } }) => {
+    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; limit?: number; cursor?: string; from?: { before: string } }) => {
       if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
       if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) return { scope_revision: "permit-1", revision: "scope-1" };
       if (definition.capability_id === sessionsActions.list.capability_id) {
-        return { sessions: sessions.map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
+        const start = Number(input.cursor ?? 0), end = start + (input.limit ?? 40);
+        return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
           title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
           attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
-          sources: [], unfiled_count: null, next_cursor: null, scope_revision: 1, trust: "untrusted" };
+          sources: [], unfiled_count: null, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
       }
       const session = sessions.find(one => one.key === input.session_key)!;
       if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
@@ -74,6 +75,33 @@ function existingRound(dir: string, projectId = "project-existing") {
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }] });
   return id;
 }
+
+test("SRB-09 an interrupted session without available entries is accounted for", async () => {
+  const read = await readOnboardingSessions(sessionsClient([{ key: "unread", title: "Partial", entries: [], partial: true }]));
+  assert.ok(!("refused" in read));
+  assert.equal(read.files.length, 1);
+  assert.equal(read.files[0]!.path, "sessions/unread.md");
+  assert.match(read.files[0]!.reason!, /中断/);
+  assert.equal(read.files[0]!.bytes, undefined);
+});
+
+test("SRB-09 the last session and the beginning of a long message survive both paging boundaries", async () => {
+  const sessions = Array.from({ length: 41 }, (_, i) => ({ ...DB_SESSION, key: "session-" + i }));
+  const pieces = ["消息开头", "消息中间", "消息结尾"];
+  const parts = pieces.map((text, index) => ({ ...entry("first#" + index, "you", null, text), part: { of: "first", index, count: pieces.length } }));
+  const receipt = "文".repeat(6000) + "🙂最后一行";
+  sessions[40] = { key: "session-40", title: "长".repeat(200) + "标题末尾", entries: [
+    ...parts, ...Array.from({ length: 398 }, (_, i) => entry("line-" + i, "tool", null, "ok")), entry("last", "tool", null, receipt),
+  ] };
+  const read = await readOnboardingSessions(sessionsClient(sessions));
+  assert.ok(!("refused" in read));
+  assert.deepEqual(read.files.map(file => file.path), sessions.map(session => "sessions/" + session.key + ".md"));
+  const text = read.files[40]!.bytes!.toString("utf8");
+  assert.ok(text.includes(sessions[40]!.title!));
+  assert.equal(text.split(pieces.join("")).length, 2);
+  assert.ok(text.indexOf(receipt) > text.indexOf(pieces.join("")));
+  assert.doesNotMatch(text, /只读到一部分|更早的记录没有读进来/);
+});
 
 test("SRB-09 each filed session is one material: the person's words, the tool's replies and its receipts in order, with when they happened", async () => {
   const read = await readOnboardingSessions(sessionsClient([DB_SESSION, { ...DB_SESSION, key: "sess-partial", title: "Half read", entries: DB_SESSION.entries.slice(0, 1), partial: true }]));

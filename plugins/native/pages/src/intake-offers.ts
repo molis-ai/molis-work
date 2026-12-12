@@ -1,6 +1,5 @@
 import type { FragmentActionOffer, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
  * 「存为文档」 for what the person has in hand (context-program §21.10): the whole input of `pages.create` from a passage, with no
@@ -29,6 +28,6 @@ export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentAc
   ] });
   const verb = tryUiText("pages.intake.document.verb") ?? "存为文档";
   return [{ offer_id: PAGES_DOCUMENT_INTAKE, title: verb, action: { capability_id: "pages.create" },
-    input: { ...(title ? { title } : {}), body: { type: "doc", content }, request_id: cutHead(request_id, 160) },
+    input: { ...(title ? { title } : {}), body: { type: "doc", content }, request_id },
     summary: title ? tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」` : verb, editable: ["title"] }];
 }

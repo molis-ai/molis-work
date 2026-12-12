@@ -13,7 +13,7 @@ import { webManagementAuthenticated } from "./web-sessions.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 
-const historyLimit = 100;
+const historyPageSize = 100;
 
 function projectDecisionSource(project: string, record: ProjectTrustedDecision): ReturnType<typeof reviewSourceSummary> {
   const chosen = record.presentation?.choices.find(row => row.id === record.decision);
@@ -64,6 +64,8 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     if (history) {
       if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
       await context.agentReady();
+      const historyLimit = Number(url.searchParams.get("take") ?? historyPageSize);
+      if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "请指定有效的审批记录条数");
       const queue = context.agentHost.reviews;
       // An empty filter selects the person layer. Both review owners store their rows by partition.
       const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
@@ -76,7 +78,8 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       for (const project of targetProjects) {
         const part = await host.withProject(project, runtime => {
           const decisions = projectReviewDecisions(runtime.store.db, project.project_id);
-          return { rows: decisions.recent(historyLimit).map(record => projectDecisionSource(project.project_id, record)), total: decisions.count() };
+          const total = decisions.count();
+          return { rows: decisions.recent(Math.min(total, historyLimit)).map(record => projectDecisionSource(project.project_id, record)), total };
         });
         platformTotal += part.total;
         platformRows.push(...part.rows);

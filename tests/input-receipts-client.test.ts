@@ -57,15 +57,15 @@ type Translate = ReturnType<typeof pageText>;
 function receipts(locale = "zh") {
   const body = new Node("body");
   let keys = 0;
-  // The page's one announcer (U-S): what was said last, as the page's polite region would hold it.
-  let last: string | undefined;
-  const window = { molisAnnounce: (text: string) => { last = text; } };
+  // Observe every callback in order, including two identical announcements.
+  const announcements: string[] = [];
+  const window = { molisAnnounce: (text: string) => { announcements.push(text); } };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
     document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
   }) as (read: Translate) => { line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
     link(owner: object, inputId: string, first?: () => void, kind?: "about" | "origin"): Node | null; step(state: string): string };
   const ui = program(pageText(locale));
-  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(last === undefined ? [] : [last]), 0));
+  const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(announcements.splice(0)), 0));
   return { ui, body, said };
 }
 const supplement = (steer: Record<string, unknown>): Turn => ({ turn_id: "t1", kind: "user", text: "顺便把注册接口也覆盖一下", steer: { id: "steer-1", ...steer } });
@@ -110,6 +110,8 @@ test("RCPT-312, RC-15: a change is made in place and said once on the page's sta
   assert.equal(ui.line(here, supplement({ state: "read" })), first, "the same element, so an open detail stays open");
   assert.equal(first.getAttribute("open"), "");
   assert.deepEqual(await said(), ["你的补充「顺便把注册接口也覆盖一下」：AI 已读到"]);
+  ui.line(here, supplement({ state: "read" }));
+  assert.deepEqual(await said(), [], "redrawing an announced change is silent");
 });
 
 test("RCPT-312, RC-15, D28: a receipt is known by its round and input; turn ids repeat in every round", async () => {
@@ -456,4 +458,12 @@ test("RCPT-348: one receipt per surface that draws it; a correction updates ever
   const announced = (await said()).join("；");
   assert.equal(announced.split("你的补充「顺便把注册接").length - 1, 0, "RCPT-348 two copies drawn once each say nothing twice");
   focus.on = null;
+});
+
+test("receipt announcements keep the entire person’s text across a surrogate pair", async () => {
+  const { ui, said } = receipts();
+  const text = "今日工作交接记录第十一🧑任务";
+  ui.line(here, { ...supplement({ state: "applied" }), text });
+  ui.line(here, { ...supplement({ state: "read" }), text });
+  assert.deepEqual(await said(), [`你的补充「${text}」：AI 已读到`]);
 });

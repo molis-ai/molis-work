@@ -1,8 +1,8 @@
 /** The permission that lets a plugin ask whether projects it already holds the ids of still exist (`services.projects`, BL-680; 用户 2026-10-26 弹窗决定). */
 export const PLUGIN_PROJECTS_EXIST_PERMISSION = "projects:exist";
 
-/** The internal query batch size after deduplication, and the maximum length of one project id. */
-export const PLUGIN_PROJECTS_EXIST_LIMITS = Object.freeze({ ids: 200, id_length: 200 });
+/** The internal query batch size after deduplication. */
+export const PLUGIN_PROJECTS_EXIST_LIMITS = Object.freeze({ ids: 200 });
 
 export interface PluginProjectsClient {
   /**

@@ -209,7 +209,7 @@ function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", se
  * plugin-row sections are written through it and their frames start in it (the sections keep the same sample structure). `environment` is the
  * 语言与文字 section (`renderEnvironmentSection`), drawn by the Host, which has the language scopes its two renders need; without it the board has none. This entry also supplies the text environment for the presentation forms.
  */
-export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined): string {
+export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Record<string, string | number>) => string = t, lang: WebLocale = DEFAULT_WEB_LOCALE, environment: string | (() => string) = "", appearance?: WorkbenchAppearance, delivery?: string, page: CatalogPage | { readonly section: string } = "all", markUri?: (id: string) => string | undefined): string {
   const boardSay: CatalogSay = say === t ? catalogBoardSay(lang) : say;
   const languages = renderToggleGroup({
     label: say("workbench.primitive-catalog.language"),
@@ -234,18 +234,26 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   const directory = builtinPluginDirectory();
   // The workbench's own surfaces, each in the chapter whose question it answers; the board reads its directory and counts from them.
   const hostSections: CatalogHostSections[] = [
-    { chapter: "language", html: [renderConditionsSection(say, lang), environment].filter(Boolean).join("\n") },
-    { chapter: "feedback", html: renderOnDemandHelpSection(say) },
-    { chapter: "lists", html: [renderSettingsRowsSection(), renderPluginRowsSection(say, lang)].join("\n") },
-    { chapter: "motion", html: renderFoundationSection(boardSay) },
-    { chapter: "platform", html: [
-      renderAssistantBoardSection(say, lang), renderSubtaskConversationSection(), renderServiceConnectionSection(say, markUri), renderConnectionNeedSection(boardSay),
-      renderPackageInstallSection(say), renderReturnTripSection(say), renderCollabSection(boardSay), renderSessionSourceSection(),
-    ].join("\n") },
-    { chapter: "shell", html: [renderBarSection(boardSay, lang), renderNavigationSection(say, lang), renderWorkLineSection(lang)].join("\n") },
+    { chapter: "language", id: "conditions", titleKey: "workbench.primitive-catalog.conditions-states", render: () => renderConditionsSection(say, lang) },
+    ...(environment ? [{ chapter: "language" as const, id: "environment", titleKey: "workbench.env.title", render: () => typeof environment === "function" ? environment() : environment }] : []),
+    { chapter: "feedback", id: "on-demand-help", titleKey: "workbench.on-demand-help-specimens.title", render: () => renderOnDemandHelpSection(say) },
+    { chapter: "lists", id: "settings-rows", titleKey: "workbench.settings-row-specimens.title", render: () => renderSettingsRowsSection() },
+    { chapter: "lists", id: "plugin-rows", titleKey: "workbench.board-plugin-rows.plugin-rows", render: () => renderPluginRowsSection(say, lang) },
+    { chapter: "motion", id: "foundation", titleKey: "workbench.primitive-catalog.foundation", render: () => renderFoundationSection(boardSay) },
+    { chapter: "platform", id: "assistant", titleKey: "workbench.primitive-catalog.assistant-information-works", render: () => renderAssistantBoardSection(say, lang) },
+    { chapter: "platform", id: "subtask-conversation", titleKey: "workbench.subtask-conversation.title", render: () => renderSubtaskConversationSection() },
+    { chapter: "platform", id: "service-connections", titleKey: "workbench.service-connection-specimens.service-connections", render: () => renderServiceConnectionSection(say, markUri) },
+    { chapter: "platform", id: "connection-need", titleKey: "workbench.connection-need-specimens.connection-card-place-platform-area", render: () => renderConnectionNeedSection(boardSay) },
+    { chapter: "platform", id: "install-sheet", titleKey: "workbench.package-install-specimens.install-sheet-in-place-platform-area", render: () => renderPackageInstallSection(say) },
+    { chapter: "platform", id: "return-trips", titleKey: "workbench.return-trip-specimens.back-where-were", render: () => renderReturnTripSection(say) },
+    { chapter: "platform", id: "collab", titleKey: "workbench.collab-specimens.collaboration-parts", render: () => renderCollabSection(boardSay) },
+    { chapter: "platform", id: "session-sources", titleKey: "workbench.session-source-specimens.title", render: () => renderSessionSourceSection() },
+    { chapter: "shell", id: "bar", titleKey: "workbench.primitive-catalog.bar-and-overlays", render: () => renderBarSection(boardSay, lang) },
+    { chapter: "shell", id: "navigation", titleKey: "workbench.navigation-specimens.workbench-navigation", render: () => renderNavigationSection(say, lang) },
+    { chapter: "shell", id: "work-line", titleKey: "workbench.work-line-specimens.work-line", render: () => renderWorkLineSection(lang) },
   ];
   const options: CatalogOptions = {
-    plugins: iconInventoryPlugins(boardSay),
+    get plugins() { return iconInventoryPlugins(boardSay); },
     say: boardSay,
     delivery,
     ...(environment ? {

@@ -324,14 +324,13 @@ function parseStation(value: unknown): WorkflowStation {
 function parseActionStep(value: unknown): WorkflowActionStep {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const ref = (raw.ref && typeof raw.ref === "object" ? raw.ref : {}) as Record<string, unknown>;
-  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id)
-    || typeof ref.provider_id !== "string" || !ref.provider_id.trim() || ref.provider_id.length > 300) throw workflowsErrors.invalid("动作步骤引用无效");
+  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]*$/i.test(ref.capability_id)
+    || typeof ref.provider_id !== "string" || !ref.provider_id.trim()) throw workflowsErrors.invalid("动作步骤引用无效");
   const mappingRaw = (raw.mapping && typeof raw.mapping === "object" && !Array.isArray(raw.mapping) ? raw.mapping : {}) as Record<string, unknown>;
   const entries = Object.entries(mappingRaw);
-  if (entries.length > 40) throw workflowsErrors.invalid("动作步骤的字段过多");
-  const mapping: Record<string, WorkflowFieldSource> = {};
+  const mapping: Record<string, WorkflowFieldSource> = Object.create(null);
   for (const [name, source] of entries) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || !source || typeof source !== "object") throw workflowsErrors.invalid("字段映射无效");
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !source || typeof source !== "object") throw workflowsErrors.invalid("字段映射无效");
     const entry = source as Record<string, unknown>;
     if ("from" in entry) {
       if (!WORKFLOW_PAYLOAD_FIELDS.includes(entry.from as WorkflowPayloadField)) throw workflowsErrors.invalid(`字段 ${name} 的来源无效`);
@@ -351,7 +350,8 @@ function parseLink(value: unknown): WorkflowLink {
   const text = (field: unknown) => typeof field === "string" ? field : "";
   // Fields of the other kinds are kept, so switching back restores what was written.
   const judgment = parseJudgmentRef(raw.judgment);
-  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value)))] : undefined;
+  // Matches the published choice keys in judgment-rules/assertOptionKey and the SDK's default rule declarations.
+  const pass = Array.isArray(raw.pass) ? [...new Set(raw.pass.filter((value): value is string => typeof value === "string" && /^[a-z][a-z0-9_.]{0,63}$/.test(value)))] : undefined;
   return {
     kind,
     title_template: text(raw.title_template),

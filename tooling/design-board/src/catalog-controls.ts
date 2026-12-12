@@ -16,7 +16,7 @@ export function buttonSection(say: CatalogSay = resolveCatalogSay()): string {
   const disabled = renderButton({ label: say("workbench.capabilities.unavailable"), variant: "primary", disabled: true });
   const disabledSecondary = renderButton({ label: say("workbench.catalog-board.ds.ctrl-secondary-unavailable"), variant: "secondary", disabled: true });
   const sizes = ["sm", "md", "lg"].map((size) => renderButton({ label: size, variant: "secondary", size: size as "sm" | "md" | "lg" })).join("");
-  return section("button", escapeHtml(say("workbench.catalog-board.ds.title-button")), `<div class="mw-catalog__specimens">
+  return section("button", say, `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-primary-action")), `${primary}${secondary}${ghost}`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-destructive")), `${danger}${dangerOutline}`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-text-icon")), `${link}${iconBtn}`)}
@@ -64,7 +64,7 @@ export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
     body: renderCheckbox({ name: "catalog-fs", label: say("workbench.catalog-board.ds.ctrl-ds-primitives") }),
   });
   const standaloneLabel = say("workbench.catalog-board.ds.ctrl-spec-label");
-  return section("field", escapeHtml(say("workbench.catalog-board.ds.title-field")), `<div class="mw-catalog__specimens">
+  return section("field", say, `<div class="mw-catalog__specimens">
       ${mark("field", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-default")), input))}
       ${mark("input", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-error")), invalid))}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-disabled")), disabledField)}
@@ -78,7 +78,7 @@ export function fieldSection(say: CatalogSay = resolveCatalogSay()): string {
 }
 
 export function groupsSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("groups", escapeHtml(say("workbench.catalog-board.ds.title-groups")), `<div class="mw-catalog__specimens">${mark("checkbox-group", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-checkbox-group")), renderCheckboxGroup({
+  return section("groups", say, `<div class="mw-catalog__specimens">${mark("checkbox-group", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-checkbox-group")), renderCheckboxGroup({
       legend: say("workbench.catalog-board.ds.ctrl-completion-deps"),
       body: renderCheckbox({ name: "g1", label: say("workbench.catalog-board.ds.ctrl-design-system") }) + renderCheckbox({ name: "g2", label: say("workbench.catalog-board.ds.ctrl-browser-verify") }),
     })))}${mark("radio-group", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-radio-group")), renderRadioGroup({
@@ -89,7 +89,7 @@ export function groupsSection(say: CatalogSay = resolveCatalogSay()): string {
 }
 
 export function advancedFieldSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("advanced-field", escapeHtml(say("workbench.catalog-board.ds.title-advanced-field")), `<div class="mw-catalog__specimens">
+  return section("advanced-field", say, `<div class="mw-catalog__specimens">
       ${mark("number-field", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-number")), renderNumberField({ name: "priority", value: 50, min: 0, max: 100 })))}
       ${mark("otp-field", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-otp")), renderOtpField({ name: "otp" })))}
       ${mark("slider", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-slider")), renderSlider({ name: "density", value: 28, min: 24, max: 44, label: say("workbench.catalog-board.ds.ctrl-density-label") })))}
@@ -116,7 +116,7 @@ export function formSection(say: CatalogSay = resolveCatalogSay()): string {
     footer: `${secondary}${primary}`,
     className: "mw-catalog-form",
   });
-  return section("form", escapeHtml(say("workbench.catalog-board.ds.title-form")), form);
+  return section("form", say, form);
 }
 
 export function badgeSection(say: CatalogSay = resolveCatalogSay()): string {
@@ -142,7 +142,7 @@ export function badgeSection(say: CatalogSay = resolveCatalogSay()): string {
     body: say("workbench.catalog-board.ds.ctrl-empty-doc-body"),
     action: `<div class="mw-empty__actions">${renderButton({ label: say("workbench.catalog-board.ds.ctrl-empty-from-template"), icon: "library", variant: "secondary" })}${renderButton({ label: say("workbench.catalog-board.ds.ctrl-empty-import-doc"), icon: "upload", variant: "secondary" })}</div>`,
   });
-  return section("badge", escapeHtml(say("workbench.catalog-board.ds.title-badge")), `<div class="mw-catalog__specimens">
+  return section("badge", say, `<div class="mw-catalog__specimens">
       ${mark("badge", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-status-badges")), badges))}
       ${mark("alert", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-alerts")), alerts))}
       ${mark("empty", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-empty-one")), empty))}
@@ -175,7 +175,7 @@ export function severityGridSection(say: CatalogSay = resolveCatalogSay()): stri
   const row = `<div style="inline-size: min(390px, 100%); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px">${
     renderSeverityGrid({ row: 2, column: 3, tone: "danger", label: say("workbench.catalog-board.ds.sev-row-label") })}<span style="flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">${escapeHtml(say("workbench.catalog-board.ds.sev-row-title"))}</span>${
     renderBadge({ label: say("workbench.catalog-board.ds.sev-row-status"), tone: "info" })}</div>`;
-  return section("severity-grid", escapeHtml(say("workbench.catalog-board.ds.title-severity-grid")), `<div class="mw-catalog__specimens">
+  return section("severity-grid", say, `<div class="mw-catalog__specimens">
       ${mark("severity-grid", specimen(escapeHtml(say("workbench.catalog-board.ds.sev-spec-small")), every("small")))}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.sev-spec-large")), every("large"))}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.sev-spec-axes")), axes)}
@@ -184,7 +184,7 @@ export function severityGridSection(say: CatalogSay = resolveCatalogSay()): stri
 }
 
 export function feedbackSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("feedback", escapeHtml(say("workbench.catalog-board.ds.title-feedback")), `<div class="mw-catalog__specimens">
+  return section("feedback", say, `<div class="mw-catalog__specimens">
       ${mark("toast", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toast")), `<div class="mw-catalog__toasts">${renderToast({ message: say("workbench.catalog-board.ds.ctrl-toast-saved"), tone: "success" })}${renderToast({ message: say("workbench.catalog-board.ds.ctrl-toast-trashed"), action: { label: say("workbench.catalog-board.ds.ctrl-undo") } })}${renderToast({ message: say("workbench.catalog-board.ds.ctrl-toast-failed"), tone: "danger" })}</div>`))}
       ${mark("spinner", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-spinner")), renderSpinner({ label: say("workbench.catalog-board.ds.ctrl-loading") })))}
       ${mark("skeleton", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-skeleton")), renderSkeleton()))}
@@ -195,7 +195,7 @@ export function feedbackSection(say: CatalogSay = resolveCatalogSay()): string {
 }
 
 export function separatorSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("separator", escapeHtml(say("workbench.catalog-board.ds.title-separator")), renderSeparator());
+  return section("separator", say, renderSeparator());
 }
 
 export function calendarSection(say: CatalogSay = resolveCatalogSay()): string {
@@ -216,7 +216,7 @@ export function calendarSection(say: CatalogSay = resolveCatalogSay()): string {
     placeholder: say("workbench.catalog-board.ds.cal-placeholder"),
     calendar: { year: 2026, month: 8, today: "2026-09-17", selected: "2026-09-17", compact: true, title, weekdays },
   });
-  return section("calendar", escapeHtml(say("workbench.catalog-board.ds.title-calendar")), `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.cal-spec-month")), calendar)}${mark("date-picker", specimen(escapeHtml(say("workbench.catalog-board.ds.cal-spec-picker")), datePicker))}</div>`);
+  return section("calendar", say, `<div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.cal-spec-month")), calendar)}${mark("date-picker", specimen(escapeHtml(say("workbench.catalog-board.ds.cal-spec-picker")), datePicker))}</div>`);
 }
 
 export function overlaySection(say: CatalogSay = resolveCatalogSay()): string {
@@ -266,7 +266,7 @@ export function overlaySection(say: CatalogSay = resolveCatalogSay()): string {
     closeLabel,
     attrs: { "data-catalog-demo": "drawer" },
   });
-  return section("overlay", escapeHtml(say("workbench.catalog-board.ds.title-overlay")), `
+  return section("overlay", say, `
       <div class="mw-catalog__specimens">${specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-open-overlays")), `
         ${renderButton({ label: say("workbench.catalog-board.ds.ctrl-open-sheet"), variant: "secondary", attrs: { "data-catalog-open": "sheet" } })}
         ${renderButton({ label: say("workbench.catalog-board.ds.ctrl-open-dialog"), variant: "secondary", attrs: { "data-catalog-open": "dialog" } })}
@@ -277,7 +277,7 @@ export function overlaySection(say: CatalogSay = resolveCatalogSay()): string {
 }
 
 export function menuSection(say: CatalogSay = resolveCatalogSay()): string {
-  return section("menu", escapeHtml(say("workbench.catalog-board.ds.title-menu")), `<div class="mw-catalog__specimens">${mark("menu", specimen(say("workbench.catalog-controls.menu"), renderMenu({
+  return section("menu", say, `<div class="mw-catalog__specimens">${mark("menu", specimen(say("workbench.catalog-controls.menu"), renderMenu({
       items: renderMenuGroup({ items: renderMenuItem({ label: say("workbench.catalog-board.ds.ctrl-menu-rename"), iconName: "edit", shortcut: "F2" }) + renderMenuItem({ label: say("workbench.catalog-board.ds.ctrl-menu-copy-link"), iconName: "link", shortcut: "⌘C" }) + renderMenuItem({ label: say("workbench.catalog-board.ds.ctrl-menu-move-project"), iconName: "folder", disabled: true }) })
         + renderMenuGroup({ items: renderMenuItem({ label: say("workbench.catalog-board.ds.ctrl-delete"), iconName: "trash", danger: true, shortcut: "⌘⌫" }) }),
     })))}${mark("context-menu", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-context-menu")), renderContextMenu({
@@ -293,7 +293,7 @@ export function menuSection(say: CatalogSay = resolveCatalogSay()): string {
 export function tabsSection(say: CatalogSay = resolveCatalogSay()): string {
   const primary = renderButton({ label: say("common.control.save"), variant: "primary" });
   const ghost = renderButton({ label: say("workbench.context-toolbar.more"), variant: "ghost", icon: "more" });
-  return section("tabs", escapeHtml(say("workbench.catalog-board.ds.title-tabs")), `<div class="mw-catalog__specimens">${mark("tabs", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-tabs")), renderTabs({
+  return section("tabs", say, `<div class="mw-catalog__specimens">${mark("tabs", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-tabs")), renderTabs({
       label: say("workbench.catalog-board.ds.ctrl-tabs-aria"),
       tabs: [{ id: "overview", label: say("workbench.catalog-board.ds.ctrl-tab-overview"), selected: true }, { id: "agenda", label: say("workbench.catalog-board.ds.ctrl-tab-schedule") }],
     })))}${mark("toolbar", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toolbar")), renderToolbar({ body: primary + ghost })))}${mark("toggle", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toggle")), renderToggle({ label: say("workbench.catalog-board.ds.ctrl-toggle-pin"), pressed: true })))}${mark("toggle-group", specimen(escapeHtml(say("workbench.catalog-board.ds.ctrl-spec-toggle-group")), renderToggleGroup({

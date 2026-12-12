@@ -56,7 +56,7 @@ async fn version(
 async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = query(req, &["namespace", "key", "before"])?;
     let (namespace, key) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
     );
     let before = number(&value, "before", Some(9_007_199_254_740_991))?;
@@ -72,7 +72,7 @@ async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
 
 async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = query(req, &["namespace", "after"])?;
-    let namespace = string(&value, "namespace", 2500)?;
+    let namespace = string(&value, "namespace", super::policy::NAMESPACE_BYTES)?;
     let after = if value["after"].is_null() {
         ""
     } else {
@@ -89,7 +89,7 @@ async fn keys(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
 async fn inspect(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
     let value = query(req, &["namespace", "key", "revision"])?;
     let (namespace, key) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
     );
     policy_store::require_selection(db, space, namespace, None).await?;
@@ -108,7 +108,7 @@ async fn archive(
     team: Option<&Team>,
 ) -> ApiResult<Value> {
     let value = body(req).await?;
-    string(&value, "namespace", 2500)?;
+    string(&value, "namespace", super::policy::NAMESPACE_BYTES)?;
     string(&value["mutation"], "key", 500)?;
     let base = integer(&value["mutation"], "base")?;
     require(base > 0, 400, "INVALID_NUMBER")?;
@@ -139,7 +139,7 @@ async fn pin(
     let value = body(req).await?;
     fields(&value, &["namespace", "key", "revision", "policyRevision"])?;
     let (namespace, key) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
     );
     if team.is_some() {
@@ -182,7 +182,7 @@ async fn restore(
         ],
     )?;
     let (namespace, key, operation) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
         string(&value, "operationId", 150)?,
     );
@@ -236,7 +236,7 @@ async fn purge(
     )?;
     require(value["confirm"] == true, 400, "CONFIRM_REQUIRED")?;
     let (namespace, key) = (
-        string(&value, "namespace", 2500)?,
+        string(&value, "namespace", super::policy::NAMESPACE_BYTES)?,
         string(&value, "key", 500)?,
     );
     if let Some(team) = team {

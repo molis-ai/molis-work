@@ -1,3 +1,4 @@
+import { CATALOG_DIRECTORY } from "./catalog-directory.js";
 import { colorSample, paletteIntro, studioLinks, studioOverview } from "./catalog-studio.js";
 import { chapterIcons, stylePreview, topicNav, welcomeSteps } from "./catalog-gallery.js";
 import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
@@ -12,7 +13,7 @@ import { choiceSection, composeSection } from "./catalog-compose.js";
 import { advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection } from "./catalog-controls.js";
 import { directorySection, layoutSection } from "./catalog-layout.js";
 import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection } from "./catalog-composer.js";
-import { keepEditsSections, KEEP_EDITS_BOARD_STYLES } from "./catalog-keep-edits.js";
+import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES } from "./catalog-keep-edits.js";
 import { noteSection, sourceLadderSection } from "./catalog-source-ladder.js";
 import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection } from "./catalog-patterns.js";
 import { lookSections } from "./catalog-appearance.js";
@@ -159,7 +160,9 @@ export const isCatalogChapterId = (value: unknown): value is CatalogChapterId =>
 /** Sections a host board adds to a chapter (the workbench's own surfaces): the index, the overview and the counts are read from them. */
 export interface CatalogHostSections {
   readonly chapter: CatalogChapterId;
-  readonly html: string;
+  readonly id: string;
+  readonly titleKey: string;
+  readonly render: () => string;
 }
 
 /** Where a chapter's page, or a section on it, is: the host owns the board's address; alone, every chapter is on this page. */
@@ -215,19 +218,10 @@ function drawEntry(entry: CatalogEntry, say: CatalogSay): string {
   return `${entry.html.slice(0, at)}<div class="mw-catalog__use" data-catalog-use>${lines}</div>${entry.html.slice(at)}`;
 }
 
-/** The sections of `html` whose ids are named, in the order named; the rest stay for `without`. */
-const only = (html: string, ...ids: string[]) => { const entries = catalogEntries(html); return ids.map(id => entries.find(entry => entry.id === id)?.html ?? "").join("\n"); };
-const without = (html: string, ...ids: string[]) => catalogEntries(html).filter(entry => !ids.includes(entry.id)).map(entry => entry.html).join("\n");
-
-/** The chapter every section is in. */
-function catalogSectionChapters(chapters: readonly { readonly id: CatalogChapterId; readonly entries: readonly { readonly id: string }[] }[]): ReadonlyMap<string, CatalogChapterId> {
-  return new Map(chapters.flatMap(chapter => chapter.entries.map(entry => [entry.id, chapter.id] as const)));
-}
-
 /**
  * The board's directory, on every page: each chapter's name opens its page, and under it are its sections. On a chapter's
  * page only that chapter's sections are listed until something is typed in the find field, which looks through all of them.
- * Derived from the rendered sections, so a new section cannot be left out of it.
+ * The full catalog checks the directory against every section actually drawn.
  */
 function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, say: CatalogSay, href: CatalogHref): string {
   // The directory stands beside every row of this page (one per chapter heading and section, or the overview alone), never more: an empty row would still take the grid's gap.
@@ -271,7 +265,7 @@ function paletteSection(say: CatalogSay): string {
   const status = MW_STATUS_TONES.map((item) => colorSample(item.token, say(STATUS_TONE_ROLE_KEY[item.token]))).join("");
   const content = MW_CONTENT_SURFACES.map((item) => colorSample(item.token, say(CONTENT_SURFACE_ROLE_KEY[item.token]))).join("");
   const marks = MW_CONTENT_MARKS.map((item) => colorSample(`--mark-${item.id}`, say(CONTENT_MARK_LABEL_KEY[item.id]), say(CONTENT_MARK_ROLE_KEY[item.id]), `--mark-${item.id}-fill`)).join("");
-  return section("palette", escapeHtml(say("workbench.catalog-board.ds.palette-title")), `${paletteIntro(say)}<div class="mw-catalog__specimens">
+  return section("palette", say, `${paletteIntro(say)}<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-surfaces")), `<div class="mw-swatch-row">${surfaces}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-type")), `<div class="mw-swatch-row">${type}</div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.palette-spec-action")), `<div class="mw-swatch-row">${action}</div>`)}
@@ -283,7 +277,7 @@ function paletteSection(say: CatalogSay): string {
 }
 
 function typefaceSection(say: CatalogSay): string {
-  return section("typeface", say("workbench.env.font"), `<div class="mw-catalog__specimens">
+  return section("typeface", say, `<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.type-weight-roles")), `<div class="mw-type-sample">
       <p class="mw-type-sample__display">${escapeHtml(say("workbench.catalog-board.ds.type-sample-display"))}</p>
       <p class="mw-type-sample__title">${escapeHtml(say("workbench.catalog-board.ds.type-sample-title"))}</p>
@@ -308,17 +302,17 @@ function craftSection(say: CatalogSay): string {
     ["--lift-2", say("workbench.catalog-board.ds.craft-lift-2")],
     ["--lift-3", say("workbench.catalog-board.ds.craft-lift-3")],
   ].map(([token, role]) => `<div class="mw-craft-lift" style="box-shadow: var(${token})"><code>${token}</code><small>${escapeHtml(role)}</small></div>`).join("");
-  const radii = [["--r-tag", "6"], ["--r-control", "8"], ["--r-row", "10"], ["--r-card", "12"], ["--r-sheet", "14"], ["--r-composer", "15"], ["--r-dialog", "16"]]
-    .map(([token, px]) => `<div class="mw-craft-radius" style="border-radius: var(${token})"><code>${token}</code><small>${px}px</small></div>`).join("");
+  const radii = ["--r-tag", "--r-control", "--r-row", "--r-card", "--r-sheet", "--r-composer", "--r-dialog"]
+    .map(token => `<div class="mw-craft-radius" style="border-radius: var(${token})"><code>${token}</code><small></small></div>`).join("");
   const monograms = [
     [say("workbench.catalog-board.ds.craft-mono-demo"), "project-demo"],
     [say("workbench.catalog-board.ds.craft-mono-growth"), "project-growth"],
     ["Research", "project-research"],
     [say("workbench.catalog-board.ds.craft-mono-brand"), "project-brand"],
     ["Onboarding", "project-onboard"],
-  ].map(([name, id]) => `<span class="mw-craft-mono">${renderProjectMonogram(name!, id!, escape)}<span>${escapeHtml(name!)}</span></span>`).join("");
+  ].map(([name, id]) => `<span class="mw-craft-mono">${renderProjectMonogram(name!, id!, escapeHtml)}<span>${escapeHtml(name!)}</span></span>`).join("");
   const expandLabel = escapeHtml(say("workbench.catalog-board.ds.craft-inset-expand"));
-  return section("craft", escapeHtml(say("workbench.catalog-board.ds.craft-title")), `
+  return section("craft", say, `
     <div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-space")), `<div class="mw-craft-space" aria-hidden="true"><i class="mw-craft-space__dir"></i><div class="mw-craft-space__main"><i class="mw-craft-space__tabs"></i><div class="mw-craft-space__sheet"><b></b><b></b><b></b></div></div><div class="mw-craft-space__bar"><i></i><em></em><i></i></div></div>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.craft-spec-lift")), `<div class="mw-craft-row">${lifts}</div>`)}
@@ -364,7 +358,7 @@ function iconInventorySection(pluginIcons: readonly CatalogPluginIcon[], say: Ca
     [16, say("workbench.catalog-board.ds.icon-inv-size-16", { stroke: "2" })],
     [20, say("workbench.catalog-board.ds.icon-inv-size-20", { stroke: "1.6" })],
   ].map(([size, detail]) => `<li><span class="mw-icon-size" style="--s:${size}px">${icon("target")}</span><span><strong>${size}px</strong><small>${escapeHtml(String(detail))}</small></span></li>`).join("");
-  return section("icon-inventory", escapeHtml(say("workbench.catalog-board.ds.icon-inv-title")), `
+  return section("icon-inventory", say, `
     <div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.icon-inv-spec-plugins")), `<ul class="mw-icon-inventory">${plugins}</ul>`)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.icon-inv-spec-sizes")), `<ul class="mw-icon-inventory mw-icon-inventory--sizes">${sizes}</ul>`)}
@@ -405,7 +399,7 @@ function motionTokenSpecimens(say: CatalogSay): string {
 function motionSection(say: CatalogSay): string {
   const demo = (id: string, label: string) => renderButton({ label, variant: "secondary", size: "sm", attrs: { "data-motion-demo": id } });
   const closeLabel = say("common.control.close");
-  return section("motion", escapeHtml(say("workbench.catalog-board.ds.motion-title")), `
+  return section("motion", say, `
     <div class="mw-catalog__specimens">${motionTokenSpecimens(say)}</div>
     <div class="mw-catalog__specimens mw-motion-grid">${motionGrammarSpecimens(say)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ds.motion-spec-press")), `<div class="mw-craft-row">${renderButton({ label: say("workbench.catalog-board.ds.motion-press-label"), variant: "primary" })}</div>`)}
@@ -476,7 +470,7 @@ function arrivalSection(say: CatalogSay): string {
       renderFileRow({ name: heroFile, size: "4 KB", remove: { label: say("workbench.catalog-board.ds.arrival-remove-item", { name: heroFile }) } }),
     ],
   });
-  return section("arrival", escapeHtml(say("workbench.catalog-board.ds.arrival-title")), `
+  return section("arrival", say, `
     <div class="mw-catalog__specimens">
       ${mark("wordmark", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-wordmark")), `<div class="mw-arrival-demo">${renderWordmark({ attrs: { "data-arrival-wordmark": true } })}${renderButton({ label: say("workbench.catalog-board.ds.arrival-replay"), variant: "secondary", size: "sm", attrs: { "data-arrival-demo": "wordmark" } })}</div>`))}
       ${mark("caption", specimen(escapeHtml(say("workbench.catalog-board.ds.arrival-spec-caption")), renderCaption({ label: say("workbench.catalog-board.ds.arrival-caption-pause"), playLabel: say("workbench.catalog-board.ds.arrival-caption-play"), title: say("workbench.catalog-board.ds.arrival-caption-title") })))}
@@ -498,7 +492,7 @@ function iconSection(say: CatalogSay): string {
       : group.label;
     return `<div class="mw-icon-lib__group"><h3>${escapeHtml(label)}</h3><ul>${items}</ul></div>`;
   }).join("");
-  return section("icons", escapeHtml(say("workbench.catalog-board.ds.icons-title")), `<div class="mw-icon-lib">${groups}</div>`);
+  return section("icons", say, `<div class="mw-icon-lib">${groups}</div>`);
 }
 
 /**
@@ -508,7 +502,7 @@ function iconSection(say: CatalogSay): string {
  * `presentationLocale` is supplied by the board's Host entry, which has the workbench's owned text environment installed.
  */
 function platformFeedbackSection(say: CatalogSay): string {
-  return section("platform-feedback", escapeHtml(say("workbench.catalog-board.ds.pfb-title")), `<div class="mw-catalog__specimens">
+  return section("platform-feedback", say, `<div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.pfb-spec-busy")), `<div class="mw-catalog__row">
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-busy-fast"), variant: "secondary", attrs: { "data-fb-busy": "fast" } })}
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-busy-slow"), variant: "primary", attrs: { "data-fb-busy": "slow" } })}
@@ -606,11 +600,8 @@ export interface CatalogOptions {
 
 /** One page of the board: the directory, then the overview, one chapter, or every chapter (the default, which a direct render and the whole-board checks use). */
 export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
-  const chapters = catalogChapters(options);
   const say = resolveCatalogSay(options.say);
-  const page: CatalogPage = options.section !== undefined
-    ? catalogSectionChapters(chapters).get(options.section) ?? "overview"
-    : options.page ?? "all";
+  const { chapters, page } = catalogChapters(options, say);
   const href = options.href ?? samePageHref;
   const drawn = page === "overview" ? [] : chapters.filter(chapter => page === "all" || chapter.id === page);
   const body = page === "overview"
@@ -629,38 +620,49 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
  * has, so a part is looked for where its question is: what the product looks like, what marks a state, what is pressed
  * and typed in, what answers and floats, how rows are laid, how things move, how content is shown, and what is built from them.
  */
-function catalogChapters(options: CatalogOptions): CatalogChapter[] {
-  const say = resolveCatalogSay(options.say);
-  const hostSections = options.hostSections ?? [];
-  // The trusted shell supplies the live card. The standalone directory links to its existing specimen.
-  const connectionCardLink = hostSections.some(part => part.html.includes('data-primitive="connection-need"')) ? '' :
-    section('generated-connection', say('common.component-connection-need.name'), mark('connection-need', renderButton({
-      label: say('common.component-connection-need.name'), href: (options.href ?? samePageHref)("platform", "connection-need"),
+function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: CatalogChapter[]; page: CatalogPage } {
+  const host = options.hostSections ?? [];
+  const liveCard = host.some(part => part.id === "connection-need");
+  const connectionCardLink = () => liveCard ? "" :
+    section("generated-connection", say, mark("connection-need", renderButton({
+      label: say("common.component-connection-need.name"), href: (options.href ?? samePageHref)("platform", "connection-need"),
     })));
-  const keepEdits = keepEditsSections(say);
-  const examples = renderCatalogExamples(section, say);
-  const core: Record<CatalogChapterId, string[]> = {
-    language: [languageSection(say), paletteSection(say), pairingSection(say), typefaceSection(say), lookSections(say), craftSection(say), zonesSection(say)],
-    composition: [compositionSection(say), compositionLevelsSection(say), compositionSettingsSection(say), compositionBudgetSection(say)],
-    icons: [iconSection(say), micSection(say), iconInventorySection(options.plugins ?? [], say), renderStateRingCatalog(say), badgeSection(say), severityGridSection(say), kindMarkSection(say), iconCountsSection(say)],
-    controls: [buttonSection(say), buttonGroupSection(say), choiceSection(say), fieldSection(say), groupsSection(say), advancedFieldSection(say), tagInputSection(say), formSection(say), dropZoneSection(say), composerSection(say, options.delivery), commandsSection(say, options.delivery), calendarSection(say), tabsSection(say), separatorSection(say)],
-    feedback: [feedbackSection(say), platformFeedbackSection(say), without(keepEdits, "field-wash"), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],
-    lists: [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
-    motion: [motionSection(say), reflowSection(say), only(keepEdits, "field-wash")],
-    display: [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
-    patterns: [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
-    platform: [examples, connectionCardLink],
-    shell: [],
+  const core: Record<CatalogChapterId, () => string[]> = {
+    language: () => [languageSection(say), paletteSection(say), pairingSection(say), typefaceSection(say), lookSections(say), craftSection(say), zonesSection(say)],
+    composition: () => [compositionSection(say), compositionLevelsSection(say), compositionSettingsSection(say), compositionBudgetSection(say)],
+    icons: () => [iconSection(say), micSection(say), iconInventorySection(options.plugins ?? [], say), renderStateRingCatalog(say), badgeSection(say), severityGridSection(say), kindMarkSection(say), iconCountsSection(say)],
+    controls: () => [buttonSection(say), buttonGroupSection(say), choiceSection(say), fieldSection(say), groupsSection(say), advancedFieldSection(say), tagInputSection(say), formSection(say), dropZoneSection(say), composerSection(say, options.delivery), commandsSection(say, options.delivery), calendarSection(say), tabsSection(say), separatorSection(say)],
+    feedback: () => [feedbackSection(say), platformFeedbackSection(say), keepEditsSections(say), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],
+    lists: () => [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
+    motion: () => [motionSection(say), reflowSection(say), fieldWashSection(say)],
+    display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
+    patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
+    platform: () => [renderCatalogExamples(section, say), connectionCardLink()],
+    shell: () => [],
   };
-  const chapters = CATALOG_CHAPTER_IDS.map((id): CatalogChapter => ({
-    id,
-    title: say(CHAPTER_TITLES[id]),
-    summary: say(CHAPTER_SUMMARIES[id]),
-    entries: catalogEntries([...core[id], ...hostSections.filter(part => part.chapter === id).map(part => part.html)].join("\n")),
-  })).filter(chapter => chapter.entries.length > 0);
-  const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));
-  for (const kind of PRIMITIVE_CATALOG_IDS) {
-    if (!specimens.has(kind)) throw new Error(`组件板缺少 ${kind} 的标本。`);
+  const directory = CATALOG_CHAPTER_IDS.map(id => {
+    const extras = host.filter(part => part.chapter === id);
+    const entries = Object.entries(CATALOG_DIRECTORY[id]!)
+      .filter(([key]) => (key !== "presentation-forms" || options.presentationLocale) && (key !== "generated-connection" || !liveCard))
+      .map(([key, titleKey]) => ({ id: key, titleKey }));
+    return { id, extras, labels: [...entries, ...extras] };
+  }).filter(chapter => chapter.labels.length > 0);
+  const page = options.section === undefined ? options.page ?? "all"
+    : directory.find(chapter => chapter.labels.some(label => label.id === options.section))?.id ?? "overview";
+  const chapters = directory.map(({ id, labels, extras }): CatalogChapter => {
+    const selected = page === "all" || page === id;
+    const entries = selected ? catalogEntries([...core[id](), ...extras.map(part => part.render())].join("\n"))
+      : labels.map(label => ({ id: label.id, title: escapeHtml(say(label.titleKey)), html: "" }));
+    if (page === "all" && (entries.length !== labels.length || entries.some((entry, i) => entry.id !== labels[i]!.id))) {
+      throw new Error(`组件板 ${id} 目录与正文不一致。`);
+    }
+    return { id, title: say(CHAPTER_TITLES[id]), summary: say(CHAPTER_SUMMARIES[id]), entries };
+  });
+  if (page === "all") {
+    const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));
+    for (const kind of PRIMITIVE_CATALOG_IDS) {
+      if (!specimens.has(kind)) throw new Error(`组件板缺少 ${kind} 的标本。`);
+    }
   }
-  return chapters;
+  return { chapters, page };
 }

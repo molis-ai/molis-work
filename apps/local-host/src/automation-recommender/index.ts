@@ -29,21 +29,19 @@ export interface AutomationScanPorts {
   assertCurrent(): void;
 }
 type SavedReport = {
-  readonly subject: Project;
+  readonly actor: string;
   readonly input: { readonly title: string; readonly markdown: string; readonly request_id: string };
   readonly offered: ReadonlyMap<string, string>;
   assertSource(): void;
 };
 
-/** Reports held in memory for their save token; past this many the oldest goes (a restart forgets them all). There is no time limit. */
-const MAX_REPORTS = 64;
 /** Verdicts kept in memory, so a project looked at again is not asked about again (a restart asks once more); past this many the oldest goes. */
 const MAX_FITS = 4096;
 const notHeld = () => new ActionError("actions.conflict", "这份建议已不在，请在原项目重新查看");
-const subjectKey = ({ actor, project, incarnation }: Project) => JSON.stringify([actor, project, incarnation]);
 
 export class AutomationRecommender {
-  readonly #reports = new Map<string, SavedReport>();
+  /** Each window can save its original report repeatedly (AUT-07). A new project incarnation or a service restart releases it. */
+  readonly #reports = new Map<string, { incarnation: string; byToken: Map<string, SavedReport> }>();
   readonly #fits = new Map<string, AutomationFit>();
   /** Candidates (by the same key) whose last ask got no verdict; only a look the person asked for asks again. */
   readonly #unanswered = new Set<string>();
@@ -65,14 +63,17 @@ export class AutomationRecommender {
     const filtered = new Set(preferences?.choices.map(item => item.id));
     const groups = complete.map(group => ({ ...group, suggestions: group.suggestions.filter(item => !filtered.has(item.id)) }));
     const save_token = randomUUID();
-    const offered = new Map([...complete.flatMap(group => group.suggestions), ...preferences?.choices ?? []].map(item => [item.id, item.title]));
     assertCurrent(); directory.assertCurrent();
+    const previous = this.#reports.get(subject.project);
+    if (previous && previous.incarnation !== subject.incarnation) this.#reports.delete(subject.project);
     // Proactive scans never expose a save operation. They must not evict an open report.
     if (ports.background) return { groups, evidence: files.evidence, gaps, preferences, save_token };
-    if (this.#reports.size >= MAX_REPORTS) this.#reports.delete(this.#reports.keys().next().value!);
-    this.#reports.set(save_token, { subject: { ...subject }, offered,
+    const reports = this.#reports.get(subject.project) ?? { incarnation: subject.incarnation, byToken: new Map<string, SavedReport>() };
+    const offered = new Map([...complete.flatMap(group => group.suggestions), ...preferences?.choices ?? []].map(item => [item.id, item.title]));
+    reports.byToken.set(save_token, { actor: subject.actor, offered,
       input: { ...reportDocument(groups, gaps, ports.locale), request_id: "automation-report:" + save_token },
       assertSource: ports.assertCurrent });
+    this.#reports.set(subject.project, reports);
     return { groups, evidence: files.evidence, gaps, preferences, save_token };
   }
 
@@ -151,8 +152,9 @@ export class AutomationRecommender {
   }
 
   #held(subject: Project, token: string): SavedReport {
-    const held = this.#reports.get(token);
-    if (!held || subjectKey(held.subject) !== subjectKey(subject)) throw notHeld();
+    const reports = this.#reports.get(subject.project);
+    const held = reports?.incarnation === subject.incarnation ? reports.byToken.get(token) : undefined;
+    if (!held || held.actor !== subject.actor) throw notHeld();
     return held;
   }
 }

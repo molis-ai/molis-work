@@ -67,13 +67,12 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
   };
   const record = (fact: UiFact) => {
     const path = host.route("/api/observation/ui");
-    if (queue.length >= 500) { missed(path, [fact]); return; }
     queue.push({ path, fact: { outcome: "succeeded", occurred_at: new Date().toISOString(), ...fact } });
     schedule();
   };
   addEventListener("online", () => { if (gaps.size) schedule(); });
-  const subject = (kind: string, id: string, version?: string | number): RecordedSubject => ({ kind: String(kind).slice(0, 256), id: String(id).slice(0, 256),
-    ...(version !== undefined && version !== null && version !== "" ? { version: String(version).slice(0, 256) } : {}) });
+  const subject = (kind: string, id: string, version?: string | number): RecordedSubject => ({ kind: String(kind), id: String(id),
+    ...(version !== undefined && version !== null && version !== "" ? { version: String(version) } : {}) });
   const keyOf = (shown: ShownObject | null) => shown ? shown.surface + "\u0000" + shown.id : "";
   let shown: ShownObject | null = null, minute: Minute | null = null, scrolled = false;
   /** The last located interaction: its target and work, for the shell's own back step (the return stage). */
@@ -105,7 +104,7 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
     const work = { work_ref: "ui:" + list + ":" + crypto.randomUUID() };
     return {
       presented: (items: readonly RecordedSubject[], detail: Readonly<Record<string, string | number | boolean>> = {}) =>
-        record({ fact: "ui.candidates", stage: "presented", work, subjects: items.slice(0, 16), detail: { list, count: items.length, ...detail } }),
+        record({ fact: "ui.candidates", stage: "presented", work, subjects: items, detail: { list, count: items.length, ...detail } }),
       chosen: (item: RecordedSubject, index: number) => record({ fact: "ui.candidates", stage: "chosen", work, subjects: [item], detail: { list, index } }),
       dismissed: () => record({ fact: "ui.candidates", stage: "dismissed", outcome: "no_action", work, detail: { list } }),
       locate: (stage: string, item: RecordedSubject, outcome?: string, detail: Readonly<Record<string, string | number | boolean>> = {}) => {

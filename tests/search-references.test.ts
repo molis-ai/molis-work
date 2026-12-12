@@ -64,3 +64,23 @@ test("a person can select any matching object beyond the first page of reference
   const limited = await findReferenceCandidates(f.search, f.access(person("a")), { ...query, limit: 2 });
   assert.equal(limited.candidates.length, 2);
 });
+
+test("search and submission each read the owner’s current title and revision without following body pages", async t => {
+  const f = await fixture(t);
+  const row = f.pages.get("p1")!;
+  f.pages.set("p1", { ...row, body: "文".repeat(96_000) });
+  const calls: unknown[] = [];
+  const access = f.access(person("a"));
+  const observed = { ...access, client: fakeActionClient({
+    discover: access.client.discover.bind(access.client),
+    invoke: async (...args) => {
+      if (args[1].capability_id === "pages.subject.read") calls.push(args[2]);
+      return access.client.invoke(...args);
+    },
+  }) };
+  const found = await findReferenceCandidates(f.search, observed, { kinds: ["page"], query: "试用" });
+  assert.deepEqual(found.candidates.map(item => item.label), [row.title]);
+  f.pages.set("p1", { ...row, body: "文".repeat(96_000), version: 2, title: "新标题" });
+  assert.deepEqual(await readReferences(observed, [{ kind: "page", id: "p1" }]), [{ label: "新标题", revision: "2" }]);
+  assert.deepEqual(calls, [{ subject_id: "p1", page_size: 1 }, { subject_id: "p1", page_size: 1 }]);
+});

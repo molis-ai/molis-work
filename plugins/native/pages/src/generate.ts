@@ -22,10 +22,10 @@ function appendix(record: PagesGenerationRecord) {
   ] });
   return [{ type: "horizontal_rule" }, heading(2, appendixWord("pages.generate.appendix.heading")),
     paragraph(appendixWord("pages.generate.appendix.lead")), ...record.inputs.flatMap((item, index) => {
-      const page = item.provenance.find(ref => ref.kind === "pages_document" && typeof ref.id === "string" && item.entry_id === `pages:${ref.id}`);
-      const back = objectLink(record.project_id, page ? { surface: "pages", id: String(page.id) } : { surface: "inbox", id: item.entry_id });
+      const page = item.entry_plugin_uuid === PAGES_PLUGIN_ID;
+      const back = objectLink(record.project_id, { surface: item.entry_plugin_uuid, id: item.entry_id });
       return [
-        heading(3, appendixWord("pages.generate.appendix.material", { index: index + 1 }) + item.title),
+        heading(3, appendixWord("pages.generate.appendix.material", { index: index + 1, title: item.title })),
         paragraph(appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })),
         ...(item.provenance.some(ref => ref.truncated === true) ? [paragraph(appendixWord("pages.generate.appendix.excerpt"))] : []),
         ...(item.url && /^https?:\/\//u.test(item.url) ? [link("pages.generate.appendix.open-package", item.url)] : []),

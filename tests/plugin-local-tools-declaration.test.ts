@@ -23,6 +23,8 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
   assert.deepEqual(parsePluginManifest(manifest(expanded)).local_tools, expanded);
   const japanese = { ...TOOLS, tools: [{ tool_id: "viewer", binaries: ["查看器"] }], directories: ["~/文書/bin"] };
   assert.deepEqual(parsePluginManifest(manifest(japanese)).local_tools, japanese);
+  const long = { ...TOOLS, tools: [{ tool_id: "tool-" + "a".repeat(65), binaries: ["查看器" + "a".repeat(65)] }], directories: ["~/" + "project/".repeat(40) + "文書"] };
+  assert.deepEqual(parsePluginManifest(manifest(long)).local_tools, long);
   for (const [declared, mentions, permissions] of [
     [[], /local_tools 必须为对象/u],
     [{ ...TOOLS, spawn: true }, /local_tools 不认这些字段：spawn/u],

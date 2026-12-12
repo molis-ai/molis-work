@@ -18,7 +18,7 @@ import { runPagesAi } from "./ai-run.js";
 import type { PagesImportFile, PreparedPagesImport } from "./import-files.js";
 import type { PagesPinResult } from "./promote.js";
 import { pagesContentOf } from "./fixed-content.js";
-import { PAGES_IMPORT_MAX_DOCUMENTS, type PagesStores } from "./store.js";
+import type { PagesStores } from "./store.js";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { generatePagesFromMaterials } from "./generate.js";
 import { pagesTemplateSummaries } from "./templates.js";
@@ -56,7 +56,7 @@ const markdownInput = { type: "string", minLength: 1, description: "Markdown 原
 const writeFields = { ...fields,
   body: { ...body, description: "Pages 自己的文档结构（ProseMirror JSON，节点名用 Pages 的：paragraph、heading、bullet_list、ordered_list、list_item、table、table_row、table_header、table_cell 等）；由助理或流程写正文时优先用 markdown" },
   markdown: { ...markdownInput, description: `${markdownInput.description}。支持标题、列表、表格、引用和代码块。与 body 只给一个` } };
-const files = { ...array(object({ name: text, data: text })), minItems: 1, maxItems: 100 };
+const files = { ...array(object({ name: text, data: text })), minItems: 1 };
 const prepared = object({ documents: array(object({ key: id, name: text, title: text, body, warnings: array(text) })), warnings: array(text) });
 const version = { type: "integer", minimum: 1 };
 const fixedVersion = { type: "string", pattern: UUID_PATTERN } as const;
@@ -155,7 +155,7 @@ export const pagesActions = {
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
   // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
   create: withAction(define<WrittenFields & { template_id?: string; request_id?: string }, CreatedPagesDocument>("create", "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；只有本次真正新建才返回一次性 creation_token 供撤销，带同一 request_id 重试同样的内容时返回第一次创建的那篇且不返回 creation_token，同一 request_id 换了内容会被拒绝", "local_write",
-    object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ document: page, creation_token: creationToken }, ["document"]), write),
+    object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1 } }, []), object({ document: page, creation_token: creationToken }, ["document"]), write),
     { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
   // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
   discard: withAction(define<{ id: string; creation_token: string }, { ok: true }>("discard", "撤销新建文档", "撤回刚新建的文档：必须携带本次新建返回的一次性 creation_token，且只在新建后未改动也没有评论时删除；改过、凭据无效或已使用就不删并说明", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
@@ -170,9 +170,9 @@ export const pagesActions = {
   deleteFolder: withAction(define<{ id: string }, { ok: true }>("folders.delete", "删除文件夹", "删除文件夹并将文档移回根目录，保留文档", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
   previewImport: define<{ files: PagesImportFile[] }, PreparedPagesImport>("import.preview", "预览导入", "解析上传的文档，不写入文档库", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
   import: define<{ files: PagesImportFile[]; selected_keys: string[]; request_id: string; folder_id?: string }, { documents: PagesRecord[]; warnings: string[] }>("import", "导入文档", "提交预览选中的文档；同一请求标识可重试，保留已经导入后的编辑", "local_write",
-    object({ files, selected_keys: { ...array(id), minItems: 1, maxItems: PAGES_IMPORT_MAX_DOCUMENTS, uniqueItems: true }, request_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, folder_id: text }, ["files", "selected_keys", "request_id"]), object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
+    object({ files, selected_keys: { ...array(id), minItems: 1, uniqueItems: true }, request_id: { type: "string", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" }, folder_id: text }, ["files", "selected_keys", "request_id"]), object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
   importDocuments: define<{ request_id: string; request_hash: string; documents: { title: string; body: PagesBody }[]; folder_id?: string }, { documents: PagesRecord[] }>("documents.import", "保存材料文档", "批量保存已解析的文档；调用方提供已确认意图的稳定请求标识与摘要，重试返回原文档且不覆盖后续编辑", "local_write",
-    object({ ...requestIdentity, documents: { ...array(object({ title: fields.title, body })), minItems: 1, maxItems: PAGES_IMPORT_MAX_DOCUMENTS }, folder_id: text }, ["request_id", "request_hash", "documents"]), object({ documents: array(page) }), write),
+    object({ ...requestIdentity, documents: { ...array(object({ title: fields.title, body })), minItems: 1 }, folder_id: text }, ["request_id", "request_hash", "documents"]), object({ documents: array(page) }), write),
   /**
    * Markdown as a Pages body, and nothing else: no document is read or written. The person's first-run flow converts the text it
    * adopts with it, so it needs none of Pages' internals; it is offered to the person only (not to workflows, agents or MCP). The

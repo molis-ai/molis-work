@@ -49,6 +49,11 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   assert.equal(moved.links.length, 3);
   assert.equal(moveStation(chain, 1, 1), chain);
   assert.equal(parseChain({ stations: Array.from({ length: 13 }, () => ({ plugin: "feed" })) }).stations.length, 13);
+  const mapping = Object.fromEntries(Array.from({ length: 41 }, (_, i) => ["input_" + i, { value: "value_" + i }]));
+  const action = { ref: { provider_id: "test-provider", capability_id: "example.save" }, mapping };
+  const saved = parseChain({ stations: [{ plugin: "feed" }, { plugin: "action", action }] }).stations[1]!.action!;
+  assert.deepEqual({ ...saved.mapping }, mapping);
+  assert.throws(() => parseChain({ stations: [{ plugin: "action", action: { ...action, mapping: { ...mapping, last: { from: "unknown" } } } }] }));
   assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), /站点插件无效/);
   assert.deepEqual(kinds(parseChain({ stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [{ kind: "bogus" }] })), ["manual"]);
 });

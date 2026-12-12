@@ -58,7 +58,6 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
       for (const [id, element] of slots) if (!targets.has(element)) slots.delete(id);
       const kept = new Set(slots.values());
       for (const element of targets) {
-        if (slots.size >= 16) break;
         if (!kept.has(element)) slots.set(++sequence, element);
       }
       syncMaterials();
@@ -407,10 +406,10 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       })();
       return;
     }
-    if (!Array.isArray(message.slots) || message.slots.length > 16) return;
+    if (!Array.isArray(message.slots)) return;
     const kept = new Set<number>();
     for (const value of message.slots) {
-      if (!Number.isSafeInteger(value.id) || value.id <= 0) continue;
+      if (!value || !Number.isSafeInteger(value.id) || value.id <= 0 || kept.has(value.id)) continue;
       kept.add(value.id);
       let entry = slots.get(value.id);
       if (!entry) {

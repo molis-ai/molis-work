@@ -43,7 +43,7 @@ impl<'a> Mutation<'a> {
                 "INVALID_BLOBS",
             )?;
         }
-        let namespace = string(value, "namespace", 2500)?;
+        let namespace = string(value, "namespace", super::policy::NAMESPACE_BYTES)?;
         let policy_revision = integer(value, "policyRevision")?;
         let m = &value["mutation"];
         fields(m, &["operationId", "key", "base", "value"])?;

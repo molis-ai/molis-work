@@ -408,7 +408,12 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       assertAccountCurrent();
       if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
-    },readOnly,undefined,onTeamRevoked):undefined;
+    },readOnly,undefined,()=>{
+      try { assertAccountCurrent(); } catch { return; }
+      // A room can report a revocation while an older status read is in flight.
+      // Recheck in order. Even immediate re-admission cannot revive this surface.
+      void refreshTeam(initialLease,true).then(onTeamRevoked,onTeamRevoked);
+    }):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
     const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));

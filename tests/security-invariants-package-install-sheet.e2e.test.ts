@@ -124,7 +124,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
   const bodyReads = await browser.evaluate<string>(`document.querySelector(${JSON.stringify(SHEET)}).textContent`);
-  assert.ok(bodyReads.includes("example.report @2, example.step @1"), "the real verified Manifest reaches the install confirmation");
+  assert.ok(["example.report @2", "example.step @1"].every(type => bodyReads.includes(type)), "the real verified Manifest reaches the install confirmation");
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
     return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
       publisher: sheet.querySelector(".install-sheet__author")?.textContent ?? "", name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);

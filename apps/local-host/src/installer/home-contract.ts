@@ -33,7 +33,9 @@ export type MolisWorkHomeInstallStatus = "installed" | "upgraded" | "refreshed" 
 export type MolisWorkHomeInstallStep =
   | "before_stage_release"
   | "before_activate_release"
-  | "before_write_install_manifest";
+  | "after_backup_release"
+  | "before_write_install_manifest"
+  | "after_write_install_manifest";
 
 export interface MolisWorkHomeInstallOptions {
   /** Defaults to ~/.molis-work. Tests and host integrations may supply another absolute path. */

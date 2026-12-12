@@ -25,7 +25,28 @@ fn file(home: &Path) -> std::path::PathBuf {
     home.join("config").join("desktop.json")
 }
 
-fn read_object(home: &Path) -> serde_json::Map<String, serde_json::Value> {
+type Settings = serde_json::Map<String, serde_json::Value>;
+
+// The single desktop can receive window events before the Host has classified
+// the first Home. Keep these edits visible without creating temporary files.
+static WRITING: std::sync::Mutex<Option<(std::path::PathBuf, Settings)>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn defer_startup_writes(home: &Path) {
+    *WRITING.lock().unwrap_or_else(|e| e.into_inner()) = Some((home.into(), Settings::new()));
+}
+
+pub(crate) fn flush_startup_writes() -> Result<(), String> {
+    let mut pending = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((home, changes)) = pending.take() {
+        if !changes.is_empty() {
+            return save(&home, changes);
+        }
+    }
+    Ok(())
+}
+
+fn read_object(home: &Path) -> Settings {
     std::fs::read(file(home))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -37,6 +58,12 @@ fn read_object(home: &Path) -> serde_json::Map<String, serde_json::Value> {
 }
 
 fn read_key<T: for<'de> Deserialize<'de>>(home: &Path, key: &str) -> Option<T> {
+    let pending = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, changes)) = pending.as_ref().filter(|(dir, _)| dir == home) {
+        if let Some(value) = changes.get(key) {
+            return serde_json::from_value(value.clone()).ok();
+        }
+    }
     read_object(home)
         .remove(key)
         .and_then(|value| serde_json::from_value(value).ok())
@@ -72,15 +99,20 @@ pub(crate) fn clamp_zoom(zoom: f64) -> f64 {
 /// Sets one key and keeps the rest; written to a private temporary file and renamed into place.
 /// Writers in this process take turns, so two keys saved at once both stay.
 pub(crate) fn write_key(home: &Path, key: &str, value: serde_json::Value) -> Result<(), String> {
+    let mut pending = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, changes)) = pending.as_mut().filter(|(dir, _)| dir == home) {
+        changes.insert(key.into(), value);
+        return Ok(());
+    }
+    save(home, Settings::from_iter([(key.to_owned(), value)]))
+}
+
+fn save(home: &Path, changes: Settings) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = WRITING
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let save_err = || text(words::SERVICE_COULDNT_SAVE_SETTING_PLEASE_TRY).to_string();
     let mut object = read_object(home);
-    object.insert(key.to_string(), value);
+    object.extend(changes);
     let directory = home.join("config");
     std::fs::create_dir_all(&directory).map_err(|error| {
         eprintln!("desktop.json mkdir error: {error}");
@@ -146,6 +178,30 @@ mod tests {
         ));
         std::fs::create_dir_all(&directory).unwrap();
         directory
+    }
+
+    #[test]
+    fn settings_changed_during_start_are_visible_but_do_not_touch_the_first_install() {
+        let home = home();
+        defer_startup_writes(&home);
+        write_key(&home, "zoom", 1.25.into()).unwrap();
+        write_key(
+            &home,
+            "window",
+            serde_json::json!({"x":2,"y":3,"width":900,"height":640}),
+        )
+        .unwrap();
+        write_key(&home, "zoom", 1.5.into()).unwrap();
+        assert_eq!(zoom(&home), 1.5);
+        assert!(!home.join("config").exists());
+        std::fs::create_dir(home.join("config")).unwrap();
+        std::fs::write(file(&home), r#"{"keep_running":false}"#).unwrap();
+        flush_startup_writes().unwrap();
+        assert_eq!(zoom(&home), 1.5);
+        assert_eq!(window_placement(&home).unwrap().width, 900.0);
+        assert!(!keep_running(&home));
+        assert_eq!(std::fs::read_dir(home.join("config")).unwrap().count(), 1);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

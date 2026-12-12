@@ -9419,6 +9419,7 @@
     "workbench.native-service.molis-work-couldnt-finish-preparing": "Molis Work 没能完成启动准备，已有数据都保留着。请重新打开一次，或重新下载安装。",
     "workbench.native-service.molis-work-couldnt-finish-setting": "Molis Work 没能完成内置组件准备，已有数据都保留着。请稍后重新打开一次，或重新下载安装。",
     "workbench.native-service.molis-work-couldnt-start-local": "本地服务未能启动。请从菜单栏的 Molis Work 选择“打开日志文件夹”，查看 desktop-host.log。",
+    "workbench.native-service.installation-in-progress": "Molis Work 正在安装，请稍后重新打开应用。",
     "workbench.native-service.molis-work-isnt-fully-installed": "Molis Work 还没完成本地安装，重新下载并安装应用即可继续。",
     "workbench.native-service.molis-work-quitting-so-startup": "Molis Work 正在退出，已取消启动。",
     "workbench.native-service.molis-work-quitting-stopped-waiting": "Molis Work 正在退出，已停止等待启动。",

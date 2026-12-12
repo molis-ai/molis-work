@@ -31,7 +31,7 @@ const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Wait {
-    Ready,
+    Ready(u16, Option<u32>),
     TimedOut,
     Exited,
     Stopped,
@@ -40,9 +40,9 @@ enum Wait {
 /// Only a ready answer proved by this Home succeeds. A live Host may still be
 /// preparing (503). A dead child cannot make progress by waiting out the deadline.
 fn wait_for_web(
-    mut answer: impl FnMut() -> Option<Health>,
+    mut answer: impl FnMut(Instant) -> Option<(u16, Health)>,
     mut now: impl FnMut() -> Instant,
-    mut pause: impl FnMut(),
+    mut pause: impl FnMut(Duration),
     stopping: impl Fn() -> bool,
     alive: impl Fn() -> bool,
 ) -> Wait {
@@ -54,19 +54,27 @@ fn wait_for_web(
         if now() >= deadline {
             return Wait::TimedOut;
         }
-        if answer().is_some() {
-            return Wait::Ready;
+        let result = answer(deadline);
+        if stopping() {
+            return Wait::Stopped;
         }
         if !alive() {
             return Wait::Exited;
         }
-        pause();
+        let remaining = deadline.saturating_duration_since(now());
+        if remaining.is_zero() {
+            return Wait::TimedOut;
+        }
+        if let Some((port, health)) = result {
+            return Wait::Ready(port, health.process_id);
+        }
+        pause(PROBE_INTERVAL.min(remaining));
     }
 }
 
-fn adopt_proved_port(port: u16, health: &Health) {
+fn adopt_proved_port(port: u16, process_id: Option<u32>) {
     crate::host_port::set_port(port);
-    crate::web_identity::record_verified_process_id(port, health.process_id);
+    crate::web_identity::record_verified_process_id(port, process_id);
 }
 
 /// The wait, on this machine's port and clock. A service that does not come up in it is stopped,
@@ -75,31 +83,29 @@ fn adopt_proved_port(port: u16, health: &Health) {
 fn wait_for_owned_web(service_state: &WebServiceState, expected_port: u16) -> Result<(), String> {
     let home = molis_work_home();
     let waited = wait_for_web(
-        || {
-            if let Ok(answer) = crate::web_identity::answer_at(expected_port) {
-                adopt_proved_port(expected_port, &answer);
-                return Some(answer);
+        |deadline| {
+            if let Ok(answer) = crate::web_identity::startup_answer(expected_port, deadline) {
+                return Some((expected_port, answer));
             }
-            // If the spawned Host hit EADDRINUSE on `expected_port` and negotiated a spare port
-            // in 4173–4199, adopt its `run/endpoint.json` port once it proves itself with this
-            // Home's control key.
-            if let Some(port) = crate::host_port::endpoint_port(&home) {
-                if port != expected_port {
-                    if let Ok(answer) = crate::web_identity::answer_at(port) {
-                        adopt_proved_port(port, &answer);
-                        return Some(answer);
-                    }
-                }
+            // A negotiated spare port shares the same deadline as the preferred port.
+            let port = crate::host_port::endpoint_port(&home)?;
+            if port == expected_port {
+                return None;
             }
-            None
+            crate::web_identity::startup_answer(port, deadline)
+                .ok()
+                .map(|health| (port, health))
         },
         Instant::now,
-        || thread::sleep(PROBE_INTERVAL),
+        thread::sleep,
         || service_state.shutting_down.load(Ordering::Acquire),
         || owned_web_service_alive(service_state),
     );
     match waited {
-        Wait::Ready => Ok(()),
+        Wait::Ready(port, process_id) => {
+            adopt_proved_port(port, process_id);
+            Ok(())
+        }
         Wait::Stopped => {
             stop_owned_web_service(service_state);
             Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into())
@@ -289,7 +295,12 @@ fn read_installed_program(home: &Path) -> Option<Program> {
     let installation = serde_json::from_slice::<Installation>(&fs::read(path).ok()?).ok()?;
     let version = Version::parse(installation.version.trim()).ok()?;
     let release = format!("releases/molis-work-{}", installation.version.trim());
-    let release_dir = home.join(&release);
+    let mut release_dir = home.join(&release);
+    // Between the two renames, compare the predecessor to avoid downgrades.
+    // Only the installer may verify and restore a pending pair.
+    if refresh_pending(home) && matches!(release_dir.try_exists(), Ok(false)) {
+        release_dir = home.join(format!("{release}.previous"));
+    }
     let built = (installation.release_path.as_deref() == Some(release.as_str()))
         .then(|| read_build_time(&release_dir))
         .flatten();
@@ -362,17 +373,36 @@ fn embedded_use(app: Option<&Program>, installed: Option<&Program>) -> EmbeddedU
     EmbeddedUse::Unavailable
 }
 
+fn refresh_pending(home: &Path) -> bool {
+    !matches!(
+        fs::symlink_metadata(home.join("config/installation.pending.json")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
+}
+
+fn launchers_complete(home: &Path) -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let bin = home.join("bin");
+    ["molis-work", "molis-work-mcp", "molis-work-web"]
+        .iter()
+        .all(|name| {
+            fs::symlink_metadata(bin.join(name)).is_ok_and(|meta| {
+                meta.is_file() && meta.nlink() == 1 && meta.permissions().mode() & 0o100 != 0
+            })
+        })
+}
+
 impl EmbeddedUse {
-    fn needs_install(self, launcher: &Path) -> bool {
-        self == Self::Upgrade || (self == Self::Current && !launcher.is_file())
+    fn needs_install(self, home: &Path) -> bool {
+        match self {
+            Self::Upgrade => true,
+            Self::Current => refresh_pending(home) || !launchers_complete(home),
+            Self::Unavailable => false,
+        }
     }
 }
 
-fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), String> {
-    install_program(resource_dir, home, Stdio::null())
-}
-
-fn install_program(resource_dir: &Path, home: &Path, input: Stdio) -> Result<(), String> {
+fn install_program(resource_dir: &Path, home: &Path, lease: fs::File) -> Result<(), String> {
     let (source, node) = embedded_molis_work_source(resource_dir)
         .ok_or_else(|| text(words::SERVICE_SOME_MOLIS_WORK_FILES_ARE).to_string())?;
     let installer = source.join("dist").join("cli").join("main.js");
@@ -384,7 +414,7 @@ fn install_program(resource_dir: &Path, home: &Path, input: Stdio) -> Result<(),
         .arg("--source")
         .arg(&source)
         .arg("--json")
-        .stdin(input)
+        .stdin(Stdio::from(lease))
         .output()
         .map_err(|error| {
             eprintln!("Embedded installer launch failed: {error}");
@@ -609,11 +639,14 @@ pub(crate) fn stop_owned_web_service(state: &WebServiceState) -> bool {
 
 // D0295: a failed installer may reuse only the authenticated service that is still healthy.
 fn install_or_reuse_healthy(
-    install: impl FnOnce() -> Result<(), String>,
-    healthy: impl FnOnce() -> bool,
+    install: impl FnOnce() -> Result<InstallationResult, String>,
+    healthy: impl Fn() -> bool,
 ) -> Result<bool, String> {
     match install() {
-        Ok(()) => Ok(true),
+        Ok(InstallationResult::Installed) => Ok(true),
+        Ok(InstallationResult::Current) => Ok(false),
+        Ok(InstallationResult::Busy) if healthy() => Ok(false),
+        Ok(InstallationResult::Busy) => Err(text(words::SERVICE_INSTALLATION_IN_PROGRESS).into()),
         Err(_) if healthy() => {
             eprintln!("嵌入运行时更新失败，继续使用仍健康的现有 Molis Work 服务；本次更新未完成。");
             Ok(false)
@@ -629,13 +662,13 @@ fn adopt_endpoint_port(home: &Path) {
     // Proved first, then adopted: no other thread ever reads a port nobody has proved.
     if let Some(port) = crate::host_port::endpoint_port(home) {
         if let Ok(health) = crate::web_identity::answer_at(port) {
-            adopt_proved_port(port, &health);
+            adopt_proved_port(port, health.process_id);
             return;
         }
     }
     if crate::host_port::port() != crate::host_port::DEFAULT_PORT {
         if let Ok(health) = crate::web_identity::answer_at(crate::host_port::DEFAULT_PORT) {
-            adopt_proved_port(crate::host_port::DEFAULT_PORT, &health);
+            adopt_proved_port(crate::host_port::DEFAULT_PORT, health.process_id);
         }
     }
 }
@@ -656,6 +689,7 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
 /// (detectWebService). Preserve the synchronous update path for it and any running Host.
 fn embedded_start(resource_dir: &Path, home: &Path, healthy: bool) -> Option<(PathBuf, PathBuf)> {
     if healthy
+        || refresh_pending(home)
         || !matches!(
             fs::symlink_metadata(home.join("config/web-service.json")),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound
@@ -696,26 +730,38 @@ fn installation_lease(home: &Path) -> std::io::Result<Option<fs::File>> {
     Err(error)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum InstallationResult {
+    Installed,
+    Current,
+    Busy,
+}
+
+// Both entry points re-read the installed build after acquiring the lease.
+// The installer inherits the descriptor even if its parent exits.
+fn install_if_needed(resource_dir: &Path, home: &Path) -> Result<InstallationResult, String> {
+    let Some(lease) = installation_lease(home).map_err(|error| {
+        eprintln!("Cannot coordinate desktop CLI installation: {error}");
+        text(words::SERVICE_MOLIS_WORK_COULDNT_FINISH_PREPARING).to_string()
+    })?
+    else {
+        return Ok(InstallationResult::Busy);
+    };
+    let choice = embedded_use(
+        read_embedded_program(resource_dir).as_ref(),
+        read_installed_program(home).as_ref(),
+    );
+    if !choice.needs_install(home) {
+        return Ok(InstallationResult::Current);
+    }
+    install_program(resource_dir, home, lease)?;
+    Ok(InstallationResult::Installed)
+}
+
 fn install_after_start(resource_dir: PathBuf, home: PathBuf) {
     thread::spawn(move || {
-        let lock = match installation_lease(&home) {
-            Ok(Some(file)) => file,
-            Ok(None) => return,
-            Err(error) => {
-                eprintln!("Cannot coordinate desktop CLI installation: {error}");
-                return;
-            }
-        };
-        // Recheck after acquiring the lease: another launch may already have installed
-        // this build or a newer one. Failure leaves the running App intact and is retried.
-        let choice = embedded_use(
-            read_embedded_program(&resource_dir).as_ref(),
-            read_installed_program(&home).as_ref(),
-        );
-        if choice.needs_install(&web_launcher(&home)) {
-            if let Err(error) = install_program(&resource_dir, &home, Stdio::from(lock)) {
-                eprintln!("Desktop CLI installation failed: {error}");
-            }
+        if let Err(error) = install_if_needed(&resource_dir, &home) {
+            eprintln!("Desktop CLI installation failed: {error}");
         }
     });
 }
@@ -738,10 +784,10 @@ pub(crate) fn start_molis_work_web(
     let direct = resource_dir
         .filter(|_| choice != EmbeddedUse::Unavailable)
         .and_then(|dir| embedded_start(dir, &home, healthy_before));
-    let install = resource_dir.filter(|_| choice.needs_install(&bin));
+    let install = resource_dir.filter(|_| choice.needs_install(&home));
     let upgraded_runtime = if let Some(resource_dir) = install.filter(|_| direct.is_none()) {
         install_or_reuse_healthy(
-            || install_embedded_molis_work(resource_dir, &home),
+            || install_if_needed(resource_dir, &home),
             || healthy_before && web_healthy(),
         )?
     } else {
@@ -888,7 +934,7 @@ mod embedded_runtime_version_tests {
             Err("installer failed".into())
         );
         assert!(install_or_reuse_healthy(
-            || Ok(()),
+            || Ok(super::InstallationResult::Installed),
             || panic!("successful install follows normal restart")
         )
         .unwrap());
@@ -955,8 +1001,22 @@ mod embedded_runtime_version_tests {
 
     #[test]
     fn a_second_desktop_cannot_compete_with_a_still_running_cli_installation() {
+        use std::os::unix::fs::PermissionsExt;
         let home = scratch("install-lease");
         fs::create_dir_all(home.join("run")).unwrap();
+        let payload = home.join("molis-work-runtime");
+        let node = payload.join("runtime/node");
+        fs::create_dir_all(node.parent().unwrap()).unwrap();
+        fs::create_dir_all(payload.join("dist/cli")).unwrap();
+        fs::write(payload.join("dist/cli/main.js"), []).unwrap();
+        fs::write(payload.join("package.json"), r#"{"version":"0.1.0"}"#).unwrap();
+        fs::write(
+            &node,
+            "#!/bin/sh\nprintf '%s\\n' \"$2\" >> \"$4/attempts\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(node, fs::Permissions::from_mode(0o755)).unwrap();
+        write_build(&payload, B);
         let lease = super::installation_lease(&home).unwrap().unwrap();
         // Keep the child alive on a pipe until the parent has tried to reacquire the lock.
         // The child is now the only process with an open descriptor for the lease.
@@ -967,9 +1027,30 @@ mod embedded_runtime_version_tests {
             .spawn()
             .unwrap();
         assert!(super::installation_lease(&home).unwrap().is_none());
+        let install = || super::install_if_needed(&home, &home);
+        assert_eq!(install().unwrap(), super::InstallationResult::Busy);
+        assert!(!install_or_reuse_healthy(install, || true).unwrap());
+        assert!(install_or_reuse_healthy(install, || false).is_err());
+        assert!(!home.join("attempts").exists());
         drop(child.stdin.take());
         assert!(child.wait().unwrap().success());
-        assert!(super::installation_lease(&home).unwrap().is_some());
+        assert_eq!(install().unwrap(), super::InstallationResult::Installed);
+        assert_eq!(
+            fs::read_to_string(home.join("attempts")).unwrap(),
+            "install\n"
+        );
+        // A later installation completed before this launch acquired the lease.
+        fs::create_dir_all(home.join("config")).unwrap();
+        write_installation(&home, "releases/molis-work-0.1.0");
+        write_build(
+            &home.join("releases/molis-work-0.1.0"),
+            "2026-11-20T07:49:40.943Z",
+        );
+        assert_eq!(install().unwrap(), super::InstallationResult::Current);
+        assert_eq!(
+            fs::read_to_string(home.join("attempts")).unwrap(),
+            "install\n"
+        );
         fs::remove_dir_all(home).unwrap();
     }
 
@@ -979,13 +1060,31 @@ mod embedded_runtime_version_tests {
         let selected = embedded_use(Some(&current), Some(&current));
         assert_eq!(selected, EmbeddedUse::Current);
         let dir = scratch("web-repair");
-        fs::create_dir_all(&dir).unwrap();
-        let launcher = dir.join("molis-work-web");
-        assert!(selected.needs_install(&launcher));
-        assert!(!EmbeddedUse::Unavailable.needs_install(&launcher));
-        fs::write(&launcher, []).unwrap();
-        assert!(!selected.needs_install(&launcher));
-        assert!(EmbeddedUse::Upgrade.needs_install(&launcher));
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let programs = ["molis-work", "molis-work-mcp", "molis-work-web"];
+        assert!(selected.needs_install(&dir));
+        assert!(!EmbeddedUse::Unavailable.needs_install(&dir));
+        for name in programs {
+            fs::write(bin.join(name), "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(!selected.needs_install(&dir));
+        assert!(EmbeddedUse::Upgrade.needs_install(&dir));
+        for name in programs {
+            let path = bin.join(name);
+            fs::rename(&path, dir.join(name)).unwrap();
+            assert!(selected.needs_install(&dir), "{name} is missing");
+            fs::rename(dir.join(name), &path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(selected.needs_install(&dir), "{name} cannot run");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(!selected.needs_install(&dir));
+        }
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config/installation.pending.json"), "{}").unwrap();
+        assert!(selected.needs_install(&dir));
         fs::remove_dir_all(dir).unwrap();
         for other in [
             program("0.1.0", Some(A)),
@@ -1192,6 +1291,16 @@ mod embedded_runtime_version_tests {
         write_build(&release, B);
         assert!(!embedded_runtime_upgrade_available(&root, &home), "DSV-02");
 
+        let pending = home.join("config/installation.pending.json");
+        fs::write(&pending, "{}").unwrap();
+        assert!(super::embedded_start(&root, &home, false).is_none());
+        write_build(&release, A);
+        let previous = home.join("releases/molis-work-0.1.0.previous");
+        fs::rename(&release, &previous).unwrap();
+        assert!(embedded_runtime_upgrade_available(&root, &home));
+        fs::rename(&previous, &release).unwrap();
+        fs::remove_file(&pending).unwrap();
+
         // Only the installer's own path for the version gives a build time; a missing one is still installed.
 
         for outside in [
@@ -1382,17 +1491,13 @@ mod start_wait_tests {
     use std::time::{Duration, Instant};
 
     const READY: &str = r#"{"status":"ok","desktop_tui":true}"#;
-    const STEP: Duration = Duration::from_secs(1);
-
-    /// The wait on a clock that moves only while it pauses, a second at a time: how it ended, and
-    /// after how long. `says` is what 4173 answers that far in.
     fn waited(mut says: impl FnMut(Duration) -> Option<Health>) -> (Wait, Duration) {
         let start = Instant::now();
         let clock = Cell::new(start);
         let wait = wait_for_web(
-            || says(clock.get() - start),
+            |_| says(clock.get() - start).map(|health| (4173, health)),
             || clock.get(),
-            || clock.set(clock.get() + STEP),
+            |pause| clock.set(clock.get() + pause),
             || false,
             || true,
         );
@@ -1404,12 +1509,61 @@ mod start_wait_tests {
     }
 
     #[test]
+    fn a_query_straddling_the_deadline_cannot_adopt_a_port() {
+        let start = Instant::now();
+        let clock = Cell::new(start);
+        for (overrun, expected) in [
+            (-1, Wait::Ready(4174, None)),
+            (0, Wait::TimedOut),
+            (60, Wait::TimedOut),
+        ] {
+            clock.set(start);
+            let result = wait_for_web(
+                |deadline| {
+                    assert_eq!(deadline, start + Duration::from_secs(20));
+                    if deadline - clock.get() > super::PROBE_INTERVAL {
+                        return None;
+                    }
+                    clock.set(start + Duration::from_millis((20_000 + overrun) as u64));
+                    ready().map(|answer| (4174, answer))
+                },
+                || clock.get(),
+                |pause| clock.set(clock.get() + pause),
+                || false,
+                || true,
+            );
+            assert_eq!(result, expected);
+        }
+    }
+
+    #[test]
+    fn a_successful_probe_cannot_win_over_exit_or_shutdown_during_io() {
+        for (stopping, expected) in [(false, Wait::Exited), (true, Wait::Stopped)] {
+            let answered = Cell::new(false);
+            let result = wait_for_web(
+                |_| {
+                    answered.set(true);
+                    ready().map(|answer| (4174, answer))
+                },
+                Instant::now,
+                |_| panic!("should not pause"),
+                || stopping && answered.get(),
+                || !answered.get(),
+            );
+            assert_eq!(result, expected);
+        }
+    }
+
+    #[test]
     fn a_slow_live_host_can_finish_before_the_resident_start_deadline() {
-        assert_eq!(waited(|_| ready()), (Wait::Ready, Duration::ZERO));
+        assert_eq!(
+            waited(|_| ready()),
+            (Wait::Ready(4173, None), Duration::ZERO)
+        );
         let at = Duration::from_secs(15);
         assert_eq!(
             waited(|elapsed| if elapsed >= at { ready() } else { None }),
-            (Wait::Ready, at)
+            (Wait::Ready(4173, None), at)
         );
         let limit = Duration::from_secs(20);
         assert_eq!(waited(|_| None), (Wait::TimedOut, limit));
@@ -1424,9 +1578,9 @@ mod start_wait_tests {
         for (stopping, expected) in [(false, Wait::Exited), (true, Wait::Stopped)] {
             assert_eq!(
                 wait_for_web(
-                    || None,
+                    |_| None,
                     Instant::now,
-                    || panic!("no more polling after exit"),
+                    |_| panic!("no more polling after exit"),
                     || stopping,
                     || false,
                 ),

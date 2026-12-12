@@ -10201,6 +10201,7 @@
     "workbench.native-service.molis-work-couldnt-finish-preparing": "Molis Work couldn’t finish preparing startup. Your data is safe — try reopening or reinstalling the app.",
     "workbench.native-service.molis-work-couldnt-finish-setting": "Molis Work couldn’t finish setting up its built-in components. Your data is safe — reopen or reinstall the app.",
     "workbench.native-service.molis-work-couldnt-start-local": "The local service could not start. Choose “Open log folder” from the Molis Work menu bar icon and check desktop-host.log.",
+    "workbench.native-service.installation-in-progress": "Molis Work is still installing. Reopen the app in a moment.",
     "workbench.native-service.molis-work-isnt-fully-installed": "Molis Work isn’t fully installed yet. Download and reinstall the app to continue.",
     "workbench.native-service.molis-work-quitting-so-startup": "Molis Work is quitting, so startup was canceled.",
     "workbench.native-service.molis-work-quitting-stopped-waiting": "Molis Work is quitting and stopped waiting for startup.",

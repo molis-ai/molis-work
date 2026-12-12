@@ -26,7 +26,14 @@ export function prepareMemoryHome(home: string, owner?: StorageOwner): boolean {
 /** An installer can leave its program files in place across a failed first start.
  * Only it has the validated installation pair. Normal Host opens keep the stricter preflight. */
 export function prepareMemoryForInstall(home: string, ownsInstallDirectories: (entries: readonly Dirent[]) => boolean): boolean {
-  if (!ownsInstallDirectories(readdirSync(home, { withFileTypes: true }))) return false;
+  // Acquiring and releasing storage ownership leaves its lock behind, even when
+  // the locked recheck rejected an interrupted first install. Only storage can
+  // classify those files. initializeMemoryForgetting repeats the check under lock.
+  const runtime = agentRuntimeDirectory(home);
+  const entries = readdirSync(home, { withFileTypes: true });
+  const remaining = entries.filter(entry => entry.name !== basename(runtime) || !entry.isDirectory());
+  if (!ownsInstallDirectories(remaining)) return false;
+  if (remaining.length !== entries.length && (hasStorageBusinessFiles(runtime) || !readdirSync(runtime).length)) return false;
   return preparePreferences(home, true, undefined, ownsInstallDirectories);
 }
 

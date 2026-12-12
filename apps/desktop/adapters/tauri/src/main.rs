@@ -1341,8 +1341,12 @@ fn main() {
     let service = WebServiceState::default();
     let state = service.clone();
     let (window_ready, window) = std::sync::mpsc::channel::<tauri::AppHandle>();
+    desktop_config::defer_startup_writes(&home);
     thread::spawn(move || {
         let started = start_molis_work_web(resource_dir.as_deref(), &state);
+        if let Err(error) = desktop_config::flush_startup_writes() {
+            eprintln!("{error}");
+        }
         let Ok(starting) = window.recv() else {
             stop_owned_web_service(&state);
             return;

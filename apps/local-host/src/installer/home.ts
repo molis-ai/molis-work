@@ -13,6 +13,7 @@ import { launcherSource } from "./home-launcher.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { isUninitializedInstall } from "./first-run.js";
 import { prepareMemoryForInstall } from "../memory/memory-initialization.js";
+import { beginRefresh, recoverRefresh } from "./home-refresh.js";
 
 /** First desktop launch uses the signed application's Web runtime while the CLI is not installed.
  * A populated or unexpected Home still has to pass the ordinary Host's preflight. */
@@ -39,6 +40,7 @@ export async function installMolisWorkHome(
   const projectDirectory = path.join(homeDirectory, "projects");
   const logsDirectory = path.join(homeDirectory, "logs");
   const installManifestPath = path.join(configDirectory, "installation.json");
+  await recoverRefresh(homeDirectory);
   const previous = await readInstalledRelease(homeDirectory);
   const previousInstall = previous?.installation ?? null;
   const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
@@ -47,6 +49,7 @@ export async function installMolisWorkHome(
   const removedPaths: string[] = [];
   const mutations: TextMutation[] = [];
   let promoted: PromotedRelease | null = null;
+  let refreshing = false;
   let initializedMemory = false;
 
   try {
@@ -61,11 +64,16 @@ export async function installMolisWorkHome(
       preservedPaths.push(releaseDirectory);
     } else {
       await runStep(options, "before_stage_release");
-      const stagingDirectory = path.join(releasesDirectory, `.staging-${releaseName}-${randomUUID()}`);
+      const id = randomUUID();
+      const stagingDirectory = path.join(releasesDirectory, `.staging-${releaseName}-${id}`);
       try {
         await createRelease(stagingDirectory, source, source.version);
         await runStep(options, "before_activate_release");
-        promoted = await promoteRelease(stagingDirectory, releaseDirectory, existingRelease !== "missing");
+        const backup = previousInstall?.version === source.version
+          ? await beginRefresh(homeDirectory, previousInstall, source.contentDigest, id) : undefined;
+        refreshing = backup !== undefined;
+        promoted = await promoteRelease(stagingDirectory, releaseDirectory, existingRelease !== "missing",
+          backup ? { backup, afterBackup: () => runStep(options, "after_backup_release") } : undefined);
         releaseChanged = true;
         writtenPaths.push(releaseDirectory);
       } catch (error) {
@@ -111,11 +119,18 @@ export async function installMolisWorkHome(
         mutations,
       );
       writtenPaths.push(installManifestPath);
+      await runStep(options, "after_write_install_manifest");
     } else {
       preservedPaths.push(installManifestPath);
     }
 
-    if (promoted?.backupDirectory) {
+    if (refreshing) {
+      // Commit is durable. A cleanup failure must never roll back the receipt
+      // after the old directory has already been retired.
+      mutations.length = 0;
+      promoted = null;
+      await recoverRefresh(homeDirectory);
+    } else if (promoted?.backupDirectory) {
       await fs.rm(promoted.backupDirectory, { recursive: true, force: true });
     }
 
@@ -135,7 +150,7 @@ export async function installMolisWorkHome(
     const status: MolisWorkHomeInstallStatus = releaseChanged
       ? existingRelease === "refreshable"
         ? "refreshed"
-        : promoted?.backupDirectory
+        : refreshing || promoted?.backupDirectory
           ? "repaired"
         : previousInstall
           ? "upgraded"
@@ -169,6 +184,7 @@ export async function installMolisWorkHome(
   } catch (error) {
     await rollbackTextMutations(mutations);
     if (promoted) await rollbackPromotedRelease(promoted);
+    if (refreshing) await recoverRefresh(homeDirectory);
     throw error;
   }
 }

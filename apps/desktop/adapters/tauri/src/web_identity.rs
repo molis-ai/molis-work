@@ -274,16 +274,37 @@ pub(crate) fn answer_with_timeout(total_budget: Duration) -> Result<Health, Stri
     result
 }
 
+/// Startup must not publish a lease or a PID until the caller has checked
+/// the clock and child state after I/O, including any negotiated spare port.
+pub(crate) fn startup_answer(port: u16, deadline: Instant) -> Result<Health, String> {
+    probe(port, &control_token()?, Some(deadline))
+}
+
+fn probe(port: u16, token: &str, deadline: Option<Instant>) -> Result<Health, String> {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let connect = Duration::from_millis(250);
+    let remaining = deadline.map_or(connect, |end| end.saturating_duration_since(Instant::now()));
+    if remaining.is_zero() {
+        return Err(refused_message());
+    }
+    let mut stream = TcpStream::connect_timeout(&address, remaining.min(connect))
+        .map_err(|_| refused_message())?;
+    let until = Instant::now() + Duration::from_millis(400);
+    prove_until(
+        &mut stream,
+        token,
+        &format!("127.0.0.1:{port}"),
+        deadline.map_or(until, |end| end.min(until)),
+    )
+}
+
 /// `/health` on a port not yet adopted: the address file's, proved before anything uses it.
 pub(crate) fn answer_at(port: u16) -> Result<Health, String> {
     let generation = LEASE_GENERATION.load(Ordering::Acquire);
     let mut proved_token: Option<String> = None;
     let result = (|| {
         let token = control_token()?;
-        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-        let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(250))
-            .map_err(|_| refused_message())?;
-        let answer = prove(&mut stream, &token, &format!("127.0.0.1:{port}"))?;
+        let answer = probe(port, &token, None)?;
         proved_token = Some(token);
         Ok(answer)
     })();

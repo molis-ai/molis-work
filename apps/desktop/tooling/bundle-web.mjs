@@ -13,8 +13,11 @@ const external = [
 export async function bundleDesktopWeb(runtime) {
   const entry = join(runtime, "dist/web/server.js");
   await build({
-    absWorkingDir: runtime, entryPoints: [entry], outfile: entry, allowOverwrite: true,
-    platform: "node", target: "node24", format: "esm", charset: "utf8", bundle: true,
+    // Keep dynamic imports as ESM. In a single file esbuild wraps even the
+    // statically shared graph in thousands of per-module initialization calls.
+    // All chunks stay beside the entry so relative resource URLs still resolve.
+    absWorkingDir: runtime, entryPoints: [entry], outdir: dirname(entry), allowOverwrite: true,
+    platform: "node", target: "node24", format: "esm", charset: "utf8", bundle: true, splitting: true,
     external, minifyWhitespace: true,
     // CommonJS dependencies still need Node's require for their built-in modules.
     banner: { js: "import { createRequire as __nodeRequire } from 'node:module'; const require = __nodeRequire(import.meta.url);" },

@@ -16,6 +16,7 @@ import { createServer, IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host';
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { say, textArgs } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host';
 import { createPersonalNativeSession, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER, changeMcpClientCredential } from '@molis-ai/molis-work-app-local-host';
 import { MolisWorkServer, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
@@ -402,15 +403,17 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
     const expectedStatus={configured:false,identity:null,accountChanged:false,ready:false,switching:false};
     const status=await fetch(`${origin}/api/personal/status`);
     assert.equal(status.status,200);
-    assert.deepEqual(await status.json(),{
+    const missingStatus=await status.json();
+    assert.deepEqual(missingStatus,{
       ...expectedStatus,configReason:'missing_env',
-      configHint:'当前环境还没有完成账号服务配置，请稍后再试或联系管理员检查配置。',
+      configHint:say.text({owner:'workbench',key:'common.error.account-config-missing-env'}),
     });
     const login=()=>fetch(origin+'/api/personal/login',{method:'POST',headers:{Origin:origin,'content-type':'application/json',
       'x-molis-work-control-token':'synthetic-control-token-0123456789abcdef','x-molis-work-idempotency-key':crypto.randomUUID()},body:'{}'});
     const missing=await login();
     assert.equal(missing.status,503);
-    assert.deepEqual(await missing.json(),{error:'当前环境还没有完成账号服务配置，请稍后再试或联系管理员检查配置。'});
+    assert.equal(missing.headers.get('set-cookie'),null);
+    assert.deepEqual(await missing.json(),{error:missingStatus.configHint});
     for(const malformed of ['{bad-json-test-private-value','[]','{}','null','{"foo":"bar"}']){
       process.env.MOLIS_WORK_ACCOUNT_CONFIG=malformed;
       const invalid=await fetch(`${origin}/api/personal/status`);
@@ -418,11 +421,12 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
       const invalidStatus=await invalid.json();
       assert.deepEqual(invalidStatus,{
         ...expectedStatus,configReason:'invalid_json',
-        configHint:'当前环境的账号服务配置格式无效，请联系管理员检查配置。',
+        configHint:say.text({owner:'workbench',key:'common.error.account-config-invalid-env'}),
       });
       assert.equal(Object.values(invalidStatus).includes(malformed),false);
       const invalidLogin=await login();
       assert.equal(invalidLogin.status,503);
+      assert.equal(invalidLogin.headers.get('set-cookie'),null);
       assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint});
     }
     delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
@@ -452,11 +456,16 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
-    const login=await fetch(origin+'/api/personal/login',{method:'POST',headers:{Origin:origin,'content-type':'application/json',
-      'x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-port-mismatch-001'},body:'{}'});
-    assert.equal(login.status,503);
-    assert.equal(login.headers.get('set-cookie'),null);
-    assert.deepEqual(await login.json(),{error:'登录需要使用本机端口 4173。请确认该端口未被其他服务占用，再重新打开 Molis Work。'});
+    for (const port of ['4173','4181']) {
+      const config=trialAccountConfig('https://auth.example.test',`http://127.0.0.1:${port}`);
+      process.env.MOLIS_WORK_ACCOUNT_CONFIG=JSON.stringify({...config,environmentKind:'TEST'});
+      const login=await fetch(origin+'/api/personal/login',{method:'POST',headers:{Origin:origin,'content-type':'application/json',
+        'x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':crypto.randomUUID()},body:'{}'});
+      assert.equal(login.status,503);
+      assert.equal(login.headers.get('set-cookie'),null);
+      const error=say.text({owner:'workbench',key:'common.error.account-callback-origin',args:textArgs({port})});
+      assert.deepEqual(await login.json(),{error});
+    }
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};

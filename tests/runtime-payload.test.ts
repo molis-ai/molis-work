@@ -116,6 +116,32 @@ test("real release payload installs offline, preserves vendor sources and ignore
     `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home,
       MOLIS_WORK_RELEASE_PROFILE: "dev", MINIMAX_API_KEY: "fixture-minimax", TYPESAFE_API_KEY: "fixture-typesafe" } });
     assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: { has_credential: false, source: "none" } });
+    // Start the relocated server after its source has gone. This exercises the same
+    // import.meta URLs, login page and prebuilt assets as the packaged desktop.
+    await exec(join(installed.release_directory, "runtime", "node"), ["--input-type=module", "-e", `
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      import { once } from "node:events";
+      import { createMolisWorkWebServer } from "./dist/web/server.js";
+      const server = createMolisWorkWebServer({ homeDirectory: process.env.MOLIS_WORK_HOME });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      try {
+        const url = "http://127.0.0.1:" + server.address().port;
+        assert.equal((await (await fetch(url + "/health")).json()).status, "ok");
+        const page = await fetch(url + "/");
+        assert.equal(page.status, 200);
+        assert.ok((await page.text()).includes("data-account-entry"));
+        const css = await fetch(url + "/assets/molis-work-arrival.css");
+        assert.equal(css.status, 200);
+        const sheet = readFileSync("./node_modules/@molis-ai/molis-work-app-local-host/dist/arrival.css", "utf8");
+        assert.ok(sheet.length > 0);
+        assert.equal(await css.text(), sheet);
+      } finally {
+        server.close();
+        await once(server, "close");
+      }
+    `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home } });
     assert.ok((await stat(join(installed.skill_directory, "molis-plugin-dev", "SKILL.md"))).isFile());
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

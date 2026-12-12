@@ -11,7 +11,7 @@ import { chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, readlink, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { installMolisWorkHome, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { installMolisWorkHome, prepareDesktopHome, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-app-local-host";
 
 const execFileAsync = promisify(execFile);
@@ -311,10 +311,32 @@ test("moving the first window before installation preserves desktop settings and
   });
 });
 
+test("embedded Web can serve the first window while the standalone program is still absent", async () => {
+  await withTemporaryDirectory(async directory => {
+    const home = join(directory, "d");
+    await withDesktopLock(home, async () => {
+      await mkdir(join(home, "logs"));
+      const log = join(home, "logs", "desktop-host.log");
+      await writeFile(log, "");
+      await prepareDesktopHome(home);
+      await assert.rejects(stat(join(home, "bin")), { code: "ENOENT" });
+      await verifyInstalledHome(home);
+      const ledger = homeSqlitePath(home, MEMORY_LEDGER_STORE);
+      const before = await readFile(ledger);
+      const sourceDirectory = await fixtureSource(directory, "1.0.0");
+      const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory });
+      assert.equal(installed.status, "installed");
+      assert.equal(installed.written_paths.includes(ledger), false);
+      assert.deepEqual(await readFile(ledger), before);
+      assert.ok((await stat(installed.launchers.web)).isFile());
+    });
+  });
+});
+
 test("desktop install refuses to seed memory over unknown files, links, or a used Home", async () => {
   await withTemporaryDirectory(async directory => {
     const sourceDirectory = await fixtureSource(directory, "1.0.0");
-    for (const name of ["unknown", "linked", "occupied", "not-socket", "project", "unknown-config", "linked-config", "home", "security"]) {
+    for (const name of ["unknown", "linked", "occupied", "not-socket", "project", "unknown-log", "unknown-config", "linked-config", "home", "security"]) {
       const homeDirectory = join(directory, name);
       const run = join(homeDirectory, "run");
       await mkdir(run, { recursive: true });
@@ -326,6 +348,10 @@ test("desktop install refuses to seed memory over unknown files, links, or a use
         await symlink(join(directory, "outside-lock"), lock);
       }
       if (name === "not-socket") await writeFile(join(run, "desktop.sock"), "");
+      if (name === "unknown-log") {
+        await mkdir(join(homeDirectory, "logs"));
+        await writeFile(join(homeDirectory, "logs", "notes.txt"), "keep");
+      }
       if (name === "unknown-config" || name === "linked-config") {
         await mkdir(join(homeDirectory, "config"));
         if (name === "unknown-config") await writeFile(join(homeDirectory, "config", "notes"), "keep");
@@ -336,6 +362,8 @@ test("desktop install refuses to seed memory over unknown files, links, or a use
         await mkdir(join(homeDirectory, "projects"));
         await writeFile(join(homeDirectory, "projects", "notes.txt"), "keep");
       }
+      await prepareDesktopHome(homeDirectory);
+      await assert.rejects(stat(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
       await installMolisWorkHome({ homeDirectory, sourceDirectory });
       await installMolisWorkHome({ homeDirectory, sourceDirectory });
       await assert.rejects(stat(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE)), { code: "ENOENT" });

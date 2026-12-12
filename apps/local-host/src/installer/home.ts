@@ -14,6 +14,15 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { isUninitializedInstall } from "./first-run.js";
 import { prepareMemoryForInstall } from "../memory/memory-initialization.js";
 
+/** First desktop launch uses the signed application's Web runtime while the CLI is not installed.
+ * A populated or unexpected Home still has to pass the ordinary Host's preflight. */
+export async function prepareDesktopHome(homeDirectory: string): Promise<void> {
+  await ensureDirectory(homeDirectory);
+  const previous = await readInstalledRelease(homeDirectory);
+  const embedded = previous?.release.node_runtime === "embedded" ? previous.installation : null;
+  prepareMemoryForInstall(homeDirectory, entries => isUninitializedInstall(homeDirectory, embedded, entries));
+}
+
 /** Installs App-owned files and initializes a new Home's memory prefs; external Runtime configuration is separate. */
 
 export async function installMolisWorkHome(

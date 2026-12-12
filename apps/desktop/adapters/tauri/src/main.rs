@@ -1332,6 +1332,8 @@ fn main() {
             None
         }
     };
+    // BLIND-02: read the login shell in parallel with native initialization.
+    let environment = thread::spawn(runtime_env::service_environment);
     native_language::init_from_home(&home);
     let app = tauri::Builder::default()
     .manage(WebServiceState::default())
@@ -1384,9 +1386,28 @@ fn main() {
       handle(invoke)
     })
     .setup(move |app| {
+      // B-02: overlap Host startup with WebKit. Only navigate after both are ready.
+      let (window_ready, window) = std::sync::mpsc::channel();
+      let starting = app.handle().clone();
+      thread::spawn(move || {
+        let state = starting.state::<WebServiceState>();
+        let resource_dir = starting.path().resource_dir().ok();
+        let started = web_service::start_with_environment(resource_dir.as_deref(), state.inner(), environment);
+        if window.recv().is_err() {
+          stop_owned_web_service(state.inner());
+          return;
+        }
+        let shown = starting.clone();
+        let _ = starting.run_on_main_thread(move || {
+          refresh_tray_quit_item(&shown);
+          show_molis_work_web(&shown, started);
+          start_web_health_monitor(shown.clone(), resource_dir);
+        });
+      });
       install_app_menu(app)?;
       build_main_window(app)?;
       install_molis_work_tray(app)?;
+      let _ = window_ready.send(());
       if let Some(instance) = instance {
         let handle = app.handle().clone();
         instance.listen(move || {
@@ -1405,19 +1426,6 @@ fn main() {
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
         eprintln!("Molis Work 热键未装上：{error}");
       }
-      // B-02: the window is up at once with its placeholder page; the local service is installed, started and waited for on a
-      // thread of its own, so the first frame never waits on it. The result comes back to the main thread to grant and navigate.
-      let starting = app.handle().clone();
-      thread::spawn(move || {
-        let resource_dir = starting.path().resource_dir().ok();
-        let started = start_molis_work_web(resource_dir.as_deref(), starting.state::<WebServiceState>().inner());
-        let shown = starting.clone();
-        let _ = starting.run_on_main_thread(move || {
-          refresh_tray_quit_item(&shown);
-          show_molis_work_web(&shown, started);
-          start_web_health_monitor(shown.clone(), resource_dir);
-        });
-      });
       Ok(())
     })
     .on_page_load(|window, payload| {

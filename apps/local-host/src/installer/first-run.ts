@@ -21,11 +21,14 @@ export function isUninitializedInstall(home: string, embedded: InstallManifest |
 
   // The placeholder window is interactive during installation. Moving or zooming it
   // can save desktop.json before the Host exists. Its contents belong to the desktop.
-  if (!root.some(entry => entry.name === "config")) return false;
-  const config = readdirSync(join(home, "config"), { withFileTypes: true });
+  const config = root.some(entry => entry.name === "config")
+    ? readdirSync(join(home, "config"), { withFileTypes: true }) : [];
   const settings = config.filter(entry => entry.name === "desktop.json");
   if (settings.length && (!settings[0].isFile() || lstatSync(join(home, "config", "desktop.json")).nlink !== 1)) return false;
-  if (!embedded) return root.length === 2 && config.length === 1 && settings.length === 1;
+  // The directly launched Host's standard streams are already open when it takes ownership.
+  if (root.some(entry => entry.name === "logs") && readdirSync(join(home, "logs"), { withFileTypes: true }).some(entry =>
+    !entry.isFile() || !["desktop-host.log", "desktop-host.log.1"].includes(entry.name))) return false;
+  if (!embedded) return root.every(entry => ["run", "config", "logs"].includes(entry.name)) && config.length === settings.length;
 
   // Retrying a first launch can find the installer already finished but no user storage
   // created. readInstalledRelease has checked the current installation and release pair.
@@ -34,8 +37,6 @@ export function isUninitializedInstall(home: string, embedded: InstallManifest |
   if (root.length !== directories.length || !root.every(entry => directories.includes(entry.name))) return false;
   if (readdirSync(join(home, "projects")).length) return false;
   if (config.length !== settings.length + 1 || !config.some(entry => entry.name === "installation.json" && entry.isFile())) return false;
-  if (readdirSync(join(home, "logs"), { withFileTypes: true }).some(entry =>
-    !entry.isFile() || !["desktop-host.log", "desktop-host.log.1"].includes(entry.name))) return false;
   const releases = readdirSync(join(home, "releases"), { withFileTypes: true });
   const program = join(home, embedded.release_path);
   if (releases.length !== 1 || releases[0].name !== basename(program) || !releases[0].isDirectory()) return false;

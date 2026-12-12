@@ -347,6 +347,10 @@ fn embedded_runtime_upgrade_available(resource_dir: &Path, home: &Path) -> bool 
 }
 
 fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), String> {
+    install_program(resource_dir, home, Stdio::null())
+}
+
+fn install_program(resource_dir: &Path, home: &Path, input: Stdio) -> Result<(), String> {
     let (source, node) = embedded_molis_work_source(resource_dir)
         .ok_or_else(|| text(words::SERVICE_SOME_MOLIS_WORK_FILES_ARE).to_string())?;
     let installer = source.join("dist").join("cli").join("main.js");
@@ -358,7 +362,7 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
         .arg("--source")
         .arg(&source)
         .arg("--json")
-        .stdin(Stdio::null())
+        .stdin(input)
         .output()
         .map_err(|error| {
             eprintln!("Embedded installer launch failed: {error}");
@@ -626,23 +630,95 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
         .ok_or_else(|| text(words::SERVICE_ALL_LOCAL_PORTS_MOLIS_WORK).to_string())
 }
 
-/// Brings the service on 4173 up and waits until it answers ready, at most 8 seconds after it is
-/// started.
+/// Called only for an eligible install/upgrade. An owned LaunchAgent always has a receipt
+/// (detectWebService). Preserve the synchronous update path for it and any running Host.
+fn embedded_start(resource_dir: &Path, home: &Path, healthy: bool) -> Option<(PathBuf, PathBuf)> {
+    if healthy
+        || !matches!(
+            fs::symlink_metadata(home.join("config/web-service.json")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        )
+    {
+        return None;
+    }
+    let (source, node) = embedded_molis_work_source(resource_dir)?;
+    let entry = source.join("dist/web/server.js");
+    entry.is_file().then_some((node, entry))
+}
+
+/// The CLI installation can outlive the first window. Pass its empty, exclusively locked file
+/// as stdin to the noninteractive installer, so a restart never launches a competing promotion.
+fn installation_lease(home: &Path) -> std::io::Result<Option<fs::File>> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(home.join("run/desktop-install.lock"))?;
+    let meta = lock.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.len() != 0 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: the descriptor is owned by the File and remains open in the child.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(lock));
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        return Ok(None);
+    }
+    Err(error)
+}
+
+fn install_after_start(resource_dir: PathBuf, home: PathBuf) {
+    thread::spawn(move || {
+        let lock = match installation_lease(&home) {
+            Ok(Some(file)) => file,
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Cannot coordinate desktop CLI installation: {error}");
+                return;
+            }
+        };
+        // Recheck after acquiring the lease: another launch may already have installed
+        // this build or a newer one. Failure leaves the running App intact and is retried.
+        if embedded_runtime_upgrade_available(&resource_dir, &home) {
+            if let Err(error) = install_program(&resource_dir, &home, Stdio::from(lock)) {
+                eprintln!("Desktop CLI installation failed: {error}");
+            }
+        }
+    });
+}
+
+/// Only a Host proved by this Home can become ready.
 pub(crate) fn start_molis_work_web(
     resource_dir: Option<&Path>,
     service_state: &WebServiceState,
 ) -> Result<(), String> {
+    start_with_environment(
+        resource_dir,
+        service_state,
+        thread::spawn(service_environment),
+    )
+}
+
+pub(crate) fn start_with_environment(
+    resource_dir: Option<&Path>,
+    service_state: &WebServiceState,
+    environment: thread::JoinHandle<std::collections::BTreeMap<String, String>>,
+) -> Result<(), String> {
     let home = molis_work_home();
-    // The login shell's values (proxy, CA, PATH: BLIND-02) take a login shell to read; read them beside the checks below rather
-    // than after them. They are only used when a service is spawned.
-    let environment = thread::spawn(service_environment);
     let mut bin = web_launcher(&home);
     adopt_endpoint_port(&home);
     let healthy_before = web_healthy();
     let had_installed_before = read_installed_program(&home).is_some();
-    let upgraded_runtime = if let Some(resource_dir) =
-        resource_dir.filter(|resource_dir| embedded_runtime_upgrade_available(resource_dir, &home))
-    {
+    let upgrade = resource_dir.filter(|dir| embedded_runtime_upgrade_available(dir, &home));
+    let direct = upgrade.and_then(|dir| embedded_start(dir, &home, healthy_before));
+    let upgraded_runtime = if let Some(resource_dir) = upgrade.filter(|_| direct.is_none()) {
         install_or_reuse_healthy(
             || install_embedded_molis_work(resource_dir, &home),
             || healthy_before && web_healthy(),
@@ -666,7 +742,7 @@ pub(crate) fn start_molis_work_web(
         }
         return Ok(());
     }
-    if !bin.is_file() {
+    if direct.is_none() && !bin.is_file() {
         if let Some(resource_dir) = resource_dir {
             // A first-run App can seed its self-contained Runtime. Existing installs are
             // only replaced above by a newer version or a later build of the same one, so an
@@ -675,7 +751,7 @@ pub(crate) fn start_molis_work_web(
             bin = web_launcher(&home);
         }
     }
-    if !bin.is_file() {
+    if direct.is_none() && !bin.is_file() {
         eprintln!("Molis Work launcher binary missing at {}", bin.display());
         return Err(text(words::SERVICE_MOLIS_WORK_ISNT_FULLY_INSTALLED).into());
     }
@@ -700,7 +776,13 @@ pub(crate) fn start_molis_work_web(
             (Stdio::null(), Stdio::null())
         }
     };
-    let mut command = Command::new(&bin);
+    let mut command = if let Some((node, entry)) = &direct {
+        let mut bundled = Command::new(node);
+        bundled.arg(entry).arg("--desktop-bootstrap");
+        bundled
+    } else {
+        Command::new(&bin)
+    };
     command.args(["--home", home.to_str().unwrap_or_default()]);
     configure_web_service_environment(&mut command, environment.join().unwrap_or_default(), &home);
     let child = command
@@ -714,7 +796,11 @@ pub(crate) fn start_molis_work_web(
             text(words::SERVICE_MOLIS_WORK_COULDNT_START_LOCAL).to_string()
         })?;
     replace_owned_web_child(service_state, child)?;
-    wait_for_owned_web(service_state, expected_port)
+    wait_for_owned_web(service_state, expected_port)?;
+    if let Some(dir) = upgrade.filter(|_| direct.is_some()) {
+        install_after_start(dir.to_path_buf(), home);
+    }
+    Ok(())
 }
 
 fn configure_web_service_environment(
@@ -821,6 +907,48 @@ mod embedded_runtime_version_tests {
 
     const A: &str = "2026-11-19T07:42:18.353Z";
     const B: &str = "2026-11-19T07:49:40.943Z";
+
+    #[test]
+    fn eligible_upgrade_can_start_embedded_unless_a_live_or_managed_host_needs_sync() {
+        let dir = scratch("first-web");
+        let root = dir.join("molis-work-runtime");
+        let home = dir.join("data");
+        for file in ["runtime/node", "dist/cli/main.js", "dist/web/server.js"] {
+            let file = root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, []).unwrap();
+        }
+        assert!(super::embedded_start(&dir, &home, true).is_none());
+        let web = super::embedded_start(&dir, &home, false).unwrap();
+        assert_eq!(
+            web,
+            (root.join("runtime/node"), root.join("dist/web/server.js"))
+        );
+        fs::create_dir_all(home.join("config")).unwrap();
+        fs::write(home.join("config/web-service.json"), []).unwrap();
+        assert!(super::embedded_start(&dir, &home, false).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_second_desktop_cannot_compete_with_a_still_running_cli_installation() {
+        let home = scratch("install-lease");
+        fs::create_dir_all(home.join("run")).unwrap();
+        let lease = super::installation_lease(&home).unwrap().unwrap();
+        // Keep the child alive on a pipe until the parent has tried to reacquire the lock.
+        // The child is now the only process with an open descriptor for the lease.
+        let mut child = std::process::Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::from(lease))
+            .spawn()
+            .unwrap();
+        assert!(super::installation_lease(&home).unwrap().is_none());
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert!(super::installation_lease(&home).unwrap().is_some());
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn only_missing_or_newer_embedded_runtimes_install() {

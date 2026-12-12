@@ -1,5 +1,5 @@
 import { datasetDisplayTitle } from "../display-title.js";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { datasetContent } from "../contract.js";
 import type { Dataset, DatasetPage } from "./types.js";
 
@@ -46,36 +46,18 @@ export async function backToList(page: DatasetPage): Promise<void> {
   await page.loadList();
 }
 
-/** Pins the table as a fixed version. Publication may have reached Artifact storage before association failed. */
+/** A pin leaves the editor's read version and any later edits alone. */
 export async function pinFixed(page: DatasetPage, wanted: string): Promise<void> {
   const { s } = page;
   const id = wanted || s.selected?.id;
   if (!id) return;
   if (s.selected && s.selected.id === id) await page.save();
   if (!page.scope.alive) return;
-  const record = s.selected?.id === id ? s.selected : s.records.find((item) => item.id === id);
-  if (!record) return;
-  let payload: { dataset: Dataset; artifact: { version: number } };
-  try {
-    payload = await page.request("POST", urlOf(page, id, "/promote"), {});
-  } catch (error) {
-    if (isAbort(error)) throw error;
-    // Publication may have committed before the reply was lost: show what the table holds now.
-    const fresh = await page.request<Reply>("GET", urlOf(page, id)).catch(() => null);
-    if (page.scope.alive && fresh && s.selected?.id === id) {
-      s.read = fresh.dataset;
-      page.remember(fresh.dataset, false);
-    }
-    await page.loadList().catch(() => {});
-    throw error;
-  }
-  page.placed({ verb: "versioned", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id }, artifact: payload.artifact,
-    note: uiText.text("dataset.fixed.done-note", { version: payload.artifact.version }) });
+  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", urlOf(page, id, "/promote"), {});
+  page.scope.assertCurrent();
+  page.placed({ verb: "versioned", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id }, artifact: payload.artifact,
+    note: uiText.text("dataset.fixed.done-note", { version: payload.ordinal }) });
   await page.loadList();
-  if (page.scope.alive && payload.dataset && s.selected && s.selected.id === payload.dataset.id) {
-    s.read = payload.dataset;
-    page.remember(payload.dataset, false);
-  }
 }
 
 /** Adds a column from the prompt box: by its name, or named by the model. */

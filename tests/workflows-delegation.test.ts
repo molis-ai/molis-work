@@ -114,9 +114,11 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   // Installing grants every declared permission (install means grant); individual permissions are enforced lazily by platform services on use (P1-34 / Decision 70 & 87).
   // Decision 87 A2 / U-01: reading Feed stations requires an explicit `feed:read` declaration on the delegating plugin.
   const required = workflowsManifest.permissions.map(item => item.permission).sort();
-  assert.deepEqual(required, ["actions:delegate", "feed:read", "model:invoke", "storage:private", "workflows:read", "workflows:write"]);
-  // The plugin holds nothing of what any other station or step needs (besides `model:invoke` for handoffs and `feed:read` under U-01): those belong to the caller (W5-01-WORKFLOWS-03).
-  for (const permission of [...FEED_PERMISSIONS.filter(item => item !== "model:invoke" && item !== "feed:read"), "projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
+  assert.deepEqual(required, ["actions:delegate", "artifact:write", "feed:read", "model:invoke", "storage:private", "workflows:read", "workflows:write"]);
+  // The write grant belongs to pinning a workflow definition. No station or step gets to use it.
+  assert.deepEqual(workflowsManifest.actions!.filter(d => d.action.permissions.includes("artifact:write")).map(d => d.capability_id),
+    ["workflows.definition.pin"]);
+  for (const permission of [...FEED_PERMISSIONS.filter(item => item !== "model:invoke" && item !== "feed:read" && item !== "artifact:write"), "projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
 
   const database: PluginDatabase = { get: () => null, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };
   const directory: PluginActionDirectory = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("nothing is reached while starting"); }, check: async () => {} };
@@ -144,13 +146,13 @@ test("W5-01-WORKFLOWS-01 a project runs the plugin, and every Workflows action i
   const views = (await s.client.discover(s.agent())).filter(view => view.capability_id.startsWith("workflows."));
   assert.deepEqual(
     views.map(view => view.capability_id).sort(),
-    Object.values(workflowsActions).filter(definition => definition.action.audiences.includes("agent")).map(definition => definition.capability_id).sort(),
+    workflowsManifest.actions!.filter(definition => definition.action.audiences.includes("agent")).map(definition => definition.capability_id).sort(),
   );
   assert.ok(views.every(view => view.provider.provider_id === WORKFLOWS_PLUGIN_ID), "the provider identity did not change with the move");
   const personViews = (await s.client.discover({
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: WORKFLOWS_ACTION_PERMISSIONS,
   })).filter((view: ActionView) => view.capability_id.startsWith("workflows."));
-  assert.deepEqual(personViews.map((view: ActionView) => view.capability_id).sort(), Object.values(workflowsActions).map(definition => definition.capability_id).sort());
+  assert.deepEqual(personViews.map((view: ActionView) => view.capability_id).sort(), workflowsManifest.actions!.map(definition => definition.capability_id).sort());
   assert.ok(personViews.some((view: ActionView) => view.capability_id === workflowsActions.retry.capability_id), "user discovery includes user-only workflows.instances.retry");
   assert.ok(personViews.every((view: ActionView) => view.provider.provider_id === WORKFLOWS_PLUGIN_ID));
   assert.equal((await s.call("GET", "/workflows")).status, 200);

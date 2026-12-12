@@ -27,8 +27,6 @@ export function installStatus(page: PptPage): void {
     el.statusEl.className = "mw-status mw-status--" + (s.saveError ? "blocked" : "quiet");
     el.statusEl.dataset.mwState = stateOf();
     el.statusEl.textContent = uiText.text("ppt.slides.count", { count: (record.slides || []).length }) + " · " + wordOf();
-    el.pendingNote.hidden = !record.publication_pending;
-    el.pendingNote.textContent = record.publication_pending ? uiText.text("ppt.fixed.pending-note") : "";
     if (s.selected && s.selected.id === record.id) page.publishContext();
   };
 

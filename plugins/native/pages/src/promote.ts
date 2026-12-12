@@ -45,5 +45,5 @@ export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id
 
 export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {
   if (version.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || version.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION) return null;
-  return pagesContentOf(await fixed.readJson(version.version_uuid));
+  return pagesContentOf(await fixed.readJson(version.version_uuid, PAGES_ARTIFACT_TYPE_ID));
 }

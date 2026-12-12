@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { createDatasetActionHandlers, DATASET_ACTION_PERMISSIONS, DATASET_DATABASE, DATASET_PLUGIN_ID, datasetActions, datasetManifest,
+  DatasetStore, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
+import { DATASET_ARTIFACT_TYPE_ID, DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "@molis-ai/molis-work-plugin-dataset/contract";
+
+const content = { title: "", description: "  原文\n  ", columns: [{ name: "值", type: "text" }, { name: "值", type: "number" }], rows: [["A, B", "001"]] };
+
+/** The fixed version is served at the plugin boundary. The Dataset action, its receipt and its transaction are real. */
+function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
+  const db = openTestSqlite(":memory:");
+  t.after(() => { db.close(); });
+  db.exec(DATASET_DATABASE.schema);
+  const store = new DatasetStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => db.prepare(sql).run(...params),
+  }, "project", run => db.transaction(run).immediate());
+  const service = new ActionService();
+  const action = datasetActions.artifactContinue;
+  const handlers = createDatasetActionHandlers({ ...ownDatasetStores(run => run(store)), modelAvailability: () => ({ available: true }),
+    fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
+  service.registerProvider({ provider: { provider_id: DATASET_PLUGIN_ID, title: "Dataset", kind: "plugin", project_id: "project" },
+    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id) });
+  const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: DATASET_PLUGIN_ID, actions: service.discover(caller),
+    invoke: (ref, input, who) => service.invoke(who, ref, input) }] });
+  const version_uuid = randomUUID();
+  const copy = (who = caller, uuid = version_uuid, inline?: unknown) => harness.actions.invoke(who, { capability_id: datasetManifest.push!.kinds[0]!.continue_action }, {
+    request_id: "save", artifact: { version_uuid: uuid, ...(inline ? { content_kind: "inline", payload: inline } : { content_kind: "reference", content_ref: uuid }), artifact_type_id: DATASET_ARTIFACT_TYPE_ID, availability: "available" },
+  });
+  return { db, store, copy, caller, version_uuid };
+}
+
+test("Dataset refuses a broken row, and a failed receipt leaves no partial table or stale request", async t => {
+  let value = { ...content, rows: [["one cell missing"]] };
+  const { db, store, copy } = fixture(t, async () => value);
+  await assert.rejects(copy(), { code: "dataset.invalid" });
+  assert.deepEqual(store.list(), []);
+  await assert.rejects(copy(undefined, undefined, content), { code: "dataset.invalid" });
+  assert.deepEqual(store.list(), []);
+  value = content;
+  db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON dataset_receipts BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
+  await assert.rejects(copy(), { message: "receipt rejected" });
+  assert.deepEqual(store.list(), []);
+  db.exec("DROP TRIGGER fail_receipt");
+  await copy();
+  const first = store.list()[0]!;
+  const table = store.get(first.id);
+  assert.deepEqual([table.title, table.description, table.columns.map(c => [c.name, c.type]), table.columns.map(c => table.rows[0]!.cells[c.id])],
+    ["", "  原文\n  ", [["值", "text"], ["值", "number"]], ["A, B", "001"]]);
+  await assert.rejects(copy(undefined, randomUUID()), { code: "dataset.conflict" });
+  assert.deepEqual(store.list(), [first]);
+});
+
+test("Dataset refuses a late save if authority changes while the fixed version is being read", async t => {
+  const started = Promise.withResolvers<string>(), result = Promise.withResolvers<unknown>();
+  const { store, copy, caller, version_uuid } = fixture(t, async uuid => { started.resolve(uuid); return result.promise; });
+  let allowed = true;
+  const waiting = copy({ ...caller, assert_authority_current() {
+    if (!allowed) throw new ActionError("actions.forbidden", "revoked");
+  } });
+  assert.equal(await started.promise, version_uuid);
+  allowed = false;
+  result.resolve(content);
+  await assert.rejects(waiting, { code: "actions.forbidden" });
+  assert.deepEqual(store.list(), []);
+  await copy();
+  assert.equal(store.list()[0]?.description, content.description);
+});
+
+test("Dataset keeps a wide copy small enough to edit through the table save route", async t => {
+  const columns = Array.from({ length: 64 }, (_, i) => ({ name: String(i), type: "text" }));
+  const cells = columns.map(column => column.name);
+  const { store, copy } = fixture(t, async () => ({ ...content, columns, rows: Array(3000).fill(cells) }));
+  await copy();
+  const table = store.get(store.list()[0]!.id);
+  assert.equal(table.rows[2999]!.cells[table.columns[63]!.id], "63");
+  assert.ok(datasetSaveBodyBytes({ ...table, title: "编辑后的预算" }) <= DATASET_TABLE_BODY_BYTES);
+});

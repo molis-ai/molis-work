@@ -8,7 +8,7 @@ test("Images standard MCP generates and retrieves real bytes, then preserves the
   let client = await connect("a");
   const names = (await client.listTools()).tools.map(tool => tool.name).filter(name => name.startsWith("images."));
   // Generating is unavailable until a service exists.
-  assert.equal(names.length, 11);
+  assert.ok(!names.includes("images.jobs.start"));
   for (const version of ["v1", "v2", "v3", "v4"]) assert.ok(!names.includes(`images.jobs.start__${version}`));
   assert.equal(providerCalls(), 0);
   for (const name of ["get", "list", "cancel"]) {
@@ -24,8 +24,7 @@ test("Images standard MCP generates and retrieves real bytes, then preserves the
   const connection = await saveConnection();
   client = await connect("a");
   const configured = (await client.listTools()).tools.map(tool => tool.name).filter(name => name.startsWith("images."));
-  assert.equal(configured.length, 12, "the saved service makes generating available");
-  assert.ok(configured.includes("images.jobs.start"));
+  assert.deepEqual(configured.sort(), [...names, "images.jobs.start"].sort(), "the saved service makes generating available");
   assert.ok(!configured.includes("images.jobs.start__v2"));
   assert.ok(!configured.includes("images.jobs.start__v3"));
   assert.equal((await client.callTool({ name: "images.jobs.start__v3", arguments: {} })).isError, true, "the superseded generation contract cannot be invoked");

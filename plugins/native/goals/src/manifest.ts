@@ -53,7 +53,7 @@ export const goalsManifest: PluginManifest = {
   prompts: goalsPrompts,
   plugin_uuid: GOALS_PLUGIN_ID,
   name: "Goals", name_text: { key: "goals.directory.name" },
-  summary: "Set goals, move work forward, and keep the results.", summary_text: { key: "goals.directory.summary" },
+  summary: "Set goals, propose steps, track progress and link source materials and deliverables. The person decides which proposals to accept.", summary_text: { key: "goals.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Every permission is required and written out here. The first four are what its actions ask of the caller

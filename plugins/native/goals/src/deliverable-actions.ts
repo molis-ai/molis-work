@@ -56,7 +56,7 @@ const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "s
 export const goalsDeliverableActions = {
   add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. Repeats return the same record. Assistant, Coding, workflow and MCP callers must give a reason and only propose the link for the person's confirmation at closure.", "local_write",
     addInput, object({ deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Unlinks a deliverable or declines a proposed one while keeping the artifact itself. Only you can remove a confirmed deliverable.", "local_write",
+  remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
   list: reading(goalAction<Page<GoalDeliverable>>()("goals.deliverables.list", "目标的交付物", "Lists confirmed artifact deliverables and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
   pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Pin the current material as a new artifact version and link it as a goal deliverable. The source remains editable. Calls on the person's behalf create a proposal for confirmation.", "local_write",
@@ -76,7 +76,7 @@ export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: s
 export const goalsArtifactInputActions = {
   add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. Repeats return the same record. Assistant, Coding, workflow and MCP callers must give a reason and only propose the link for the person's confirmation.", "local_write",
     addInput, object({ input: deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Unlinks an artifact input or declines a proposed one while keeping the artifact itself. Only you can remove a confirmed input.", "local_write",
+  remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
   list: reading(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "Lists confirmed artifact inputs and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */

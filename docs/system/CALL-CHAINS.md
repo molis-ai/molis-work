@@ -480,3 +480,28 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | 5 | 收尾 | 页面调 `skills.settings.set`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 
 **守住它的用例**：`tests/skill-workshop.test.ts`、`tests/skill-save-lifecycle.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-workshop.test.ts` 的「the try's own action call is recorded as a trial」。
+
+## 14. 界面文字取词与报错链（2026-12-12 补，决定 97）
+
+界面上给人看的每句话都从它主人的词典取；写法规则见[代码质量规范第 9 节](CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
+
+### 14.1 链 A：取词与格式化
+
+| # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 写词 | 平台词典 `apps/workbench/resources/locales`、插件的 `locales/<语言>.json`、语言登记 `languages.json` | 编号 → 各语言的整句，参数用 `{名字}` 空位 | 只认自己前缀；跨主人只开放 `common.*` | 缺译、参数不一致由翻译检查拦 | — |
+| 2 | 取词 | 开发包 `@molis-ai/molis-work-plugin-sdk/ui` 的 `t` / `say`，参数 `listArg` / `dateArg` / `numberArg` | 完整编号 + 参数 → 当前语言的句子；列表、日期、数字按显示时的语言排版 | 语言由平台给，代码不判断语言 | 找不到键显示规定的后备，记一条问题 | `ui.text_*` 问题码 |
+| 3 | 插件名 | 宿主 `pluginNameWords`（`packages/ui-host`）；跨进程用 `plugin_text` | 插件清单的 `name_text` → 当前语言的名字，填进平台句子的 `{plugin}` | 名字只用来显示，选目标与权限只看 `plugin_uuid` | 没给译名用原名；插件没装或停用时说没有可接手的插件 | — |
+
+**守住它的用例**：`tests/ui-text-tools.test.ts`、`tests/plugin-sample.e2e.test.ts`、`tests/plugin-english-name-declaration.test.ts`。
+
+### 14.2 链 B：报错给人看的话
+
+| # | 环节 | 归谁 | 输入 → 输出 | 身份与权限 | 失败时 | 事件与记录 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 抛错 | 插件或宿主用 `defineErrorCodes` | `ActionError(code, 英文说明, { kind, details, text_key, text_args })` | `text_key` 只能是自己前缀或共用拒绝句（`pluginMayNameTextKey`） | — | — |
+| 2 | 转响应 | 开发包 `actionErrorResponse` | → `{ error, code, text_key?, text_args?, details }` | — | 没有自己话的失败写 `actions.execution_failed` + `common.error.internal` | — |
+| 3 | 出口 | `apps/local-host/src/ui-error-words.ts`（`localizeActionErrorResponse`、`localizeWebErrorBody`） | 词条编号 → 按错误码找 `common.error.*` → 通用句 | 插件词条只认宿主实际调用的那个插件，错误体自称的归属不算 | 过渡：没有词条的旧报错仍判断语言、可能原样显示，`104-2` 删 | 响应带诊断编号 `diagnostic_id` |
+| 4 | 排错 | 宿主日志 `host-log.ts`、「设置 › 诊断」 | 错误码 + 诊断编号 → 对应日志行 | 日志只记键，不记原文 | — | `call_id` |
+
+**守住它的用例**：`tests/action-error-model.test.ts`、`tests/host-pages-error-model.test.ts`、`tests/security-invariants-plugin-install.test.ts`。

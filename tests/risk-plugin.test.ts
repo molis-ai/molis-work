@@ -493,6 +493,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
         id: RISK_PLUGIN_ID,
         actions: [
           makeView(riskActions.create),
+          makeView(riskPresentationActions[0]),
           makeView(riskActions.setStatus),
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
@@ -545,6 +546,11 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     likelihood: "medium",
   }) as { risk: RiskRecord };
   const at = new Date(Date.now() + 3_600_000).toISOString();
+
+  const severity = await harness.boundActions.invoke(riskPresentationActions[0], {
+    subjects: [{ kind: "risk", id: risk.risk_id }], fields: ["severity"],
+  });
+  assert.deepEqual(severity.items[0]?.values?.severity, { key: "risk.presentation.severity-high" });
 
   const first = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
   assert.equal(first.review.state, "scheduled");

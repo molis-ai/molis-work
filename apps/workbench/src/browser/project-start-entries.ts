@@ -48,10 +48,10 @@ export function mountStartEntries(host: StartHost) {
       starts.forEach((target, index) => {
         const key = owner + ":start:" + index;
         controls.set(key, { owner_plugin_id: owner, target });
-        const button = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, title: homeWord("start-new"),
+        const button = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1, title: homeWord("workbench.home.start-new"),
           className: "mw-btn mw-btn--secondary mw-btn--sm mw-btn--icon mw-btn--icon-only rail-start", innerHTML: icon("edit") });
         button.dataset.railStart = key;
-        button.setAttribute("aria-label", homeNamedWord("start-new-in", name));
+        button.setAttribute("aria-label", homeNamedWord("workbench.home.start-new-in", name));
         ops.prepend(button);
       });
     }
@@ -85,10 +85,10 @@ export function mountStartEntries(host: StartHost) {
     host.close();
     try {
       const result = await host.read<StartResult>("/click", control, request.signal);
-      if (result.kind === "stage" && !navigate(result)) host.receipt(homeWord("navigation-failed"));
-      else if (result.kind === "invoked" && !(result.stage && navigate(result.stage))) host.receipt(homeWord(result.retry_open ? "open-failed" : "created"));
+      if (result.kind === "stage" && !navigate(result)) host.receipt(homeWord("workbench.home.navigation-failed"));
+      else if (result.kind === "invoked" && !(result.stage && navigate(result.stage))) host.receipt(homeWord(result.retry_open ? "workbench.home.open-failed" : "workbench.home.created"));
     } catch {
-      host.receipt(homeWord("navigation-failed"));
+      host.receipt(homeWord("workbench.home.navigation-failed"));
     } finally {
       if (clicking === request) clicking = null;
     }

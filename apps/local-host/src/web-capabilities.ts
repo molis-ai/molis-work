@@ -32,6 +32,16 @@ export async function projectActionLocaleReaders(
   return readers;
 }
 
+const SYSTEM_LIBRARY_TITLES: Readonly<Record<string, string>> = {
+  "system.account/account.tenant.leave": "workbench.capability-library.system-account--account-tenant-leave.title",
+  "system.account/account.tenant.update": "workbench.capability-library.system-account--account-tenant-update.title",
+  "system.home/home.events.read": "workbench.capability-library.system-home--home-events-read.title",
+  "system.placement/placement.link": "workbench.capability-library.system-placement--placement-link.title",
+  "system.placement/placement.unlink": "workbench.capability-library.system-placement--placement-unlink.title",
+  "system.project-workspaces/projects.directories.get": "workbench.capability-library.system-project-workspaces--projects-directories-get.title",
+  "system.connectors/connectors.project_mcp.usages": "workbench.capability-library.system-connectors--connectors-project_mcp-usages.title",
+} as const;
+
 /**
  * Resolve localized action titles, descriptions, provider names and destination buttons (`intake` / `attach` `verb_text`) from `*_text`
  * declarations, falling back to capability-library keys and raw fields.
@@ -83,11 +93,11 @@ export function resolveActionLibraryWords(
     if (view.action.title_text !== undefined) {
       titles.set(view, resolveManifestText(owner, view.action.title, view.action.title_text, resolve));
     } else if (useLibraryKeyTitles && reader) {
-      const scope = kind === "system" ? provider_id.replaceAll(".", "-") + "--" : "";
-      const baseKey = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-")}`;
+      const key = kind === "system" ? SYSTEM_LIBRARY_TITLES[`${provider_id}/${view.capability_id}`]
+        : `${reader.textOwner.prefix}.capability-library.${view.capability_id.replaceAll(".", "-")}.title`;
       const selected = locale ? reader.pack(locale) : null;
       const fallback = reader.pack(reader.default);
-      const message = selected?.messages[`${baseKey}.title`] ?? fallback?.messages[`${baseKey}.title`];
+      const message = key && (selected?.messages[key] ?? fallback?.messages[key]);
       if (typeof message === "string" && localeMessageArguments(message).length === 0) titles.set(view, message);
     }
     if (view.action.description_text !== undefined) {

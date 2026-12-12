@@ -119,7 +119,10 @@ const SECTIONS = [
 
 type Declared = (typeof SECTIONS)[number];
 /** The page a section is drawn by. */
-export type PlatformSettingsPage = Declared extends infer S ? S extends { readonly page: infer P extends string } ? P : S extends { readonly id: infer I extends string } ? I : never : never;
+type SectionPage<S extends Declared> = S extends { readonly page: infer P extends string } ? P : S["id"];
+export type PlatformSettingsPage = SectionPage<Declared>;
+type SectionHelp<S extends Declared> = S extends { readonly help: infer H extends string } ? H : SectionPage<S>;
+export type PlatformSettingsHelpId = SectionHelp<Declared> | ProjectSettingsPage | "judgment-rules";
 /** A section with its own row in the directory. */
 export type ListedSettingsSection = PlatformSettingsSection & { readonly row: NonNullable<PlatformSettingsSection["row"]> };
 

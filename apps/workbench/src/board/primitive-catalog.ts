@@ -223,7 +223,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
       { value: "system", label: t.text("workbench.client-render.system"), current: true, attrs: { "data-theme-option": "system" } },
     ],
   });
-  const word = (key: string) => escapeHtml(boardSay(`workbench.catalog-board.studio.${key}`));
+  const word = (key: string) => escapeHtml(boardSay(key));
   const colors = renderToggleGroup({
     label: boardSay("workbench.catalog-board.studio.skin"),
     items: [
@@ -275,15 +275,15 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   <script>try { if (sessionStorage.getItem("mw-board-skin") === "workbench") delete document.body.dataset.uiSkin; } catch {}</script>
   ${renderIconSprite()}
   <header class="mw-catalog-top">
-    <button type="button" data-catalog-browse aria-label="${word("open")}">${icon("sidebar")}</button>
+    <button type="button" data-catalog-browse aria-label="${word("workbench.catalog-board.studio.open")}">${icon("sidebar")}</button>
     <h1><a href="${catalogPageHref(lang)}">Molis <span>Work</span> <b>${t("workbench.primitive-catalog.component-board")}</b></a></h1>
     <div class="mw-catalog-top__tools">
-      ${page !== "overview" ? `<button type="button" data-board-notes aria-pressed="false" aria-label="${word("annotate")}">${icon("tune")}<span>${word("annotate")}</span></button>` : ""}
-      <button type="button" data-catalog-search aria-label="${word("search")}" aria-keyshortcuts="Meta+K Control+K /">${icon("search")}<span>${word("search")}</span><kbd>⌘ K</kbd></button>
+      ${page !== "overview" ? `<button type="button" data-board-notes aria-pressed="false" aria-label="${word("workbench.catalog-board.studio.annotate")}">${icon("tune")}<span>${word("workbench.catalog-board.studio.annotate")}</span></button>` : ""}
+      <button type="button" data-catalog-search aria-label="${word("workbench.catalog-board.studio.search")}" aria-keyshortcuts="Meta+K Control+K /">${icon("search")}<span>${word("workbench.catalog-board.studio.search")}</span><kbd>⌘ K</kbd></button>
       <button type="button" popovertarget="board-language" aria-label="${escapeHtml(say("workbench.primitive-catalog.language"))}">${icon("globe")}</button>
       <div id="board-language" class="mw-board-options" popover>${languages}</div>
       <button type="button" popovertarget="board-colors" aria-label="${escapeHtml(say("workbench.primitive-catalog.theme"))}">${icon("moon")}${icon("sun")}</button>
-      <div id="board-colors" class="mw-board-options" popover>${themes}<span>${word("skin")}</span>${colors}</div>
+      <div id="board-colors" class="mw-board-options" popover>${themes}<span>${word("workbench.catalog-board.studio.skin")}</span>${colors}</div>
     </div>
   </header>
   ${catalog}

@@ -12,12 +12,21 @@ import type { ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
 import { isShelfFailure, shelfErrors } from "../index.js";
 
-const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
+const ACTION_TEXT = {
+  "search-entries": ["shelf.action.search-entries.title", "shelf.action.search-entries.description"],
+  "clipboard-search-entries": ["shelf.action.clipboard-search-entries.title", "shelf.action.clipboard-search-entries.description"],
+  "subject-read": ["shelf.action.subject-read.title", "shelf.action.subject-read.description"],
+  "documents-read": ["shelf.action.documents-read.title", "shelf.action.documents-read.description"],
+  "files-entries": ["shelf.action.files-entries.title", "shelf.action.files-entries.description"],
+  "files-content": ["shelf.action.files-content.title", "shelf.action.files-content.description"],
+} as const;
+
+const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof typeof ACTION_TEXT): ActionDefinition<I, O> => ({
   ...definition,
   action: {
     ...definition.action,
-    title_text: { key: `shelf.action.${slug}.title` },
-    description_text: { key: `shelf.action.${slug}.description` },
+    title_text: { key: ACTION_TEXT[slug][0] },
+    description_text: { key: ACTION_TEXT[slug][1] },
   },
 });
 

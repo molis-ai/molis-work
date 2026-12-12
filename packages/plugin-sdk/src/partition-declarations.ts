@@ -151,8 +151,8 @@ function pushProblems({ push: value, actions, artifacts }: PartitionDeclarationF
     if (entry.local_refs !== undefined) {
       if (!Array.isArray(entry.local_refs)
         || entry.local_refs.some(ref => !isRecord(ref) || only(ref, ["path", "on_push"]).length || typeof ref.path !== "string" || !PUSH_POINTER_PATTERN.test(ref.path)
-          || (ref.on_push !== "strip" && ref.on_push !== "remap"))) {
-        problems.push(`${at}：local_refs 每项写 path（如 /folder_id）与 on_push（strip 或 remap）`);
+          || ref.on_push !== "strip")) {
+        problems.push(`${at}：local_refs 每项写 path（如 /folder_id）与 on_push（只有 strip）`);
       }
     }
   }

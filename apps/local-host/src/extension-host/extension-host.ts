@@ -117,9 +117,9 @@ class HostCall {
   /** Run a call the plugin made back, in this call's Host context. */
   run<T>(body: () => T): T { return this.#context(() => calling.run(this, body)); }
 
-  /** A nested callback (e.g. a savepoint) still runs inside its enclosing invocation. */
+  /** Whether this call runs inside `owner`'s: a callback in it (a savepoint), or an action it called that called back into the plugin. */
   belongsTo(owner: HostCall): boolean {
-    for (let call: HostCall | undefined = this; call && call.channel === this.channel && call.invocation === this.invocation; call = call.#parent) {
+    for (let call: HostCall | undefined = this; call; call = call.#parent) {
       if (call === owner) return true;
     }
     return false;

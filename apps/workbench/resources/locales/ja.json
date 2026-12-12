@@ -1666,6 +1666,7 @@
     "workbench.assistant-notice.open": "開く",
     "workbench.assistant-notice.open-named": "「{title}」を開く",
     "workbench.assistant-notice.plugin-review": "プラグイン通知：確認待ち{count}件",
+    "workbench.assistant-notice.publish-unfinished": "アシスタントによる「{title}」の「{project}」への公開はまだ完了していません。自動で続けます",
     "workbench.assistant-notice.published": "アシスタントが「{title}」を「{project}」に公開しました",
     "workbench.assistant-notice.reminder": "リマインダー（{source} · {at}）：{title}",
     "workbench.assistant-notice.reminder-interrupted": "{source}のタスクが中断しました（{at}）：{title}",

@@ -3,7 +3,7 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { defineSubjectContextAction } from "../platform/action-subjects.js";
 import type { FileContent } from "../platform/file-sources.js";
-import type { PushPublishInput, PushPublishResult, PushReference, PushReferenceVersion, PushTarget } from "../platform/push-publication.js";
+import type { PushPublishInput, PushPublishResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "../platform/push-publication.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 export const PLACEMENT_PROVIDER_ID = "system.placement";
@@ -201,11 +201,11 @@ export const publishingActions = {
     input_schema: object({ subject: subjectRef, to_partition_ids: { type: "array", minItems: 1, items: projectRef }, enable_plugin: { type: "boolean" } }, ["subject", "to_partition_ids"]),
     output_schema: object({ publication: publicationView, targets: { type: "array", items: object({ partition_id: projectRef, reference_id: { type: ["string", "null"] }, error_code: { type: ["string", "null"] } }) } }) } } as ActionDefinition<PushPublishInput, PushPublishResult>,
   targets: { capability_id: "placement.publish.targets", operation: "query", action: { ...read, audiences: ["user"],
-    title: "发布到了哪里", description: "列出个人空间里一个对象的各版发布到了哪些项目、是否已撤回；只读。",
-    input_schema: object({ subject: subjectRef }), output_schema: object({ targets: { type: "array", items: object({ partition_id: projectRef, reference_id: uuidText, publication: publicationView, state: { enum: ["published", "withdrawn"] }, settled: { type: "boolean" } }) } }) } } as ActionDefinition<{ subject: { kind: string; id: string } }, { targets: PushTarget[] }>,
+    title: "发布到了哪里", description: "列出个人空间里一个对象的各版发布到了哪些项目、是否已撤回，以及发布之后原件改过没有；只读。",
+    input_schema: object({ subject: subjectRef }), output_schema: object({ targets: { type: "array", items: object({ partition_id: projectRef, reference_id: uuidText, publication: publicationView, state: { enum: ["published", "withdrawn"] }, settled: { type: "boolean" } }) }, changed: { type: ["boolean", "null"] } }) } } as ActionDefinition<{ subject: { kind: string; id: string } }, { targets: PushTarget[]; changed: boolean | null }>,
   withdraw: { capability_id: "placement.publish.withdraw", operation: "command", action: { ...write,
     title: "撤回发布的一版", description: "从所有项目收回发布的这一版：项目里不能再打开它，只留下当时的标题、类型和时间；已经另存的内容不受影响。撤回后不能恢复，可以重新发布。",
-    input_schema: object({ version_uuid: uuidText }), output_schema: object({ withdrawn: { type: "array", items: projectRef }, unfinished: { type: "array", items: projectRef } }) } } as ActionDefinition<{ version_uuid: string }, { withdrawn: string[]; unfinished: string[] }>,
+    input_schema: object({ version_uuid: uuidText }), output_schema: object({ withdrawn: { type: "array", items: projectRef }, unfinished: { type: "array", items: object({ partition_id: projectRef, readable: { type: "boolean" } }) } }) } } as ActionDefinition<{ version_uuid: string }, PushWithdrawResult>,
   references: { capability_id: "placement.references", operation: "query", action: { ...read,
     title: "发布给这个项目的内容", description: "列出本人从个人空间发布给这个项目的内容、现在用的是哪一版、有没有新版或已撤回；不读取正文。",
     input_schema: object({ project_id: projectRef }), output_schema: object({ references: { type: "array", items: referenceView } }) } } as ActionDefinition<{ project_id: string }, { references: PushReference[] }>,

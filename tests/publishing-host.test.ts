@@ -6,7 +6,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference, openAssetBlob } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -53,7 +53,10 @@ test("a document published to a project opens there, gets a new version, is save
   assert.equal(references.length, 1);
   assert.ok(!JSON.stringify([references, opened]).includes(document.id), "the project is not told which document it is");
 
+  const changed = async () => (await me.invoke(publishingActions.targets, { subject })).changed;
+  assert.equal(await changed(), false);
   await edit("第二版正文");
+  assert.equal(await changed(), true, "the original says something else than what was published");
   const second = await publish(a.project_id);
   assert.match((await me.invoke(publishingActions.open, here)).file.data, /第一版正文/u, "it stays on the version it had");
   assert.equal((await me.invoke(publishingActions.reference, here)).reference.state, "newer_available");
@@ -127,7 +130,11 @@ test("an installed package publishes the same way: large content whole, a new ve
   await assert.rejects(me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-2" }), { code: "placement.publish_plugin_off" });
   await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid });
   await assert.rejects(me.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
+  // An object with no revision of its own can be told apart from what was published, and a read under way stops with the withdrawal.
+  assert.equal((await me.invoke(publishingActions.targets, { subject: { kind: PACKAGE_NOTE_KIND, id: "note-1" } })).changed, true);
+  const reader = openAssetBlob({ homeDirectory: h.home, permissions: () => h.host.permissions!.service }, { ...person, project_id: project.project_id, audience: "agent", principal: { kind: "assistant" } }, first.publication.version.asset_uuid);
   assert.equal((await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid })).file.data.length, JSON.stringify({ text: long }).length, "the other version stays");
+  await assert.rejects(async () => { for await (const _ of reader.stream()) await me.invoke(publishingActions.withdraw, { version_uuid: first.publication.version.asset_uuid }); }, { code: "actions.forbidden" });
 });
 
 test("what the Assistant publishes is told to the person, with the project by name", async t => {
@@ -167,4 +174,13 @@ test("a Goal related to a reference keeps it when the reference moves to a new v
   const gone = await goals.invoke(publishingActions.subject, { subject_id: reference_id });
   assert.deepEqual([gone.title, gone.content], ["方案", ""], "withdrawn, only what it was called remains");
   assert.deepEqual(await related(), [target]);
+});
+
+test("a copy being saved stops with the call that asked for it", async t => {
+  const { a, me, publish, at } = await fixture(t);
+  const sent = await publish(a.project_id), here = { project_id: a.project_id, reference_id: sent.targets[0]!.reference_id! };
+  const before = (await at(a).invoke(pagesActions.list, {})).items.length, call = new AbortController();
+  call.abort();
+  await assert.rejects(me.invoke(publishingActions.saveCopy, { ...here, request_id: randomUUID() }, { signal: call.signal, beforeEffect: async () => call.signal.throwIfAborted() }), { name: "AbortError" });
+  assert.equal((await at(a).invoke(pagesActions.list, {})).items.length, before);
 });

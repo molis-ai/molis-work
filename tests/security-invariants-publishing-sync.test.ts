@@ -5,7 +5,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID as P
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { artifactSyncSelection, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { referenceIdOf } from "@molis-ai/molis-work-service-placement";
+import { publishingRows, referenceIdOf } from "@molis-ai/molis-work-service-placement";
 import { withPartitionLibrary } from "../apps/local-host/dist/publishing-record.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
@@ -54,7 +54,10 @@ test("a version published on one device opens on the other, and a withdrawal the
   assert.equal(reference!.reference_id, sent.targets[0]!.reference_id);
   assert.match((await b.open(reference!.reference_id)).file.data, /第一版正文/u, "this device gave the read itself, from the personal space's record");
 
-  await b.me.invoke(publishingActions.withdraw, { version_uuid: sent.publication.version.asset_uuid });
+  // What the person sees of the original on this device names the version, and is what they withdraw by.
+  const { targets } = await b.me.invoke(publishingActions.targets, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id } });
+  assert.deepEqual(targets.map(target => [target.partition_id, target.state]), [[b.project, "published"]]);
+  await b.me.invoke(publishingActions.withdraw, { version_uuid: targets[0]!.publication.version.asset_uuid });
   await b.sync(); await a.sync();
   assert.equal((await a.references())[0]!.state, "withdrawn");
   await assert.rejects(a.open(reference!.reference_id), { code: "placement.publish_withdrawn" });
@@ -96,7 +99,7 @@ test("S-publishing PUB-07 a reference arriving with a project opens nothing of t
   const lineage = "bbbbbbbb-bbbb-5bbb-8bbb-bbbbbbbbbbbb", reference_id = referenceIdOf(lineage, a.project), at = "2026-12-12T00:00:00.000Z";
   // Someone who can write the project names the person's unpublished version in it.
   withPartitionLibrary(a.home, a.project, true, db => {
-    db.prepare("INSERT INTO push_references VALUES (?, ?, ?, ?, ?, ?)").run(reference_id, lineage, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND, artifact.version_uuid, at);
+    db.prepare("INSERT INTO push_references VALUES (?, ?, ?, ?, ?, NULL)").run(reference_id, lineage, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND, artifact.version_uuid);
     db.prepare("INSERT INTO push_reference_versions VALUES (?, ?, ?, ?, NULL)").run(reference_id, artifact.version_uuid, JSON.stringify({ title: "看看这个", type: "pages.document", at }), at);
   });
   await a.sync(); await b.sync();
@@ -104,4 +107,21 @@ test("S-publishing PUB-07 a reference arriving with a project opens nothing of t
   await assert.rejects(b.open(reference_id), { code: "placement.reference_unreadable" });
   await assert.rejects(b.me.invoke(publishingActions.saveCopy, { project_id: b.project, reference_id, request_id: "copy-1" }), { code: "placement.reference_unreadable" });
   assert.equal(b.device.host.permissions!.service.assetPublishing.readable(b.project, artifact.version_uuid), false);
+});
+
+test("a choice made on one device stands, also when the other registers the versions late", async t => {
+  const { a, b } = await devices(t);
+  const { document } = await a.personal.invoke(pagesActions.create, { title: "方案", body: body("第一版正文") });
+  const first = await a.publish(document.id), here = { project_id: a.project, reference_id: first.targets[0]!.reference_id! };
+  const { document: current } = await a.personal.invoke(pagesActions.get, { id: document.id });
+  await a.personal.invoke(pagesActions.update, { id: document.id, body: body("第二版正文"), read_version: current.version });
+  const second = await a.publish(document.id);
+  // This device hears only what was published, and registers the versions itself, after the choice was made.
+  const personal = withPartitionLibrary(a.home, PERSONAL, false, db => [first, second].map(sent => publishingRows(db).target(a.project, sent.publication.version.asset_uuid)!));
+  await a.me.invoke(publishingActions.choose, { ...here, version_uuid: second.publication.version.asset_uuid });
+  withPartitionLibrary(b.home, PERSONAL, true, db => { for (const row of personal) publishingRows(db).putTarget(row); });
+  assert.equal(await b.device.host.placement!.publishing.settle(), 0);
+  assert.equal((await b.references())[0]!.version.asset_uuid, first.publication.version.asset_uuid, "no one has chosen here yet");
+  await a.sync(); await b.sync(); await a.sync(); await b.sync();
+  for (const side of [a, b]) assert.equal((await side.references())[0]!.version.asset_uuid, second.publication.version.asset_uuid);
 });

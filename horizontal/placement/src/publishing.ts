@@ -1,17 +1,20 @@
-import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ActionSubjectContext, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { setImmediate } from "node:timers/promises";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
-import { publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
+import { lineageIdOf, publishingReferences, publishingTargets, type PublishingDatabase } from "./publishing-store.js";
 
 /** The plugin that publishes a kind, and the three of its actions that do it (`push.kinds` in its Manifest). */
 export interface PublishingPlugin {
   readonly plugin_uuid: string;
   readonly preview_action: string;
   readonly continue_action: string;
+  /** Whether a version still says what the object says, when its type declares it (`artifacts.produces[].compare`). */
+  readonly compare_action: string | null;
 }
 
 /** A version as a project opens it: the owner's own preview, or the content as it was kept where the owner does not answer (`generic`). */
@@ -55,8 +58,8 @@ export interface PublishingPorts {
   derived(object: PlacedObject, from: PushDerivedFrom): void;
   /** Tells the pages of the partitions whose publishing changed. */
   changed(partitionIds: readonly string[]): void;
-  /** Keeps a record of a publishing the Assistant did and tells the person. */
-  published(caller: ActionExecutionContext, publication: PushPublication, partitionIds: readonly string[]): void;
+  /** Keeps a record of a publishing the Assistant did and tells the person, also where it is recorded but not finished yet. */
+  published(caller: ActionExecutionContext, publication: PushPublication, projects: readonly { readonly partition_id: string; readonly finished: boolean }[]): void;
   now(): Date;
 }
 
@@ -82,7 +85,7 @@ export class PublishingService {
     if (!publisher) throw publishingErrors.publish_not_supported("这类内容还不能发布到项目");
     const ready: string[] = [], results = new Map<string, PushPublishTargetResult>();
     for (const partition of partitions) {
-      const error = await this.unready(caller, partition, publisher.plugin_uuid, input.enable_plugin === true);
+      const error = await this.unready(caller, partition, publisher.plugin_uuid, input.enable_plugin === true).catch(failed);
       if (error) results.set(partition, { partition_id: partition, reference_id: null, error_code: error }); else ready.push(partition);
     }
     if (!ready.length) throw new ActionError([...results.values()][0]!.error_code!, "选中的项目现在都不能接收这份内容");
@@ -92,42 +95,48 @@ export class PublishingService {
     await caller.beforeEffect();
     // Asked again: the switch may have been turned off while the plugin was fixing the version (C-09).
     if (ready.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("发布权限已收回，内容没有发布");
-    const targets = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => ready.map(partition => publishingTargets(db).publish(partition, publication, caller.audit_actor_id ?? caller.actor_id)));
+    const targets = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => {
+      this.assertNotWithdrawn(db, publication.version.asset_uuid);
+      return ready.map(partition => publishingTargets(db).publish(partition, publication, caller.audit_actor_id ?? caller.actor_id));
+    });
     for (const target of targets) {
-      let error_code: string | null = null;
-      try { await this.carryOut(target, caller); }
-      catch (error) { error_code = error instanceof ActionError ? error.code : "placement.publish_unfinished"; }
+      const error_code = await this.carryOut(target, caller).then(() => null, failed);
       results.set(target.partition_id, { partition_id: target.partition_id, reference_id: target.reference_id, error_code });
     }
     this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...ready]);
-    if (!isDirectHuman(caller)) this.ports.published(caller, publication, ready);
+    if (!isDirectHuman(caller)) this.ports.published(caller, publication, ready.map(partition => ({ partition_id: partition, finished: results.get(partition)!.error_code === null })));
     return { publication, targets: partitions.map(partition => results.get(partition)!) };
   }
 
-  /** Every version of this object that went somewhere, newest first: what 「发布新版」 starts from and what the original shows. */
-  targets(object: { readonly kind: string; readonly id: string }): PushTarget[] {
+  /**
+   * Every version of this object that went somewhere, newest first, and whether the object now says something else than the newest one still
+   * published (`changed`, as its owner compares them; null when there is none, or the owner cannot say).
+   */
+  async targets(object: { readonly kind: string; readonly id: string }): Promise<{ targets: PushTarget[]; changed: boolean | null }> {
     const publisher = this.ports.publisher(object.kind);
-    return !publisher ? [] : this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => {
-      const targets = publishingTargets(db), lineage = targets.lineageOf({ owner: publisher.plugin_uuid, ...object });
-      return lineage === null ? [] : targets.ofLineage(lineage);
-    });
+    if (!publisher) return { targets: [], changed: null };
+    const targets = this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).ofLineage(lineageIdOf(this.ports.spaceId(), { owner: publisher.plugin_uuid, ...object })));
+    const newest = targets.find(target => target.state === "published")?.publication;
+    const compare = newest && publisher.compare_action && await this.ownerAction(PERSONAL_SPACE_PROJECT_ID, publisher, publisher.compare_action);
+    if (!compare) return { targets, changed: null };
+    const artifact = versionRecord(newest, { artifact_id: newest.lineage_id, partition_id: PERSONAL_SPACE_PROJECT_ID, subject: object });
+    const { state } = await compare.client.invoke(compare.caller, compare.action, { artifact }) as ArtifactCompareResult;
+    return { targets, changed: state === "changed" ? true : state === "same" ? false : null };
   }
 
   /** Takes one version back from every project it went to. Copies already saved there are their own objects and stay. */
-  async withdraw(caller: ActionExecutionContext, versionUuid: string): Promise<{ withdrawn: string[]; unfinished: string[] }> {
+  async withdraw(caller: ActionExecutionContext, versionUuid: string): Promise<PushWithdrawResult> {
     if (!isDirectHuman(caller)) throw publishingErrors.publish_not_allowed("只有本人可以撤回发布");
     await caller.beforeEffect();
     const targets = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).withdraw(versionUuid, this.ports.now().toISOString()));
     if (!targets.length) throw publishingErrors.reference_missing("这一版没有发布到任何项目");
     // Every project loses the read before anything else is tidied, so one that fails does not leave another reading.
-    const unfinished = new Set<string>(), finish = async (partition: string, step: Promise<void>) => {
-      try { await step; } catch { unfinished.add(partition); }
-    };
-    for (const target of targets) await finish(target.partition_id, this.ports.grants.withdraw(target.partition_id, versionUuid, caller));
-    for (const target of targets) await finish(target.partition_id, this.carryOut(target));
+    const readable = new Set<string>(), unfinished = new Set<string>();
+    for (const { partition_id } of targets) await this.ports.grants.withdraw(partition_id, versionUuid, caller).catch(() => { readable.add(partition_id); });
+    for (const target of targets) await this.carryOut(target).then(() => { readable.delete(target.partition_id); }, () => { unfinished.add(target.partition_id); });
     const partitions = targets.map(target => target.partition_id);
     this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...partitions]);
-    return { withdrawn: partitions.filter(partition => !unfinished.has(partition)), unfinished: [...unfinished] };
+    return { withdrawn: partitions.filter(partition => !unfinished.has(partition)), unfinished: [...unfinished].map(partition_id => ({ partition_id, readable: readable.has(partition_id) })) };
   }
 
   references(partitionId: string): PushReference[] { return this.ports.read(partitionId, db => publishingReferences(db, partitionId).list()); }
@@ -154,10 +163,9 @@ export class PublishingService {
 
   /** Opens the version the reference points at, or another one published here, read-only through its owner. */
   async open(caller: ActionExecutionContext, partitionId: string, referenceId: string, versionUuid?: string): Promise<OpenedPublication> {
-    const { reference, version } = this.offered(partitionId, referenceId, versionUuid);
-    const owner = await this.ownerAction(partitionId, reference, "preview_action");
-    const artifact = versionRecord(reference, version);
-    if (owner) return { reference, version, generic: false, file: await owner.client.invoke(this.during(owner.caller, caller), owner.action, { artifact }) as FileContent };
+    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.preview_action);
+    if (owner) return { reference, version, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
     const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
     return { reference, version, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
       ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
@@ -174,11 +182,11 @@ export class PublishingService {
 
   /** The project's own object made from a version; from here on the two have nothing to do with each other. The same request makes one. */
   async saveCopy(caller: ActionExecutionContext, partitionId: string, referenceId: string, requestId: string, versionUuid?: string): Promise<{ object: PlacedObject; title: string; open: PlacementOpen }> {
-    const { reference, version } = this.offered(partitionId, referenceId, versionUuid);
-    const owner = await this.ownerAction(partitionId, reference, "continue_action");
+    const { reference, version, publisher, artifact } = this.offered(partitionId, referenceId, versionUuid);
+    const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.continue_action);
     if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
     await caller.beforeEffect();
-    const { open } = await owner.client.invoke(this.during(owner.caller, caller), owner.action, { artifact: versionRecord(reference, version), request_id: requestId }) as ArtifactContinueResult;
+    const { open } = await owner.client.invoke(owner.caller, owner.action, { artifact, request_id: requestId }) as ArtifactContinueResult;
     const object = { kind: reference.kind, id: open.id, project_id: partitionId };
     this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid });
     this.ports.changed([partitionId]);
@@ -192,52 +200,74 @@ export class PublishingService {
     if (!version) throw publishingErrors.reference_missing("这条引用没有这一版");
     if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("发布人已撤回这一版");
     if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("这一版没有发布到这个项目，或还没同步到这台电脑");
-    return { reference, version };
+    const publisher = this.ports.publisher(reference.kind);
+    return { reference, version, publisher: publisher?.plugin_uuid === reference.version.owner ? publisher : null,
+      // The project's plugin is told of the original by its lineage only.
+      artifact: versionRecord(version, { artifact_id: referenceId, partition_id: partitionId, subject: { kind: reference.kind, id: reference.lineage_id } }) };
   }
 
-  private async ownerAction(partitionId: string, reference: PushReference, role: "preview_action" | "continue_action") {
-    const publisher = this.ports.publisher(reference.kind);
-    if (publisher?.plugin_uuid !== reference.version.owner) return null;
+  private async ownerAction(partitionId: string, publisher: PublishingPlugin, capabilityId: string) {
     const { client, caller } = await this.ports.scope(partitionId);
-    const view = (await client.discover(caller)).find(item => item.capability_id === publisher[role] && item.provider.plugin_id === publisher.plugin_uuid && item.availability.available);
+    const view = (await client.discover(caller)).find(item => item.capability_id === capabilityId && item.provider.plugin_id === publisher.plugin_uuid && item.availability.available);
     return view ? { client, caller, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } } : null;
   }
-
-  private during(owner: PlacementScope["caller"], caller: ActionExecutionContext) { return { ...owner, beforeEffect: caller.beforeEffect }; }
 
   /**
    * Carries out what the personal space records and this device has not done: a publishing or withdrawal cut short here, or one made on
    * another of the person's devices. Each on its own; one that cannot be done now stays for the next pass. Returns how many stay.
    */
   async settle(): Promise<number> {
-    const waiting = this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).unsettled()), touched = new Set<string>();
-    let left = 0;
+    const waiting = this.waiting(), done: PushTarget[] = [];
     for (const target of waiting) {
-      try { await this.carryOut(target); touched.add(target.partition_id); } catch { left += 1; }
+      // Each opens libraries: the Host answers others in between, also when a new device receives everything at once.
+      await setImmediate();
+      await this.reach(target).then(() => { done.push(target); }, () => undefined);
     }
-    if (touched.size) this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...touched]);
-    return left;
+    if (done.length) {
+      this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).settled(done));
+      this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...new Set(done.map(target => target.partition_id))]);
+    }
+    return waiting.length - done.length;
   }
 
   /** What `settle` would carry out, as it is recorded now: a new publishing or withdrawal reads differently. */
   unsettled(): string[] {
-    return this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).unsettled())
-      .map(({ partition_id, publication, state }) => JSON.stringify([partition_id, publication.version.asset_uuid, state]));
+    return this.waiting().map(({ partition_id, publication, state }) => JSON.stringify([partition_id, publication.version.asset_uuid, state]));
+  }
+
+  /** What is recorded and not done here. A publishing to a project this device does not have waits for the project, not for another try. */
+  private waiting(): PushTarget[] {
+    const here = new Map<string, boolean>(), has = (partition: string) => {
+      if (!here.has(partition)) here.set(partition, this.ports.target(partition) !== null);
+      return here.get(partition)!;
+    };
+    return this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).unsettled()).filter(target => target.state === "withdrawn" || has(target.partition_id));
   }
 
   private async carryOut(target: PushTarget, caller?: ActionExecutionContext): Promise<void> {
+    await this.reach(target, caller);
+    this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).settled([target]));
+  }
+
+  /** Gives the project what is recorded, or takes it back. Every step can be asked again. */
+  private async reach(target: PushTarget, caller?: ActionExecutionContext): Promise<void> {
     const { partition_id, reference_id, publication: { version } } = target, now = () => this.ports.now().toISOString();
     const references = (work: (references: ReturnType<typeof publishingReferences>) => void) =>
       this.ports.write(partition_id, db => work(publishingReferences(db, partition_id)));
     if (target.state === "published") {
       this.ports.grants.allow(partition_id, version.asset_uuid, caller);
-      references(project => project.register(target, now()));
+      references(project => project.register(target));
     } else {
       await this.ports.grants.withdraw(partition_id, version.asset_uuid);
       this.ports.withdrawVersion(PERSONAL_SPACE_PROJECT_ID, version.owner, version.asset_uuid, now());
-      references(project => project.withdraw(reference_id, version.asset_uuid, now()));
+      // A project deleted for good, or never here, has no reference to mark; the read is gone all the same.
+      if (this.ports.target(partition_id)) references(project => project.withdraw(reference_id, version.asset_uuid, now()));
     }
-    this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).settled(target));
+  }
+
+  private assertNotWithdrawn(db: PublishingDatabase, versionUuid: string): void {
+    // The owner's record may still have to be marked, so the same content can come back as this version for a moment.
+    if (publishingTargets(db).isWithdrawn(versionUuid)) throw publishingErrors.publish_withdrawn("这一版刚撤回，还在处理，请稍后再发布");
   }
 
   /** Why this project cannot take it, as an error code; null once it can. */
@@ -258,25 +288,22 @@ export class PublishingService {
     if (!facts || facts.ref.owner !== owner || facts.object.kind !== subject.kind || facts.object.id !== subject.id || facts.withdrawn_at !== null) {
       throw publishingErrors.publish_version_mismatch("插件给出的固定版本与要发布的内容不符，没有发布");
     }
-    const lineage_id = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => {
-      const targets = publishingTargets(db);
-      // Withdrawn, with the owner's record still to be marked: the same content would come back as this version.
-      if (targets.isWithdrawn(versionUuid)) throw publishingErrors.publish_withdrawn("这一版刚撤回，还在处理，请稍后再发布");
-      return targets.lineage(this.ports.spaceId(), { owner, ...facts.object });
-    });
-    return { lineage_id, kind: subject.kind, version: facts.ref, published_at: this.ports.now().toISOString() };
+    return { lineage_id: lineageIdOf(this.ports.spaceId(), { owner, ...facts.object }), kind: subject.kind, version: facts.ref, published_at: this.ports.now().toISOString() };
   }
 }
 
-/** A published version in the shape a plugin's preview and continue actions take: its original is named only by its lineage. */
-function versionRecord(reference: PushReference, { version, published_at }: PushReferenceVersion): ArtifactVersionRecord {
+const failed = (error: unknown): string => (error instanceof ActionError ? error.code : "placement.publish_unfinished");
+
+/** A published version in the shape a plugin's preview, compare and continue actions take; `subject` is what that reader may know of the original. */
+function versionRecord({ version, published_at }: Pick<PushPublication, "version" | "published_at">,
+  at: { readonly artifact_id: string; readonly partition_id: string; readonly subject: { readonly kind: string; readonly id: string } }): ArtifactVersionRecord {
   const { snapshot, asset_uuid, owner } = version, sha256 = snapshot.sha256 ?? "";
   return {
-    version_uuid: asset_uuid, artifact_id: reference.reference_id, version: snapshot.ordinal ?? 1, project_id: reference.partition_id,
+    version_uuid: asset_uuid, artifact_id: at.artifact_id, version: snapshot.ordinal ?? 1, project_id: at.partition_id,
     artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, producer_binding_signature: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     content_kind: "reference", payload: null, content_ref: asset_uuid, content_digest: `sha256:${sha256}`, size_bytes: snapshot.size ?? 0, metadata: {}, scope: "personal",
     availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null, created_by: LOCAL_PERSON_ACTOR_ID, created_at: published_at,
-    archived_at: null, archived_by: null, origin: { kind: "pinned", subject: { kind: reference.kind, id: reference.lineage_id }, revision: sha256 },
+    archived_at: null, archived_by: null, origin: { kind: "pinned", subject: { ...at.subject }, revision: sha256 },
     title: snapshot.title, media_type: snapshot.media_type ?? "application/json", trace: [],
   };
 }

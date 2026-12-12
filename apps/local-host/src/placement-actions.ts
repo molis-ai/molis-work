@@ -13,6 +13,7 @@ import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis
 import { openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { liveObservation } from "./observation-live.js";
+import { placementCallPorts } from "./placement-call.js";
 import { surfacePlacementCallPorts } from "./placement-surface-call.js";
 
 
@@ -122,20 +123,24 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       .record({ fact: "home.placement_carry_settle", outcome: pass.failed ? "failed" : pass.left < pass.pending ? "succeeded" : "no_action",
         stage: "settle", occurred_at: pass.started_at, detail: { pending: pass.pending, left: pass.left } });
   } });
-  const publishing = createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope: servicePorts.scope, ledger,
-    published: (caller, publication, partitionIds) => {
+  const publishingIn = (scope: PlacementPorts["scope"]) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope, ledger,
+    published: (caller, publication, projects) => {
       liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
         .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,
-          detail: { version_uuid: publication.version.asset_uuid, projects: partitionIds.length } });
+          detail: { version_uuid: publication.version.asset_uuid, projects: projects.length, unfinished: projects.filter(project => !project.finished).length } });
       void servicePorts.spaces().then(spaces => raisePublishedNotices(ports.homeDirectory, { version_uuid: publication.version.asset_uuid, title: publication.version.snapshot.title },
-        spaces.filter(space => partitionIds.includes(space.project_id)))).catch((error: unknown) => hostLog.warn("placement", "published_notice_failed", error));
+        projects.map(({ partition_id, finished }) => ({ project_id: partition_id, finished, title: spaces.find(space => space.project_id === partition_id)?.title ?? partition_id })))).catch((error: unknown) => hostLog.warn("placement", "published_notice_failed", error));
     } });
+  const publishing = publishingIn(servicePorts.scope);
   // The same for a publishing cut short here, or one another of the person's devices recorded: one pass at a time, again after a while.
   const canPublish = () => !closed && hasPersonalLibrary(ports.homeDirectory);
   const settling = new CarrySettling({ pendingCarryRecords: () => (canPublish() ? publishing.unsettled() : []), settleCarries: async () => (canPublish() ? publishing.settle() : 0) },
-    { isClosed: () => closed, settled: pass => { if (pass.failed || pass.left) hostLog.warn("placement", "publishing_unsettled", null, { pending: pass.pending, left: pass.left }); } });
+    { isClosed: () => closed, retry: true, settled: pass => { if (pass.failed || pass.left) hostLog.warn("placement", "publishing_unsettled", null, { pending: pass.pending, left: pass.left }); } });
   const settlePublishing = () => { if (!closed) settling.kick(); };
-  const stopArrivals = onPublishingArrived(ports.homeDirectory, partitionId => { keptVersionsChanged(pluginPagesFor(ports.homeDirectory), partitionId); settlePublishing(); });
+  const stopArrivals = onPublishingArrived(ports.homeDirectory, partitionIds => {
+    for (const partitionId of partitionIds) keptVersionsChanged(pluginPagesFor(ports.homeDirectory), partitionId);
+    settlePublishing();
+  });
   const settleCarries = () => { if (!closed) carrying.kick(); };
   const forCall = (caller: Parameters<ActionHandlerBinding["handle"]>[0]) => {
     settleCarries();
@@ -154,7 +159,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
     { ...placementAttachActions.targets, handle: async (caller, input) => { const value = input as { project_id: string; object: PlacedObject } & PlacementTargetPage; return { kinds: await forCall(caller).attachTargets(value.project_id, value.object, value) }; } },
     { ...placementAttachActions.attach, handle: (caller, input) => { const value = input as { object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }; return forCall(caller).attach(value.object, value.project_id, value.target, value.read_revision, { ...(value.mode ? { mode: value.mode } : {}), ...(value.material_ref ? { material_ref: value.material_ref } : {}) }); } },
     { ...placementAttachActions.create, handle: (caller, input) => forCall(caller).create(input as PlacementCreateRequest) },
-    ...publishingHandlers(() => { assertOpen(); settlePublishing(); return publishing; }),
+    ...publishingHandlers(caller => { assertOpen(); return publishingIn(placementCallPorts(servicePorts, caller, () => !closed).scope); }, settlePublishing),
   ];
   const dispose = ports.registry.registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "放置", title_text: { owner: "workbench", key: "workbench.provider.placement" }, kind: "system" },
     definitions: [...Object.values(placementActions), ...Object.values(placementAttachActions), ...Object.values(publishingActions)], handlers });

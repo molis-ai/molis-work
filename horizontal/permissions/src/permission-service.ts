@@ -535,7 +535,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     readable: (partitionId, assetUuid) => {
       current();
       const held = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.assetRead(assetUuid));
-      return Boolean(held.allow && !held.deny);
+      return Boolean(held.allow && !held.deny) && options.host.publishing?.(partitionId, assetUuid) === "published";
     },
     allow: (partitionId, assetUuid, caller) => {
       if (caller && !assetPublishing.mayPublish(caller, partitionId)) throw forbidden("C-11", "没有发布到这个项目的权限");

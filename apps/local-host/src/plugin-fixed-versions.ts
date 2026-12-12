@@ -6,6 +6,7 @@ import type { PluginDatabase, PluginInstanceRecord, PluginManifest, PluginStartC
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { openAssetBlob } from "./asset-reader.js";
 import { gateFor } from "./plugin-attention-service.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
@@ -41,6 +42,16 @@ export function canonicalJsonBytes(value: unknown): Uint8Array {
   try { payload = normalizeArtifactPayload(value); }
   catch { throw new ActionError("actions.input_invalid", "固定的内容不是可往返的 JSON"); }
   return new TextEncoder().encode(canonicalArtifactJson(payload));
+}
+
+/** The content without the fields that only mean something where the object lives (`push.kinds[].local_refs`); what the plugin read is left as it is. */
+function withoutLocalRefs(content: unknown, paths: readonly string[]): unknown {
+  return paths.reduce((value, path) => without(value, path.slice(1).split("/")), content);
+}
+function without(value: unknown, [field, ...rest]: readonly string[]): unknown {
+  if (!isRecord(value) || !Object.hasOwn(value, field!)) return value;
+  const { [field!]: held, ...others } = value;
+  return rest.length ? { ...value, [field!]: without(held, rest) } : others;
 }
 
 export function assetRefOf(owner: string, version: PluginFixedVersion): AssetRef {
@@ -90,7 +101,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
       if (!declared) throw new ActionError("actions.forbidden", "这个类型不在插件申报的成果类型里");
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
-      const bytes = "json" in input.content ? canonicalJsonBytes(input.content.json) : input.content.bytes;
+      const local = ports.manifest.push?.kinds.find(item => item.kind === input.object_kind)?.local_refs ?? [];
+      if (local.length && !("json" in input.content)) throw new ActionError("actions.input_invalid", "声明了 local_refs 的对象要固定 JSON 内容");
+      const bytes = "json" in input.content ? canonicalJsonBytes(withoutLocalRefs(input.content.json, local.map(ref => ref.path))) : input.content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const draft = { object_kind: input.object_kind, object_id: input.object_id, source_revision: input.source_revision ?? null,

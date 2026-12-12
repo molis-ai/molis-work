@@ -62,7 +62,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const acceptance=createAcceptanceSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await acceptance.refresh();
   // Carried out once the round is over: the devices' own halves of one publishing arrive apart, and acting between them would send a second copy.
-  const published=new Set<string>(),settlePublished=()=>{for(const partition of published)publishingArrived(home,partition);published.clear();};
+  const published=new Set<string>(),settlePublished=()=>{const partitions=[...published];published.clear();publishingArrived(home,partitions);};
   const publishing=createPublishingSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy(),
     partition=>{published.add(partition);if(!service.syncing)settlePublished();});
   await publishing.refresh();

@@ -27,6 +27,6 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 | `preview_action` | `defineArtifactPreviewAction` | Open that version read-only. |
 | `continue_action` | `defineArtifactContinueAction` | Start a new object from that version. |
 
-Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` to drop a local reference or `"remap"` to point it at a target in the project. Unknown fields are refused.
+Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. `strip` is the only choice. Unknown fields are refused.
 
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.

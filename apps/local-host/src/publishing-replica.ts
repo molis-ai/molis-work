@@ -44,7 +44,7 @@ function rowOf(input: unknown, columns: readonly string[]): { row: PublishingRow
   const row: PublishingRow = {};
   for (const column of columns) {
     const value = fields[column];
-    if (column === "withdrawn_at" ? value !== null && !time(value) : column.endsWith("_at") ? !time(value) : !text(value)) throw invalid();
+    if (column === "withdrawn_at" || column === "chosen_at" ? value !== null && !time(value) : column.endsWith("_at") ? !time(value) : !text(value)) throw invalid();
     row[column] = value as PublishingRow[string];
   }
   if (!isUuid(row.version_uuid) || row.snapshot_json !== undefined && !validSnapshot(row.snapshot_json)) throw invalid();
@@ -107,6 +107,13 @@ export function publishingReplica(db: ReplicaDatabase, partitionId: string, spac
     return { ...mine, ...(first === theirs ? { published_at: theirs.published_at!, ...(theirs.published_by === undefined ? {} : { published_by: theirs.published_by }) } : {}),
       withdrawn_at: earliest(mine.withdrawn_at!, theirs.withdrawn_at!) };
   };
+  /** The later choice is the reference's. While no one has chosen, it stands on the version published first, whichever device registered it. */
+  const outranks = (theirs: Received, mine: { row: PublishingRow; versions: PublishingRow[] }): boolean => {
+    const a = theirs.row, b = mine.row, published = (side: { row: PublishingRow; versions: PublishingRow[] }) => side.versions.find(version => version.version_uuid === side.row.version_uuid)?.published_at ?? "";
+    if (a.chosen_at !== b.chosen_at) return (a.chosen_at ?? "") > (b.chosen_at ?? "");
+    if (a.chosen_at !== null) return a.version_uuid! > b.version_uuid!;
+    return published(theirs) < published(mine) || published(theirs) === published(mine) && a.version_uuid! < b.version_uuid!;
+  };
   const apply = (key: string, input: unknown) => {
     const id = decode(key), theirs = parse(id, input), mine = local(id);
     if (role === "target") records.putTarget(merged(mine?.row, theirs.row, ["published_at", "published_by", "withdrawn_at"]));
@@ -114,8 +121,7 @@ export function publishingReplica(db: ReplicaDatabase, partitionId: string, spac
       if (mine) for (const column of ["lineage_id", "owner", "object_kind"]) if (mine.row[column] !== theirs.row[column]) throw collision();
       const held = new Map(mine?.versions.map(version => [version.version_uuid, version]));
       const versions = theirs.versions.map(version => merged(held.get(version.version_uuid!), version, ["published_at", "withdrawn_at"]));
-      const later = !mine || (theirs.row.chosen_at! > mine.row.chosen_at! || theirs.row.chosen_at === mine.row.chosen_at && theirs.row.version_uuid! > mine.row.version_uuid!);
-      records.putReference(later ? theirs.row : mine.row, versions);
+      records.putReference(!mine || outranks(theirs, mine) ? theirs.row : mine.row, versions);
     }
     const kept = (readReplicaExtras(replica, key) ?? {}) as Extras;
     const extras = { envelope: { ...kept.envelope, ...theirs.extras.envelope }, versions: { ...kept.versions, ...theirs.extras.versions } };

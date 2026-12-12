@@ -230,7 +230,7 @@ push: {
     continue_action: "pages.artifacts.continue",
     local_refs: [
       { path: "/folder_id", on_push: "strip" },
-      { path: "/goal_id", on_push: "remap" },
+      { path: "/goal_id", on_push: "strip" },
     ],
   }],
 }
@@ -238,7 +238,7 @@ push: {
 
 - 插件在 `artifacts.produces` 声明成果类型。每个对象种类只列一次，三个动作都填本插件声明的 `capability_id`。固定动作的 `subject_kinds` 要包含该种类。成果类型声明了固定动作时，照常声明比较动作。
 - 发布时固定一版，项目用预览动作只读打开，用「从这一版新建」动作另存。发布时产生版本，插件无需提供修改号。
-- 只有 `local_refs` 可以省略。`strip` 去掉局部引用，`remap` 把引用改指同一目标项目里可用的对象。其他字段一律拒绝。
+- 只有 `local_refs` 可以省略。`strip` 表示固定时由平台去掉这个字段；`remap`（改指）还没有实现，声明时拒绝。其他字段一律拒绝。
 - 发布内容不带执行态与授权。大于 256 KiB 的正文通过当次调用的 `BlobHandle` 读取，详见[设计稿 §5](publish-and-reference.md#5-插件要写什么)。
 
 ### 7.2 账本（归 `horizontal/placement`，U5）

@@ -24,10 +24,13 @@ export function recordedPublishing(home: string, partitionId: string, assetUuid:
 }
 
 
-/** What another of the person's devices recorded has arrived in one partition: the Host that holds the Home carries it out and refreshes. */
-const arrivals = new Map<string, Set<(partitionId: string) => void>>();
-export function publishingArrived(home: string, partitionId: string): void { for (const heard of arrivals.get(resolveHomeDirectory(home)) ?? []) heard(partitionId); }
-export function onPublishingArrived(home: string, heard: (partitionId: string) => void): () => void {
+/**
+ * A round of synchronization ended, with what another of the person's devices recorded in these partitions (none, when only something else
+ * came, such as a project a publishing was waiting for): the Host that holds the Home refreshes them and carries out what it can.
+ */
+const arrivals = new Map<string, Set<(partitionIds: readonly string[]) => void>>();
+export function publishingArrived(home: string, partitionIds: readonly string[]): void { for (const heard of arrivals.get(resolveHomeDirectory(home)) ?? []) heard(partitionIds); }
+export function onPublishingArrived(home: string, heard: (partitionIds: readonly string[]) => void): () => void {
   const key = resolveHomeDirectory(home), listeners = arrivals.get(key) ?? new Set();
   arrivals.set(key, listeners.add(heard));
   return () => { listeners.delete(heard); if (!listeners.size) arrivals.delete(key); };

@@ -1,4 +1,4 @@
-import { ActionError, retainActionAuthority, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, retainActionAuthority, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, type PluginNotificationDelivery, type PluginNotificationDeliveryReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
 
@@ -28,11 +28,11 @@ export interface FeedNotificationPorts {
 export function createFeedNotificationHandlers(projectId: string, ports: FeedNotificationPorts): ActionHandlerBinding[] {
   // Not an `async` function: what it writes happens before its first wait, so a Runtime's writer commits it as one write, and a failure there
   // (the wrong caller, a cancelled call) is thrown, not returned, and rolls the whole write back.
-  return [{ capability_id: feedNotificationActions.receive.capability_id, handle: (caller, raw) => {
+  return [bindActionHandler(feedNotificationActions.receive, (input: PluginNotificationDelivery, caller) => {
     if (caller.actor_id !== PLUGIN_NOTIFICATION_DELIVERY_ACTOR || caller.audience !== "workflow") {
       throw new ActionError("actions.forbidden", "只有平台的通知服务能向 Feed 投递通知");
     }
-    const input = raw as PluginNotificationDelivery, feed = ports.feed(caller);
+    const feed = ports.feed(caller);
     const sourceId = "plugin-notifications:" + input.sender_plugin_id;
     const source = feed.sources.list(projectId).find(item => item.source_id === sourceId) ?? feed.sources.upsert({
       project_id: projectId, source_id: sourceId, kind: "plugin", definition_id: null, sync_kind: "manual", name: input.sender_name,
@@ -65,5 +65,5 @@ export function createFeedNotificationHandlers(projectId: string, ports: FeedNot
       caller.assert_authority_current?.();
       return { ...receipt, judgment_error_code: error instanceof ActionError ? error.code : "actions.judgment_failed" };
     });
-  } }];
+  })];
 }

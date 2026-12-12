@@ -25,6 +25,18 @@ function read(files: Record<string, string>) {
   return scanTree({ files: Object.keys(files), read: (file: string) => files[file] ?? null });
 }
 
+test("the repository retains its TypeScript source scope and readText convention", () => {
+  const files = core();
+  const result = read({ ...files,
+    [DIR + "/src/view.spec.ts"]: 'readText("alpha.page.missing");',
+    [DIR + "/src/view.mts"]: 'const captions = ["原文"]; readText(captions[i]);',
+    [DIR + "/src/view.test.mts"]: 'readText("alpha.page.test");',
+    [DIR + "/src/view.tsx"]: 'readText("alpha.page.tsx");',
+    [DIR + "/src/view.js"]: 'readText("alpha.page.js");',
+  });
+  assert.deepEqual(result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(), ["alpha.page.missing", "原文"]);
+});
+
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
   const result = read(core());
   assert.deepEqual(result.problems, []);

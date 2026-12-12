@@ -3,7 +3,7 @@ import { compareCodeUnits, finishCursorPage } from "@molis-ai/molis-work-plugin-
 import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
 import { feedErrors } from "./contract/feed.js";
 
-export const cursorSchema = { anyOf: [{ type: "string" }, { type: "null" }] };
+export const cursorSchema = { anyOf: [{ type: "string" }, { type: "null" }] } as const;
 export const pageFields = { cursor: cursorSchema, page_size: { type: "integer", minimum: 1 } } as const;
 
 export function pageSize(request: PageRequest): number {

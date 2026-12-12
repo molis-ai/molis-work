@@ -1,7 +1,7 @@
-import { ActionError, isSubjectReader, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, isSubjectReader, type InferActionInput, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantRelatedWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { relatedInput, type RelatedInput } from "./assistant-action-schema.js";
 
-interface RelatedInput { readonly kind: string; readonly id: string }
 type RelatedWork = AssistantRelatedWork & { readonly results: readonly AssistantWorkObject[] };
 
 /** What reading related works needs of the Assistant service. */
@@ -10,21 +10,19 @@ export interface RelatedWorksSource {
   read(workId: string): Promise<{ readonly objects: readonly AssistantWorkObject[] }>;
 }
 
-const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
-
 /**
  * The works that relate to one object, for that object's own page ("belongs to …", continue it): their states and result links,
  * never a work's conversation or materials (PG-057). A plugin page asks through the action gateway and only for an object its own
  * Manifest reads back (a subject reader it is granted); the person's own surfaces ask for any object. Both read in the call's project.
  */
-export const assistantRelatedAction: ActionDefinition<RelatedInput, { works: readonly RelatedWork[] }> = {
+export const assistantRelatedAction: ActionDefinition<InferActionInput<typeof relatedInput>, { works: readonly RelatedWork[] }> = {
   capability_id: "assistant.works.related", provider_id: "system.assistant.rules", operation: "query",
   action: { title: "相关的助理工作", description: "列出与一个对象相关的助理工作：状态与结果链接，不含对话与材料",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.title" },
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.description" },
     kind: "query", effect: "read",
     scope: "project", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] },
+    input_schema: relatedInput,
     output_schema: { type: "object", required: ["works"], properties: { works: { type: "array", items: { type: "object",
       required: ["work_id", "title", "state", "relation", "updated_at", "results"], properties: {
         work_id: { type: "string" }, title: { type: "string" }, state: { type: "string" }, relation: { type: "string" },
@@ -45,8 +43,7 @@ export async function relatedWorks(service: RelatedWorksSource, projectId: strin
 }
 
 export function assistantRelatedRegistration(service: () => RelatedWorksSource): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
-  return { definitions: [assistantRelatedAction], handlers: [{ ...assistantRelatedAction, handle: async (caller, input) => {
-    const object = input as RelatedInput;
+  return { definitions: [assistantRelatedAction], handlers: [bindActionHandler(assistantRelatedAction, async (object, caller) => {
     if (caller.audience !== "user") {
       // The calling plugin's own subject reader for this kind, with its permissions granted: another owner's object is refused.
       const reader = caller.host_plugin?.declaration.manifest.actions?.find(definition => isSubjectReader(definition.action) && definition.action.subject_kinds.includes(object.kind));
@@ -55,5 +52,5 @@ export function assistantRelatedRegistration(service: () => RelatedWorksSource):
     }
     if (caller.project_id === null) throw new ActionError("actions.project_required", "请在对象所在的分区查看相关工作");
     return relatedWorks(service(), caller.project_id, object);
-  } }] };
+  })] };
 }

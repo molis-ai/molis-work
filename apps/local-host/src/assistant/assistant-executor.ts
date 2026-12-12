@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionDefinition, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -107,11 +107,11 @@ export class WorkExecutor {
 
   private async call<R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"]): Promise<WorkExecutorCalls[R]["output"]> {
     const view = this.provider.roles[role];
-    const definition: ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> = { capability_id: view.capability_id, 
+    const definition = { capability_id: view.capability_id,
       operation: view.operation, action: view.action, provider_id: view.provider.provider_id };
     // The dispatch's control is asked before anything is sent, then again by the person's client at validation, its last synchronous check and each effect.
     this.dispatch?.assert_authority_current?.();
-    return await this.actions.invoke(definition, input, this.dispatch);
+    return await this.actions.invoke<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]>(definition, input, this.dispatch);
   }
 
   state(): Promise<WorkExecutorState> { return this.call("state", {}); }

@@ -222,7 +222,7 @@
     "form.cap.publish.title": "Start collecting responses",
     "form.cap.questions-add.description": "Append a short-answer question using the text you provide. Handled locally without calling an AI model.",
     "form.cap.questions-add.title": "Add question",
-    "form.cap.questions-draft.description": "The configured text model drafts questions and asks for details if needed. New questions are added to the latest form, even if you edited it during drafting. A failed call saves nothing.",
+    "form.cap.questions-draft.description": "The configured text model drafts questions and asks for details if needed. New questions go into the latest form, even after edits. A failed request adds nothing. If a nonempty reply has the wrong format, you can edit it as one text question.",
     "form.cap.questions-draft.title": "Draft questions with AI",
     "form.cap.results-csv.description": "Export all collected responses into a CSV spreadsheet with submission time and source, ready to open in Excel or Numbers. Read-only.",
     "form.cap.results-csv.title": "Export responses as CSV",

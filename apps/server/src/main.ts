@@ -10,8 +10,12 @@ const { createActionGatewayClient, restoreWorkAssets, readRestoredAssets, diagno
 const onOutputError = (error: NodeJS.ErrnoException) => { if (error.code !== "EPIPE") throw error; };
 process.stdout.on("error", onOutputError);
 try {
-function writeOutput(text: string): void {
-  process.stdout.write(text);
+// Keep the error listener until the actual write completes, including the early return from serve.
+function writeOutput(text: string): Promise<void> {
+  return new Promise((resolve, reject) => process.stdout.write(text, error => {
+    if (error && (!("code" in error) || error.code !== "EPIPE")) reject(error);
+    else resolve();
+  }));
 }
 
 const {values,positionals}=parseArgs({args,allowPositionals:true,options:{state:{type:"string"},config:{type:"string"},"host-home":{type:"string"},"host-url":{type:"string"},port:{type:"string"},hostname:{type:"string"},origin:{type:"string"},cert:{type:"string"},key:{type:"string"},bundle:{type:"string"},destination:{type:"string"},project:{type:"string"},name:{type:"string"}}});
@@ -19,13 +23,13 @@ const command=positionals[0] ?? "help";
 if(command === "members") {
   if(!values.state)throw Error("members requires --state");
   const storage=openServerDatabase(resolve(values.state));
-  try{writeOutput(JSON.stringify(new Identity(storage.db).memberAccess(),null,2) + "\n");}finally{storage.close();}
+  try{await writeOutput(JSON.stringify(new Identity(storage.db).memberAccess(),null,2) + "\n");}finally{storage.close();}
 } else if(command === "restore") {
   if(!values.bundle || !values.destination)throw Error("restore requires --bundle and --destination");
-  writeOutput(JSON.stringify(await restoreWorkAssets(JSON.parse(await readFile(resolve(values.bundle),"utf8")),resolve(values.destination)),null,2) + "\n");
+  await writeOutput(JSON.stringify(await restoreWorkAssets(JSON.parse(await readFile(resolve(values.bundle),"utf8")),resolve(values.destination)),null,2) + "\n");
 } else if(command === "read-assets") {
   if(!values.destination || !values.project)throw Error("read-assets requires --destination and --project");
-  writeOutput(JSON.stringify(await readRestoredAssets(resolve(values.destination),values.project),null,2) + "\n");
+  await writeOutput(JSON.stringify(await readRestoredAssets(resolve(values.destination),values.project),null,2) + "\n");
 } else if(command === "serve") {
   if(!values.state || !values.config || !values["host-home"])throw Error("serve requires --state, --config and --host-home");
   const config:unknown=JSON.parse(await readFile(resolve(values.config),"utf8"));
@@ -69,8 +73,7 @@ if(command === "members") {
     transport = running;
     const address = running.server.address();
     if (address && typeof address === "object") diagnostics.debug("listening", { address: address.address, port: address.port, tls: Boolean(tls) });
-    writeOutput(`Molis Work Server: ${running.origin}/continuity\nOwner pairing code: ${join(state,"connect.json")} (10 minutes)\nHost action client: ${memberClientId(owner.id)}\n`);
-    writeOutput(`Required action grants: ${continuityActions.map(a=>a.capability_id).join(", ")}\n`);
+    await writeOutput(`Molis Work Server: ${running.origin}/continuity\nOwner pairing code: ${join(state,"connect.json")} (10 minutes)\nHost action client: ${memberClientId(owner.id)}\nRequired action grants: ${continuityActions.map(a=>a.capability_id).join(", ")}\n`);
     let closing = false;
     const close = async (signal: "SIGINT" | "SIGTERM") => {
       if (closing) {
@@ -91,11 +94,8 @@ if(command === "members") {
     try { await transport?.close(); } finally { storage.close(); }
     throw error;
   }
-} else writeOutput(`serve --state DIR --config FILE --host-home DIR [--host-url URL] [--port PORT]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n`);
+} else await writeOutput(`serve --state DIR --config FILE --host-home DIR [--host-url URL] [--port PORT]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n`);
 
-await new Promise<void>((resolve, reject) => process.stdout.write("", error => {
-  if (error && (!("code" in error) || error.code !== "EPIPE")) reject(error); else resolve();
-}));
 return ["help", "members", "restore", "read-assets"].includes(command) ? "done" : "usage_error";
 } finally { process.stdout.off("error", onOutputError); }
 }

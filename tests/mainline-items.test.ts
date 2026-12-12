@@ -452,7 +452,7 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
   try {
     await Promise.race([created.promise, pending.then(() => assert.fail("the source must be held before the arrangement changes"))]);
     assert.equal(notes.state.made.size, beforeConversion + 1);
-    await assert.rejects(me.invoke(mainlineItemActions.rename, { item_id: light.item.item_id, name: "不能假称已保存" }));
+    await assert.rejects(me.invoke(mainlineItemActions.rename, { item_id: light.item.item_id, name: "不能假称已保存" }), code("mainline.conflict"));
     await me.invoke(mainlineItemActions.move, { item_id: light.item.item_id, group_id: "next", index: 0 });
   } finally {
     notes.state.afterCreate = undefined;

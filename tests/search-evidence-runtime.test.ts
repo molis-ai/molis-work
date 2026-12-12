@@ -125,7 +125,7 @@ test("a full capped RSS batch keeps usable evidence without claiming the feed en
   } });
   try {
     const input = request();
-    await assert.rejects(runtime.intelligenceCollect.executeExact({ ...input, budget: { ...input.budget, deadlineMs: 999 } }));
+    await assert.rejects(runtime.intelligenceCollect.executeExact({ ...input, budget: { ...input.budget, deadlineMs: 999 } }), { code: "request_invalid" });
     assert.equal(calls, 0, "the external protocol declines sub-second requests before fetching");
     for (const more of [{}, { maxMaterials: 21, deadlineMs: 90_000 }]) {
       const next = request();

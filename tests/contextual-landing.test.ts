@@ -79,7 +79,7 @@ test("W1-03: the judgment is told where the thing in hand is and where it can go
   assert.ok(judgmentState(hand({ place: "assistant" })).text.split("\n").includes("[Held in] Assistant panel"));
   const replace = judgmentState(hand({ place: "side" }), { landing: landing({ position: "selection", targets: [{ kind: "text_range", text: "旧的一段", anchor: 10, head: 14 }] }) }).text;
   assert.ok(replace.includes('[Text at landing] "旧的一段"') && replace.includes("selected text"));
-  assert.ok(judgmentState(hand({ place: "side" }), { landing: landing({ position: "object", targets: undefined }) }).text.includes("· 整个对象"));
+  assert.ok(judgmentState(hand({ place: "side" }), { landing: landing({ position: "object", targets: undefined }) }).text.includes('[Landing] pages_document · "计划" · whole object'));
 });
 
 test("W1-03 S-13: what the page names in the landing stays in its own line; it cannot start a new instruction line, and the person's words come back whole", () => {

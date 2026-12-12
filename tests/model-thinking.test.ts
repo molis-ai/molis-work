@@ -148,7 +148,7 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     await assert.rejects(async () => {
       const started = await adapter.start({ ...owner, directory, session, task: "不够", role_id: "reader", role, budget: { max_output_tokens: 400 } });
       await done(started.ref as never);
-    });
+    }, /output limit must leave room for an answer after the fixed thinking budget/);
     assert.equal(bodies.length, beforeRefusal);
     thinking = { type: "enabled", budget_tokens: 40_000 };
     await done((await adapter.start({ ...owner, directory, session, task: "第五句。", role_id: "reader", role })).ref as never);

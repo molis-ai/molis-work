@@ -7,6 +7,8 @@ import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-hos
 import { createHash } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
+import { activeLocale, currentLocale } from "../web-locale.js";
+import { workbenchDisplayReader } from "../ui-text-provider.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -245,9 +247,10 @@ export class AssistantReportRounds {
       : waiting.title === title ? waiting : this.ports.store.update(this.ports.actorId, waiting.work_id, null, { title }, false);
     let startedRound = false;
     try {
-      const display = news.map(({ row, end }) => [assistantWords(`workbench.assistant-notice.task-report-${end}`, {
+      const words = workbenchDisplayReader(activeLocale() ?? currentLocale());
+      const display = news.map(({ row, end }) => [words.text(assistantWords(`workbench.assistant-notice.task-report-${end}`, {
         title: row.title, from: row.origin.title,
-      }), row.step?.text].filter(Boolean).join("\n")).join("\n\n");
+      })), row.step?.text].filter(Boolean).join("\n")).join("\n\n");
       await this.ports.start(work, reportWords(news), { keys: news.map(task => task.key), display });
       startedRound = true;
     } catch (error) {

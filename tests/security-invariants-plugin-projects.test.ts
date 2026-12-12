@@ -255,7 +255,13 @@ test("S-96 RAC-1065-SIGNED a real package queries projects once installed, and a
   const answer = await query() as Array<{ id: string; text: string }>;
   assert.deepEqual(answer.map(row => row.id), ["answer"]);
   assert.deepEqual(JSON.parse(answer[0]!.text), { [kept.project_id]: true, [gone.project_id]: false, "no-such-project": false });
-  assert.deepEqual(await query({ ids: Array.from({ length: 201 }, (_, index) => `id-${index}`) }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
+  const firstBatch = Array.from({ length: 200 }, (_, index) => "id-" + index);
+  const continued = await query({ ids: [...firstBatch, kept.project_id] }) as Array<{ id: string; text: string }>;
+  assert.deepEqual(continued.map(row => row.id), ["answer"]);
+  assert.deepEqual(JSON.parse(continued[0]!.text), {
+    ...Object.fromEntries(firstBatch.map(id => [id, false])), [kept.project_id]: true,
+  });
+  assert.deepEqual(await query({ ids: [...firstBatch, ""] }), [{ id: "denied", text: "plugin.projects_input_invalid" }]);
 });
 
 // The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.

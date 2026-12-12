@@ -1159,10 +1159,12 @@ mod tests {
 
     #[test]
     fn html_markdown_preserves_code_and_exact_link_attributes() {
-        let md = html_to_markdown(r#"<a data-href="other" title="href='wrong'" HREF = '/right'>Open</a><pre><code>    one
+        let md = html_to_markdown(
+            r#"<a data-href="other" title="href='wrong'" HREF = '/right'>Open</a><pre><code>    one
 
 
-  two</code></pre>"#);
+  two</code></pre>"#,
+        );
         assert!(md.contains("[Open](/right)"));
         assert!(md.contains("\n    one\n\n\n  two\n"));
     }

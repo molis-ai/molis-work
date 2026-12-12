@@ -16,9 +16,11 @@ import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stor
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
-// Work events are worded from Todo's own pack, as the Host does for each request; here in Chinese for the whole file.
+// Work events use Todo's own pack. A language-specific test releases the default before installing another provider.
 const todoPack = (locale: string) => JSON.parse(readFileSync(new URL(`../plugins/native/todo/locales/${locale}.json`, import.meta.url), "utf8"));
-after(installTextForTest({ locale: "zh", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] }));
+const installDefaultText = () => installTextForTest({ locale: "zh", packs: [todoPack("zh"), todoPack("en")], owners: [pluginTextOwner(todoManifest)] });
+let removeDefaultText = installDefaultText();
+after(() => removeDefaultText());
 const TODAY = "2026-09-28";
 
 /**
@@ -766,13 +768,17 @@ test("copying a todo carries all its sources, including those beyond the former 
 test("the active calendar sets week boundaries and the language of automatically created sources", async t => {
   const f = fixture(t);
   for (const [locale, title, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+    removeDefaultText();
     const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
     let id: string;
     try {
       const expression = todoDateExpression({ kind: "week", offset: 0, weekday: 5, time: null })!;
       assert.equal(resolveTodoDate(expression, new Date(2026, 9, 4, 12))?.date, date);
       id = (await f.me.invoke(actions.create, { title: "作業" })).item.id;
-    } finally { restore(); }
+    } finally {
+      restore();
+      removeDefaultText = installDefaultText();
+    }
     assert.equal((await f.me.invoke(actions.get, { id })).item.sources[0]!.title, title);
   }
 });

@@ -318,10 +318,15 @@ test("X keeps the person's own post whole as the body, long posts included (å†³å
 
 test("SharePoint maps provider dates separately and leaves unavailable dates unknown", async () => {
   const created = "2018-01-01T00:00:00.000Z", updated = "2018-02-01T00:00:00.000Z";
-  const provider = createCatalogProvider({ connectorId: "sharepoint", token: "fixture", fetchImpl: async () => Response.json({ value: [
-    { id: "old", displayName: "Archive", createdDateTime: created, lastModifiedDateTime: updated },
-    { id: "unknown", displayName: "Unknown" },
-  ] }) });
+  const provider = createCatalogProvider({ connectorId: "sharepoint", token: "fixture", fetchImpl: async input => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/v1.0/me") return Response.json({ displayName: "Reader" });
+    assert.equal(pathname, "/v1.0/me/followedSites");
+    return Response.json({ value: [
+      { id: "old", displayName: "Archive", createdDateTime: created, lastModifiedDateTime: updated },
+      { id: "unknown", displayName: "Unknown" },
+    ] });
+  } });
   const result = await provider.sync({ cursor: {} }, connectorControl());
   assert.equal(result.ok, true);
   if (!result.ok) return;

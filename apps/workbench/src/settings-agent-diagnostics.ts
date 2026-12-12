@@ -139,10 +139,9 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     if (round.usage) {
       ${ASSISTANT_USAGE_FORMAT}
       const value = field => marked(round.usage[field], round.usage.coverage[field]);
-      item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage") + globalThis.t.text("common.punctuation.label-separator")
-        + globalThis.t.text("workbench.settings-agent-diagnostics.inputs") + " " + value("input")
-        + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.output") + " " + value("output")
-        + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.cached-reads") + " " + value("cached_input")));
+      item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage-cached", {
+        input: value("input"), output: value("output"), cached: value("cached_input"),
+      })));
     }
     if (round.failures.length) {
       const failures = el("ul", "prompt-diagnostics-issues");

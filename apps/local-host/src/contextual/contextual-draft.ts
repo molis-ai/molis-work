@@ -69,7 +69,7 @@ async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceF
   const view = entryView(views, candidate.action, candidate.offer_id);
   if (!view) throw contextualErrors.stale("这个去处已不在当前的候选里，请重新选择");
   const text = passage(focus);
-  if (!text) throw contextualErrors.empty("没有可以放进去的内容");
+  if (!text.trim()) throw contextualErrors.empty("没有可以放进去的内容");
   const prepared = await preparedBy(view, views, context.actions, focus, requestId);
   const outcome = await draftIntake({ target: targetOf(view), material: { text, source: sourceOf(focus), ...(said ? { said } : {}) }, request_id: requestId, ...(prepared ? { prepared } : {}) },
     context.ports, context.signal);

@@ -239,7 +239,12 @@ mod tests {
         }
         assert!(checked_request(endpoint, "page_0123456789", &[]).is_err());
         let many: Vec<String> = (0..101).map(|index| format!("f{index}")).collect();
-        assert_eq!(checked_request(endpoint, "page_0123456789", &many).unwrap().len(), 101);
+        assert_eq!(
+            checked_request(endpoint, "page_0123456789", &many)
+                .unwrap()
+                .len(),
+            101
+        );
         assert!(checked_request(endpoint, "page_0123456789", &many[..100]).is_ok());
         for path in [
             "",

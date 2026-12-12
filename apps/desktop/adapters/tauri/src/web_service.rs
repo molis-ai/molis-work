@@ -106,10 +106,9 @@ fn wait_for_owned_web(service_state: &WebServiceState, expected_port: u16) -> Re
             adopt_proved_port(port, process_id);
             Ok(())
         }
-        Wait::Stopped => {
-            stop_owned_web_service(service_state);
-            Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into())
-        }
+        // Only confirmed exit sets shutting_down. Leave the child with that
+        // thread so it can finish stopping it before saving window settings.
+        Wait::Stopped => Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into()),
         Wait::Exited => {
             stop_owned_web_service(service_state);
             eprintln!("Molis Work local service exited before it was ready");
@@ -285,14 +284,22 @@ fn read_release_profile(program: &Path) -> Option<String> {
 struct Installation {
     version: String,
     release_path: Option<String>,
+    content_digest: Option<String>,
+}
+
+fn read_installation(home: &Path) -> Option<Installation> {
+    let path = home.join("config").join("installation.json");
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn read_installed_program(home: &Path) -> Option<Program> {
+    installed_program(home, &read_installation(home)?)
 }
 
 /// The program `config/installation.json` names. Its build time is read only when its release path is the one the
 /// installer gives that version, `releases/molis-work-<version>` (`safeReleaseName`); any other path, or none, leaves
 /// the version without a build time.
-fn read_installed_program(home: &Path) -> Option<Program> {
-    let path = home.join("config").join("installation.json");
-    let installation = serde_json::from_slice::<Installation>(&fs::read(path).ok()?).ok()?;
+fn installed_program(home: &Path, installation: &Installation) -> Option<Program> {
     let version = Version::parse(installation.version.trim()).ok()?;
     let release = format!("releases/molis-work-{}", installation.version.trim());
     let mut release_dir = home.join(&release);
@@ -402,10 +409,21 @@ impl EmbeddedUse {
     }
 }
 
-fn install_program(resource_dir: &Path, home: &Path, lease: fs::File) -> Result<(), String> {
+fn install_program(
+    resource_dir: &Path,
+    home: &Path,
+    lease: fs::File,
+    selected: Option<Installation>,
+) -> Result<(), String> {
     let (source, node) = embedded_molis_work_source(resource_dir)
         .ok_or_else(|| text(words::SERVICE_SOME_MOLIS_WORK_FILES_ARE).to_string())?;
     let installer = source.join("dist").join("cli").join("main.js");
+    // The CLI may spend seconds checking the source. Bind this automatic
+    // update to the same receipt we used for the upgrade decision.
+    let base = selected.map_or_else(
+        || "absent".to_owned(),
+        |i| format!("{}@{}", i.version, i.content_digest.unwrap_or_default()),
+    );
     let output = Command::new(&node)
         .arg(&installer)
         .arg("install")
@@ -413,6 +431,8 @@ fn install_program(resource_dir: &Path, home: &Path, lease: fs::File) -> Result<
         .arg(home)
         .arg("--source")
         .arg(&source)
+        .arg("--if-installed")
+        .arg(base)
         .arg("--json")
         .stdin(Stdio::from(lease))
         .output()
@@ -687,8 +707,14 @@ fn start_port(occupied: impl Fn(u16) -> bool) -> Result<Option<u16>, String> {
 
 /// Called only for an eligible install/upgrade or the same build. An owned LaunchAgent always has a receipt
 /// (detectWebService). Preserve the synchronous update path for it and any running Host.
-fn embedded_start(resource_dir: &Path, home: &Path, healthy: bool) -> Option<(PathBuf, PathBuf)> {
-    if healthy
+fn embedded_start(
+    resource_dir: &Path,
+    home: &Path,
+    healthy: bool,
+    choice: EmbeddedUse,
+) -> Option<Command> {
+    if choice == EmbeddedUse::Unavailable
+        || healthy
         || refresh_pending(home)
         || !matches!(
             fs::symlink_metadata(home.join("config/web-service.json")),
@@ -699,11 +725,18 @@ fn embedded_start(resource_dir: &Path, home: &Path, healthy: bool) -> Option<(Pa
     }
     let (source, node) = embedded_molis_work_source(resource_dir)?;
     let entry = source.join("dist/web/server.js");
-    entry.is_file().then_some((node, entry))
+    if !entry.is_file() {
+        return None;
+    }
+    // Even an exact build can have finished installing before the first Host
+    // ever opened. The installer alone decides whether Home preparation is needed.
+    let mut command = Command::new(node);
+    command.arg(entry).arg("--desktop-bootstrap");
+    Some(command)
 }
 
-/// The CLI installation can outlive the first window. Pass its empty, exclusively locked file
-/// as stdin to the noninteractive installer, so a restart never launches a competing promotion.
+/// Avoid spawning a second expensive CLI while the first one outlives its window.
+/// The installer itself serializes all program writes, including standalone CLI calls.
 fn installation_lease(home: &Path) -> std::io::Result<Option<fs::File>> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let lock = fs::OpenOptions::new()
@@ -747,14 +780,16 @@ fn install_if_needed(resource_dir: &Path, home: &Path) -> Result<InstallationRes
     else {
         return Ok(InstallationResult::Busy);
     };
+    let selected = read_installation(home);
+    let installed = selected.as_ref().and_then(|i| installed_program(home, i));
     let choice = embedded_use(
         read_embedded_program(resource_dir).as_ref(),
-        read_installed_program(home).as_ref(),
+        installed.as_ref(),
     );
     if !choice.needs_install(home) {
         return Ok(InstallationResult::Current);
     }
-    install_program(resource_dir, home, lease)?;
+    install_program(resource_dir, home, lease, selected)?;
     Ok(InstallationResult::Installed)
 }
 
@@ -781,9 +816,7 @@ pub(crate) fn start_molis_work_web(
         resource_dir.and_then(read_embedded_program).as_ref(),
         installed.as_ref(),
     );
-    let direct = resource_dir
-        .filter(|_| choice != EmbeddedUse::Unavailable)
-        .and_then(|dir| embedded_start(dir, &home, healthy_before));
+    let direct = resource_dir.and_then(|dir| embedded_start(dir, &home, healthy_before, choice));
     let install = resource_dir.filter(|_| choice.needs_install(&home));
     let upgraded_runtime = if let Some(resource_dir) = install.filter(|_| direct.is_none()) {
         install_or_reuse_healthy(
@@ -832,16 +865,8 @@ pub(crate) fn start_molis_work_web(
             (Stdio::null(), Stdio::null())
         }
     };
-    let mut command = if let Some((node, entry)) = &direct {
-        let mut bundled = Command::new(node);
-        bundled.arg(entry);
-        if choice == EmbeddedUse::Upgrade {
-            bundled.arg("--desktop-bootstrap");
-        }
-        bundled
-    } else {
-        Command::new(&bin)
-    };
+    let background_install = install.filter(|_| direct.is_some());
+    let mut command = direct.unwrap_or_else(|| Command::new(&bin));
     command.args(["--home", home.to_str().unwrap_or_default()]);
     configure_web_service_environment(&mut command, environment.join().unwrap_or_default(), &home);
     let child = command
@@ -856,7 +881,7 @@ pub(crate) fn start_molis_work_web(
         })?;
     replace_owned_web_child(service_state, child)?;
     wait_for_owned_web(service_state, expected_port)?;
-    if let Some(dir) = install.filter(|_| direct.is_some()) {
+    if let Some(dir) = background_install {
         install_after_start(dir.to_path_buf(), home);
     }
     Ok(())
@@ -978,7 +1003,7 @@ mod embedded_runtime_version_tests {
     const B: &str = "2026-11-19T07:49:40.943Z";
 
     #[test]
-    fn eligible_upgrade_can_start_embedded_unless_a_live_or_managed_host_needs_sync() {
+    fn eligible_embedded_builds_prepare_the_home_unless_a_live_or_managed_host_needs_sync() {
         let dir = scratch("first-web");
         let root = dir.join("molis-work-runtime");
         let home = dir.join("data");
@@ -987,15 +1012,26 @@ mod embedded_runtime_version_tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, []).unwrap();
         }
-        assert!(super::embedded_start(&dir, &home, true).is_none());
-        let web = super::embedded_start(&dir, &home, false).unwrap();
-        assert_eq!(
-            web,
-            (root.join("runtime/node"), root.join("dist/web/server.js"))
-        );
+        let start = |healthy, choice| super::embedded_start(&dir, &home, healthy, choice);
+        assert!(start(false, EmbeddedUse::Unavailable).is_none());
+        let current = program("0.1.0", Some(B));
+        for installed in [None, Some(&current)] {
+            let choice = embedded_use(Some(&current), installed);
+            assert!(start(true, choice).is_none());
+            let web = start(false, choice).unwrap();
+            assert_eq!(web.get_program(), root.join("runtime/node").as_os_str());
+            assert_eq!(
+                web.get_args().collect::<Vec<_>>(),
+                [
+                    root.join("dist/web/server.js"),
+                    "--desktop-bootstrap".into()
+                ]
+            );
+        }
         fs::create_dir_all(home.join("config")).unwrap();
         fs::write(home.join("config/web-service.json"), []).unwrap();
-        assert!(super::embedded_start(&dir, &home, false).is_none());
+        assert!(start(false, EmbeddedUse::Upgrade).is_none());
+        assert!(start(false, EmbeddedUse::Current).is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1012,7 +1048,7 @@ mod embedded_runtime_version_tests {
         fs::write(payload.join("package.json"), r#"{"version":"0.1.0"}"#).unwrap();
         fs::write(
             &node,
-            "#!/bin/sh\nprintf '%s\\n' \"$2\" >> \"$4/attempts\"\n",
+            "#!/bin/sh\nprintf '%s %s %s\\n' \"$2\" \"$7\" \"$8\" >> \"$4/attempts\"\n",
         )
         .unwrap();
         fs::set_permissions(node, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1037,11 +1073,13 @@ mod embedded_runtime_version_tests {
         assert_eq!(install().unwrap(), super::InstallationResult::Installed);
         assert_eq!(
             fs::read_to_string(home.join("attempts")).unwrap(),
-            "install\n"
+            "install --if-installed absent\n"
         );
-        // A later installation completed before this launch acquired the lease.
         fs::create_dir_all(home.join("config")).unwrap();
         write_installation(&home, "releases/molis-work-0.1.0");
+        write_build(&home.join("releases/molis-work-0.1.0"), A);
+        assert_eq!(install().unwrap(), super::InstallationResult::Installed);
+        // A later installation completed before this launch acquired the lease.
         write_build(
             &home.join("releases/molis-work-0.1.0"),
             "2026-11-20T07:49:40.943Z",
@@ -1049,7 +1087,7 @@ mod embedded_runtime_version_tests {
         assert_eq!(install().unwrap(), super::InstallationResult::Current);
         assert_eq!(
             fs::read_to_string(home.join("attempts")).unwrap(),
-            "install\n"
+            "install --if-installed absent\ninstall --if-installed 0.1.0@x\n"
         );
         fs::remove_dir_all(home).unwrap();
     }
@@ -1293,7 +1331,7 @@ mod embedded_runtime_version_tests {
 
         let pending = home.join("config/installation.pending.json");
         fs::write(&pending, "{}").unwrap();
-        assert!(super::embedded_start(&root, &home, false).is_none());
+        assert!(super::embedded_start(&root, &home, false, EmbeddedUse::Current).is_none());
         write_build(&release, A);
         let previous = home.join("releases/molis-work-0.1.0.previous");
         fs::rename(&release, &previous).unwrap();

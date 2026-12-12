@@ -8765,6 +8765,8 @@
     "workbench.cli.home-rs-originals": "置き換えた元の内容は次の場所に残っています：{path}（約 {size} MB）。自動では削除されません。不要になったら molis-work home originals --remove {name} を実行してください。",
     "workbench.cli.install-help": "既定では Molis Work 本体のみ ~/.molis-work に書き込み、プロジェクト作成や外部設定変更は行いません。",
     "workbench.cli.service-help": "起動・停止・再起動はそのまま実行されます。インストールと削除は先にプレビューを表示します。実行するには --confirm を付けてください。",
+    "workbench.cli.install-busy": "別のインストールが進行中です。完了後にもう一度お試しください。",
+    "workbench.cli.install-changed": "インストール済みのバージョンが変わりました。Molis Work を開き直して更新を確認してください。",
     "workbench.cli.install-installed": "インストール完了",
     "workbench.cli.install-upgraded": "アップグレード完了",
     "workbench.cli.install-refreshed": "同一バージョンを再反映",

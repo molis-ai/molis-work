@@ -70,9 +70,10 @@ struct TokenFile {
 
 /// The last token read and the file it came from; read again whenever the file is not that file.
 static CONTROL_TOKEN: Mutex<Option<(TokenFile, String)>> = Mutex::new(None);
+pub(crate) const CONTROL_TOKEN_PATH: &str = "config/web-control-token";
 
 pub(crate) fn control_token() -> Result<String, String> {
-    control_token_at(&crate::web_service::molis_work_home().join("config/web-control-token"))
+    control_token_at(&crate::web_service::molis_work_home().join(CONTROL_TOKEN_PATH))
 }
 
 /// This Home's control token. Every call looks at the file (one `stat`) and reads it again only

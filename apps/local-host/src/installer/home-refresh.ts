@@ -28,8 +28,8 @@ async function releaseDigest(directory: string, version: string) {
   return release.content_digest;
 }
 
-// Only the installer performs recovery, while the desktop's installation lease
-// is held. Normal readers never accept an inconsistent installation/release pair.
+// Only the installer holding the Home's installation writer may recover a refresh.
+// Normal readers never accept an inconsistent installation/release pair.
 export async function recoverRefresh(home: string): Promise<void> {
   const file = pendingPath(home);
   const state = await lstatOrNull(file);

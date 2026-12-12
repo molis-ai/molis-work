@@ -1,22 +1,31 @@
 import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { InstallManifest } from "./home-contract.js";
+import { hasOnlyStorageOwnerFiles, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { LAUNCHER_NAMES, type InstallManifest } from "./home-contract.js";
 import { launcherSource } from "./home-launcher.js";
+
+export const installerDirectory = (home: string) => join(home, "run", "installer");
 
 /** Only installation may recognize its own pre-start files. A regular Host still refuses a
  * non-empty Home without a ledger. Never follow links while classifying technical entries. */
-export function isUninitializedInstall(home: string, embedded: InstallManifest | null, root: readonly Dirent[]): boolean {
-  if (!root.length) return true;
+export function isUninitializedInstall(home: string, embedded: InstallManifest | null, writer: StorageOwner, root: readonly Dirent[]): boolean {
   if (!root.every(entry => entry.isDirectory()) || !root.some(entry => entry.name === "run")) return false;
 
-  // BLIND-04 takes this empty lock before invoking the installer. The activation socket
-  // is optional (e.g. when the Home path is too long for a Unix socket).
+  // An empty CLI Home now contains just the writer's own bookkeeping. No other
+  // file there (including a link) can be treated as a fresh installation.
   const run = join(home, "run");
-  const files = readdirSync(run, { withFileTypes: true });
-  if (!files.some(entry => entry.name === "desktop.lock" && entry.isFile())) return false;
-  if (files.some(entry => entry.name !== "desktop.lock" && !(entry.name === "desktop.sock" && entry.isSocket()))) return false;
-  const lock = lstatSync(join(run, "desktop.lock"));
-  if (!lock.isFile() || lock.nlink !== 1 || lock.size !== 0) return false;
+  const directory = installerDirectory(home);
+  if (!hasOnlyStorageOwnerFiles(directory, writer)) return false;
+  const files = readdirSync(run, { withFileTypes: true }).filter(entry => entry.name !== basename(directory));
+  if (!files.length) return root.length === 1;
+  // BLIND-04 takes the instance lock before the optional socket and the child launch lock.
+  if (!files.some(entry => entry.name === "desktop.lock")) return false;
+  for (const entry of files) {
+    if (entry.name === "desktop.sock" && entry.isSocket()) continue;
+    if (entry.name !== "desktop.lock" && entry.name !== "desktop-install.lock") return false;
+    const lock = lstatSync(join(run, entry.name));
+    if (!lock.isFile() || lock.nlink !== 1 || lock.size !== 0) return false;
+  }
   if (root.length === 1) return true;
 
   // The placeholder window is interactive during installation. Moving or zooming it
@@ -43,9 +52,10 @@ export function isUninitializedInstall(home: string, embedded: InstallManifest |
   if (!lstatSync(join(program, "release.json")).isFile()) return false;
   const bin = join(home, "bin");
   const launchers = readdirSync(bin, { withFileTypes: true });
-  return launchers.length === 3 && launchers.every(entry => {
-    const kind = entry.name === "molis-work" ? "cli" : entry.name === "molis-work-mcp" ? "mcp"
-      : entry.name === "molis-work-web" ? "web" : undefined;
-    return kind && entry.isFile() && readFileSync(join(bin, entry.name), "utf8") === launcherSource(kind, program, true);
+  const kinds = Object.keys(LAUNCHER_NAMES) as (keyof typeof LAUNCHER_NAMES)[];
+  return launchers.length === kinds.length && kinds.every(kind => {
+    const name = LAUNCHER_NAMES[kind];
+    return launchers.some(entry => entry.name === name && entry.isFile())
+      && readFileSync(join(bin, name), "utf8") === launcherSource(kind, program, true);
   });
 }

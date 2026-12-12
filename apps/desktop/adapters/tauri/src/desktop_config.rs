@@ -33,6 +33,11 @@ static WRITING: std::sync::Mutex<Option<(std::path::PathBuf, Settings)>> =
     std::sync::Mutex::new(None);
 
 pub(crate) fn defer_startup_writes(home: &Path) {
+    // A previous Host's control file already rules out a fresh Home. Its mere
+    // presence only lets us save settings normally, never authenticate a Host.
+    if home.join(crate::web_identity::CONTROL_TOKEN_PATH).is_file() {
+        return;
+    }
     *WRITING.lock().unwrap_or_else(|e| e.into_inner()) = Some((home.into(), Settings::new()));
 }
 
@@ -167,6 +172,9 @@ pub(crate) fn placement_visible(
 mod tests {
     use super::*;
 
+    // These tests exercise the single desktop's process-wide startup state.
+    static STARTUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn home() -> std::path::PathBuf {
         let directory = std::env::temp_dir().join(format!(
             "molis-desktop-config-{}-{}",
@@ -182,6 +190,7 @@ mod tests {
 
     #[test]
     fn settings_changed_during_start_are_visible_but_do_not_touch_the_first_install() {
+        let _serial = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
         let home = home();
         defer_startup_writes(&home);
         write_key(&home, "zoom", 1.25.into()).unwrap();
@@ -201,6 +210,56 @@ mod tests {
         assert_eq!(window_placement(&home).unwrap().width, 900.0);
         assert!(!keep_running(&home));
         assert_eq!(std::fs::read_dir(home.join("config")).unwrap().count(), 1);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn confirmed_exit_drains_first_window_edits_even_before_startup_returns() {
+        let _serial = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
+        let home = home();
+        defer_startup_writes(&home);
+        write_key(&home, "zoom", 1.1.into()).unwrap();
+        write_key(&home, "zoom", 1.5.into()).unwrap();
+        write_key(
+            &home,
+            "window",
+            serde_json::json!({"x":50,"y":40,"width":1250,"height":900}),
+        )
+        .unwrap();
+        assert!(!file(&home).exists());
+        let state = crate::web_service::WebServiceState::default();
+        crate::finish_desktop_exit(&state);
+        let saved = read_object(&home);
+        assert_eq!(saved["zoom"], 1.5);
+        assert_eq!(saved["window"]["width"], 1250);
+        // A late completion must not reapply an older buffered value.
+        write_key(&home, "zoom", 1.75.into()).unwrap();
+        flush_startup_writes().unwrap();
+        assert_eq!(read_object(&home)["zoom"], 1.75);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn an_existing_desktop_persists_edits_before_the_host_is_ready() {
+        let _serial = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
+        let home = home();
+        write_key(&home, "zoom", 1.1.into()).unwrap();
+        write_key(&home, "keep_running", false.into()).unwrap();
+        std::fs::write(home.join("config/web-control-token"), []).unwrap();
+        defer_startup_writes(&home);
+        write_key(&home, "zoom", 1.5.into()).unwrap();
+        write_key(
+            &home,
+            "window",
+            serde_json::json!({"x":50,"y":40,"width":1250,"height":900}),
+        )
+        .unwrap();
+        // Read from disk before the service returns. An in-memory read hides a lost edit.
+        let saved = read_object(&home);
+        flush_startup_writes().unwrap();
+        assert_eq!(saved["zoom"], 1.5);
+        assert_eq!(saved["window"]["width"], 1250);
+        assert_eq!(saved["keep_running"], false);
         std::fs::remove_dir_all(home).unwrap();
     }
 

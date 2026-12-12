@@ -8910,6 +8910,8 @@
     "workbench.cli.home-rs-originals": "换下来的原内容留在：{path}（约 {size} MB），不会自动删除。确认不再需要后，运行 molis-work home originals --remove {name} 清掉。",
     "workbench.cli.install-help": "默认只把 Molis Work 写入 ~/.molis-work，不建项目，不改外部配置。",
     "workbench.cli.service-help": "启动、停止和重启会直接执行。安装和移除默认先预览，加 --confirm 执行。",
+    "workbench.cli.install-busy": "另一次安装正在进行，请等它结束后再试。",
+    "workbench.cli.install-changed": "已安装的版本有变化，请重新打开 Molis Work 检查更新。",
     "workbench.cli.install-installed": "安装完成",
     "workbench.cli.install-upgraded": "升级完成",
     "workbench.cli.install-refreshed": "同版本内容已刷新",

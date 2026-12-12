@@ -9682,6 +9682,8 @@
     "workbench.cli.home-rs-originals": "The replaced contents are kept at: {path} (about {size} MB) and are not removed automatically. Once you no longer need them, run molis-work home originals --remove {name}.",
     "workbench.cli.install-help": "Installs only Molis Work into ~/.molis-work by default without creating projects or editing external config.",
     "workbench.cli.service-help": "Start, stop and restart run immediately. Install and remove show a preview. Add --confirm to apply it.",
+    "workbench.cli.install-busy": "Another installation is in progress. Try again when it finishes.",
+    "workbench.cli.install-changed": "The installed version changed. Reopen Molis Work to check for updates again.",
     "workbench.cli.install-installed": "installed",
     "workbench.cli.install-upgraded": "upgraded",
     "workbench.cli.install-refreshed": "refreshed",

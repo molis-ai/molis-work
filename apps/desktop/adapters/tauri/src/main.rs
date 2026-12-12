@@ -1344,6 +1344,10 @@ fn main() {
     desktop_config::defer_startup_writes(&home);
     thread::spawn(move || {
         let started = start_molis_work_web(resource_dir.as_deref(), &state);
+        // Confirmed exit owns both child shutdown and the final settings write.
+        if state.shutting_down.load(Ordering::Acquire) {
+            return;
+        }
         if let Err(error) = desktop_config::flush_startup_writes() {
             eprintln!("{error}");
         }
@@ -1519,12 +1523,20 @@ fn main() {
             }
         }
         if matches!(event, tauri::RunEvent::Exit) {
-            web_identity::clear_verified_process_id();
             let web_service = app.state::<WebServiceState>();
-            web_service.shutting_down.store(true, Ordering::Release);
-            stop_owned_web_service(web_service.inner());
+            finish_desktop_exit(web_service.inner());
         }
     });
+}
+
+// ExitRequested can still be cancelled. On confirmed exit, stop the child
+// before writing the last placement, even if the startup thread never returned.
+fn finish_desktop_exit(web_service: &WebServiceState) {
+    web_service.shutting_down.store(true, Ordering::Release);
+    stop_owned_web_service(web_service);
+    if let Err(error) = desktop_config::flush_startup_writes() {
+        eprintln!("{error}");
+    }
 }
 
 #[cfg(test)]

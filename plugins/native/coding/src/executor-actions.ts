@@ -1,8 +1,12 @@
 import { defineWorkExecutorActions } from "@molis-ai/molis-work-plugin-sdk";
-import type { WorkExecutorActionOptions } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, WorkExecutorActionOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const role = (name: string, title: string, description: string, permissions: readonly string[], more?: Partial<WorkExecutorActionOptions>): WorkExecutorActionOptions =>
   ({ capability_id: `coding.executor.${name}`, title, description, permissions, subject_kinds: ["coding_session"], ...more });
+
+function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, descriptionKey: string): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
+}
 
 /**
  * Coding as an executor the Assistant may hand a work to (PG-036): the six roles of the work-executor protocol, open to the local person
@@ -19,16 +23,11 @@ const rawExecutorActions = defineWorkExecutorActions({
   "run.control": role("run.control", "控制工作的编码轮次", "回答提问、补充或撤回补充、暂停、继续或停止正在进行的一轮", []),
 });
 
-function localized<const R extends keyof typeof rawExecutorActions>(name: R, titleKey: string, descriptionKey: string): typeof rawExecutorActions[R] {
-  const definition = rawExecutorActions[name];
-  return { ...definition, action: { ...definition.action, title_text: { key: titleKey }, description_text: { key: descriptionKey } } };
-}
-
 export const codingExecutorActions = {
-  state: localized("state", "coding.action.executor-state.title", "coding.action.executor-state.description"),
-  "session.open": localized("session.open", "coding.action.executor-session-open.title", "coding.action.executor-session-open.description"),
-  "session.read": localized("session.read", "coding.action.executor-session-read.title", "coding.action.executor-session-read.description"),
-  "session.update": localized("session.update", "coding.action.executor-session-update.title", "coding.action.executor-session-update.description"),
-  "run.start": localized("run.start", "coding.action.executor-run-start.title", "coding.action.executor-run-start.description"),
-  "run.control": localized("run.control", "coding.action.executor-run-control.title", "coding.action.executor-run-control.description"),
+  state: localized(rawExecutorActions.state, "coding.action.executor-state.title", "coding.action.executor-state.description"),
+  "session.open": localized(rawExecutorActions["session.open"], "coding.action.executor-session-open.title", "coding.action.executor-session-open.description"),
+  "session.read": localized(rawExecutorActions["session.read"], "coding.action.executor-session-read.title", "coding.action.executor-session-read.description"),
+  "session.update": localized(rawExecutorActions["session.update"], "coding.action.executor-session-update.title", "coding.action.executor-session-update.description"),
+  "run.start": localized(rawExecutorActions["run.start"], "coding.action.executor-run-start.title", "coding.action.executor-run-start.description"),
+  "run.control": localized(rawExecutorActions["run.control"], "coding.action.executor-run-control.title", "coding.action.executor-run-control.description"),
 } as const;

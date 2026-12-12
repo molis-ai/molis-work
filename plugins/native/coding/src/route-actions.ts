@@ -1,6 +1,6 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { PluginRouteMethod, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -130,8 +130,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
           closed({ runtime_id: id, session_id: id })] } }) } }, {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "GET", params: params(input), query: {}, body: {} }) }),
   // One session as a subject: its title, state and latest rounds, by the shared protocol (the Assistant, references).
-  "coding.subject-state": entry<Pick<SubjectContextRequest, keyof typeof SUBJECT_STATE_INPUT_SCHEMA.properties>>({
-      capability_id: subjectState.capability_id, operation: subjectState.operation, action: { ...subjectState.action,
+  "coding.subject-state": entry({ ...subjectState, action: { ...subjectState.action,
         input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } }, {
     toInput: request => ({ subject_id: request.params.sessionId }), toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: {}, body: {} }) }),
   "coding.subject": entry(withActionText(defineSubjectContextAction("coding.subject.read", "coding_session", "编码会话", ["artifact:read"]),

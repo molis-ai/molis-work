@@ -36,7 +36,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       <div class="mw-settings-section__block plugin-trust-bundled" data-plugin-trust-bundled hidden></div>
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
-    ${section("list", "workbench.settings-plugins.installed-plugins", list("list"))}
+    ${section("list", "workbench.settings-plugins.installed-plugins", `<p class="mw-settings-section__note" data-plugin-trust-unknown hidden>${uiText("workbench.settings-plugins.personal-space-unknown")}</p>${list("list")}`)}
     ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared")}</p>${list("home")}`)}
     <template data-plugin-trust-chevron>${chevron}</template>
     ${Object.entries(kinds).map(([kind, mark]) => `<template data-plugin-trust-kind="${kind}">${mark}</template>`).join("")}
@@ -116,8 +116,8 @@ const item = row(readText("workbench.settings-plugins.pending-wiring", what), re
 const agree = button(readText("workbench.settings-plugins.agree-source"), "mw-btn--secondary"); agree.dataset.pendingDefault = wait.port;
 agree.addEventListener("click", async () => {
 error.hidden = true; agree.disabled = true;
-try { await molisWorkRequest("/api/settings/plugin-consents/grant-default-source", { body: { plugin_id: plugin.plugin_id, port: wait.port } }); toast(readText("workbench.settings-plugins.source-agreed")); await load(); }
-catch (failure) { fail(failure); } finally { agree.disabled = false; }
+try { await molisWorkRequest("/api/settings/plugin-consents/grant-default-source", { body: { plugin_id: plugin.plugin_id, port: wait.port } }); toast(readText("workbench.settings-plugins.source-agreed")); load(); }
+catch (failure) { agree.disabled = false; fail(failure); }
 });
 item.append(agree); return item;
 };
@@ -127,8 +127,8 @@ consent.revoked_at ? readText("workbench.settings-plugins.revoked-date", { date:
 if (!consent.revoked_at) {
 const revoke = button(readText("workbench.settings-plugins.revoke-agreement"), "mw-btn--ghost");
 revoke.addEventListener("click", async () => {
-error.hidden = true;
-try { await molisWorkRequest("/api/settings/plugin-consents/revoke", { body: { consent_id: consent.consent_id } }); toast(readText("workbench.settings-plugins.agreement-revoked")); await load(); } catch (failure) { fail(failure); }
+error.hidden = true; revoke.disabled = true;
+try { await molisWorkRequest("/api/settings/plugin-consents/revoke", { body: { consent_id: consent.consent_id } }); toast(readText("workbench.settings-plugins.agreement-revoked")); load(); } catch (failure) { revoke.disabled = false; fail(failure); }
 });
 item.append(revoke);
 }
@@ -149,12 +149,14 @@ broken = null;
 // What an uninstall left stays where its row was until 「知道了」 (BL-915, option A); nothing left is the usual toast.
 if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
 else toast(done, undo);
-await load();
+await readList(list);
 } catch (failure) {
 if (name !== "uninstall") { node.disabled = false; node.removeAttribute("aria-busy"); fail(failure); return; }
 // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
-broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true }; await load().catch(() => {});
-if (![...current, ...personal].some((item) => item.install_id === plugin.install_id && item.pending_keep_data !== undefined)) { broken = null; fail(failure); }
+broken = { install_id: plugin.install_id, message: failure && failure.message, fresh: true };
+const refreshed = await readList(list);
+if (refreshed === undefined) return;
+if (broken?.install_id === plugin.install_id && !refreshed?.some((item) => item.install_id === plugin.install_id && item.pending_keep_data !== undefined)) { broken = null; fail(failure); }
 }
 });
 into.append(node);
@@ -172,11 +174,11 @@ return alert;
 const { install_id, installation_generation, manifest_digest } = plugin;
 const enablePayload = { expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } };
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), undefined, undefined, box, async () => {
-  try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await load(); } catch (failure) { fail(failure); }
+  try { await act("enable", { plugin_id: plugin.plugin_id, ...enablePayload }); toast(readText("workbench.settings-plugins.enabled")); await readList("list"); } catch (failure) { fail(failure); }
 });
 else if (plugin.state === "disabled") {
   step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", enablePayload, readText("workbench.settings-plugins.enabled"), undefined, undefined, box, async () => {
-    try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await load(); } catch (failure) { fail(failure); }
+    try { await act("disable", { plugin_id: plugin.plugin_id }); toast(readText("workbench.settings-plugins.switched-off")); await readList("list"); } catch (failure) { fail(failure); }
   });
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"));
@@ -193,6 +195,7 @@ const status = el("span");
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
 status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
 copy.append(el("strong", "", plugin.name), status);
+if (!act) copy.dataset.projectPlugin = plugin.plugin_id;
 copy.id = "plugin-trust-description-" + (act === homeApi ? "home-" : "project-") + plugin.install_id;
 summary.setAttribute("aria-label", readText("workbench.settings-plugins.plugin-details", { plugin: plugin.name }));
 summary.setAttribute("aria-describedby", copy.id);
@@ -221,41 +224,72 @@ if (mark) row.append(mark.content.cloneNode(true));
 row.append(el("strong", "", readText(KEPT[kept.kind]) + (kept.label ? " · " + kept.label : "")), el("span", "", readText(WHY[kept.reason]))); list.append(row);
 }
 // Put away, the focus goes to the row now in its place (or the one before it, or the list), not to the page: a keyboard user carries on from there.
-done.addEventListener("click", () => { const was = outcome; outcome = null; load().then(() => {
+done.addEventListener("click", () => { const was = outcome; outcome = null; readList(was.list).then(refreshed => {
+if (refreshed === undefined) return;
 const target = $(was.list), rows = [...target.children], next = (rows[was.index] ?? rows[was.index - 1])?.querySelector("summary");
 if (next) next.focus(); else { target.tabIndex = -1; target.focus(); }
 }).catch(fail); });
 // Taken off in a project with its data kept (user decision 2026-11-28), the rest stays there for the same plugin; otherwise the rest is gone.
 actions.append(done); alert.append(list, el("p", "settings-muted", readText(outcome.kept ? "workbench.settings-plugins.everything-else-kept" : "workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
-const target = $(outcome.list), empty = target.children.length === 1 && !target.firstElementChild.querySelector("details");
+const target = $(outcome.list), empty = target.children.length === 1 && target.firstElementChild.classList.contains("settings-muted");
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }
 };
-let current = [], personal = [], loading = 0;
-const load = async () => {
-const revision = ++loading;
-const data = await api("/overview");
-const homeData = (await homeApi("list")).plugins;
-if (revision !== loading) return;
-current = data.plugins; personal = homeData;
-draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins.map((plugin) => {
-const item = installed(plugin);
-// A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
-if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
-return item;
-}));
-draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, homeApi)));
-if (outcome) result();
+// F-20: only update the cross-list note. A late Home answer must not replace an open or focused project row.
+let homeIds = null;
+const syncPersonal = () => {
+const copies = $("list").querySelectorAll("[data-project-plugin]");
+$("unknown").hidden = homeIds !== null || !copies.length;
+for (const copy of copies) {
+const note = copy.querySelector("[data-personal-copy]");
+if (!homeIds?.has(copy.dataset.projectPlugin)) note?.remove();
+else if (!note) {
+const hint = el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here"));
+hint.dataset.personalCopy = ""; copy.append(hint);
+}
+}
 };
+// A superseded read returns undefined. A failed one returns null, distinct from a confirmed empty list.
+const loading = { list: 0, home: 0 };
+const readList = async (name) => {
+const target = $(name), home = name === "home", revision = ++loading[name];
+target.setAttribute("aria-busy", "true");
+if (home) { homeIds = null; syncPersonal(); }
+let plugins = null;
+try {
+const data = await (home ? homeApi("list") : api("/overview"));
+if (revision !== loading[name]) return;
+draw(target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"),
+data.plugins.map(plugin => installed(plugin, home ? homeApi : undefined)));
+plugins = data.plugins;
+if (home) homeIds = new Set(plugins.map(plugin => plugin.plugin_id));
+} catch (failure) {
+if (revision !== loading[name]) return;
+const item = el("li"), message = el("p", "settings-form-error"), retry = button(readText("common.control.retry"), "mw-btn--secondary");
+message.setAttribute("role", "alert"); molisWorkRequest.show(message, failure);
+retry.dataset.pluginTrustRetry = name;
+retry.addEventListener("click", () => {
+target.replaceChildren(el("li", "settings-muted", readText("workbench.settings-plugins.loading")));
+target.tabIndex = -1; target.focus({ preventScroll: true }); void readList(name);
+});
+item.append(message, retry); target.replaceChildren(item);
+}
+target.removeAttribute("aria-busy");
+syncPersonal();
+if (outcome?.list === name) result();
+if (document.activeElement === target) target.querySelector("summary, [data-plugin-trust-retry]")?.focus({ preventScroll: true });
+return plugins;
+};
+const load = () => { void readList("list"); void readList("home"); };
 const preview = $("preview");
 const close = () => { preview.replaceChildren(); preview.hidden = true; $("choose").focus(); };
 // Where the package came from is the platform's word: one of this release's own (the list above), or a package the person chose. The author a package names is only what it says, a plain second line, whatever the name.
 const review = async (shown, { fromRelease = false, picked = true } = {}) => {
 // The same bytes again (decision 70): nothing is asked. Installed in another space, it joins this one, and the person is told so.
 if (shown.already_installed) {
-const here = current.some(plugin => plugin.plugin_id === shown.preview.plugin_id);
+const here = shown.already_installed_here;
 if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
-close(); await load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
+close(); load(); toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join")); return;
 }
 const view = shown.preview, panel = el("div", "plugin-trust-review"); panel.style.overflowWrap = "anywhere";
 const origin = fromRelease ? "workbench.package-install-card.ships-with-molis-work" : "workbench.package-install-card.installed-from-package";
@@ -311,7 +345,7 @@ cancel.addEventListener("click", close);
 install.addEventListener("click", async () => {
 install.disabled = true; error.hidden = true;
 const inheritPredecessor = Boolean(inheritPredecessorCheckbox?.checked);
-try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}) }); toast(readText("workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+try { await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}) }); toast(readText("workbench.settings-plugins.installed")); load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);
@@ -335,7 +369,7 @@ for (const item of data.plugins) { const pick = button(item.name, "mw-btn--secon
 pick.addEventListener("click", async () => { pick.disabled = true; try { await review(await api("/install/preview", { bundled: { plugin_id: item.plugin_id, package_digest: item.package_digest } }), { fromRelease: true }); } catch (cause) { fail(cause, badPackage(cause)); } finally { pick.disabled = false; } }); box.append(pick); }
 for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
 }).catch(fail);
-load().catch(fail);
+load();
 // A content package 「能力包」's import handed over (browser/kit/files.ts): it goes through this same install review, read once.
 let handed = null; try { handed = sessionStorage.getItem("molis-work:kit-package"); sessionStorage.removeItem("molis-work:kit-package"); } catch { /* no storage here: nothing was handed */ }
 if (handed) (async () => { try { await review(await api("/install/preview", { bundle: JSON.parse(handed) }), { picked: false }); } catch (failure) { fail(failure, badPackage(failure)); } })();

@@ -6489,6 +6489,7 @@
     "workbench.settings-plugins.replace-content": "Replace plugin",
     "workbench.settings-plugins.installed-plugins": "Installed plugins",
     "workbench.settings-plugins.loading": "Loading…",
+    "workbench.settings-plugins.personal-space-unknown": "We can’t tell yet which plugins are also installed in your personal space.",
     "workbench.settings-plugins.local-folders": "Local folders",
     "workbench.settings-plugins.needs-no-extra-permission": "Needs no extra permission",
     "workbench.settings-plugins.no-agreements": "No agreements",

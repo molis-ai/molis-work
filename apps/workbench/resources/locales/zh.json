@@ -5987,6 +5987,7 @@
     "workbench.settings-plugins.replace-content": "替换插件",
     "workbench.settings-plugins.installed-plugins": "已安装的插件",
     "workbench.settings-plugins.loading": "正在读取…",
+    "workbench.settings-plugins.personal-space-unknown": "暂时无法确认哪些插件也装在个人空间里。",
     "workbench.settings-plugins.local-folders": "本机目录",
     "workbench.settings-plugins.needs-no-extra-permission": "不需要额外权限",
     "workbench.settings-plugins.no-agreements": "没有同意记录",

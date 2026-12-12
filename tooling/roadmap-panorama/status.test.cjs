@@ -184,3 +184,78 @@ test('the public revision and all batch source links refer to the checkout used 
     assert.ok(batch.url.includes('/blob/' + snapshot.revision + '/'), batch.id);
   }
 });
+
+// Exercise the actual functions embedded in the site with changes to the same
+// recorded delivery. Publishing a partial result must never clear its child.
+const orderScript = section(html, 'function deliveryPlan(', 'function goalControl(');
+function plan(data) {
+  const D = structuredClone(data);
+  const { rows, groups, itemGoal } = runInNewContext(statusScript + orderScript +
+    '({ rows: deliveries, groups: orderPages.flatMap(p => p[3]), itemGoal })', { D }, { timeout: 1000 });
+  return { rows, groups, itemGoal, at: id => rows.find(r => r.i.anchor === 'item-' + id) };
+}
+
+test('each delivery has exactly one destination, including grouped nodes and historical work', () => {
+  const { rows, groups } = plan(snapshot);
+  const expected = snapshot.batches.flatMap(b => b.items.map(i => i.anchor));
+  assert.deepEqual(Array.from(rows, r => r.i.anchor).sort(), expected.sort());
+  for (const r of rows) {
+    assert.equal(groups.filter(g => g === r.group).length, 1, r.i.anchor);
+    assert.equal(r.closed, ['merged', 'retired'].includes(r.group), r.i.anchor);
+  }
+});
+
+test('a copied goal points at its own canonical row and current PR, never a sibling or historical task', () => {
+  const b = batch('91');
+  b.items[0].display = { code:'91-0c', title:'Feed' };
+  b.items.push({anchor:'second', id:'2', t:'Git'});
+  b.nodes.push({id:'91.2', items:[1], hard:[], partial:[]});
+  const data = {state:{}, batches:[b], progress:{
+    'item-91':{s:'待评审',openPrs:['14']}, second:{s:'待评审',openPrs:['15']},
+  }};
+  const {at, itemGoal} = plan(data);
+  const goal = itemGoal(at('91'));
+  assert.ok(goal.includes('91-0c') && goal.includes('91.md#item-91') && goal.includes('#14'));
+  assert.ok(!goal.includes('#second') && !goal.includes('#15'));
+  const record = goal.split('reference/delivery-status.json').at(1);
+  assert.ok(record?.includes(b.items[0].anchor) && !record.includes(b.items[1].anchor));
+  data.progress['item-91'] = {s:'已合入'};
+  const after = plan(data);
+  assert.equal(after.itemGoal(after.at('91')), '');
+});
+
+test('the next item waits for the correct slice, even when other parts of the batch are open', () => {
+  const parent = batch('111');
+  parent.items.push({anchor:'unrelated', id:'2', t:'another delivery'});
+  parent.nodes.push({id:'111.2', items:[1], hard:[], partial:[]});
+  const data = { state:{}, batches:[parent,batch('91',['111']),batch('57',['91']),batch('76',['91'])],
+    progress:{'item-111':{s:'待评审'}, unrelated:{s:'待认领'}, 'item-91':{s:'部分合入'}} };
+  const active = plan(data).at('91');
+  assert.equal(active.group, 'next');
+  assert.equal(active.wait.length, 1);
+  assert.equal(active.wait[0].i.anchor, 'item-111');
+  data.progress['item-111'].s = '部分合入';
+  assert.equal(plan(data).at('91').group, 'personal');
+  data.progress['item-111'].s = '已合入';
+  assert.equal(plan(data).at('91').group, 'ready');
+  data.batches[1].items[0].externalPrereqs = [{contract:'任务准备声明',status:'待交接'}];
+  assert.equal(plan(data).at('91').group, 'personal');
+  data.batches[1].items[0].externalPrereqs[0].status = '已交接';
+  assert.equal(plan(data).at('91').group, 'ready');
+  data.batches[1].nodes[0].dependencyReview = '核对剩余步骤';
+  assert.equal(plan(data).at('91').group, 'check');
+});
+
+test('design, partial waits, release and service retain distinct start conditions', () => {
+  const data = { state:{}, progress:{}, batches:[batch('115'),batch('56',[],['115']),
+    batch('116',['56']),batch('76',['116']),batch('REL-1'),batch('SRV-1')] };
+  for (const b of data.batches) data.progress[b.items[0].anchor] = {s:'待认领'};
+  data.batches[0].items[0].kind = '定样设计';
+  const { at } = plan(data);
+  assert.equal(at('115').group,'design');
+  assert.equal(at('56').group,'ready');
+  assert.equal(at('56').part[0].b.id,'115');
+  assert.equal(at('116').group,'proactive');
+  assert.equal(at('REL-1').group,'release');
+  assert.equal(at('SRV-1').group,'service');
+});

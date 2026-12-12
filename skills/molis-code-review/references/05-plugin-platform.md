@@ -30,6 +30,7 @@
   - 无限分屏/多页签仅挂载当前可见框区，确认 `KEPT_PANE_FRAMES` 隐藏框回收上限已移除（`D17`）；严查插件前端代码越界访问 `window.top.document` 或残留 `?workbenchPane=` 宿主耦合（`C-10`）。
 - **跨空间资产「发布 + `AssetRef` 引用」（决定 72）**：
   - 个人空间将资产固定为带唯一 `AssetUuid` 的已发布版本（单库单次提交，不可变二进制落 Home `blobs/`），项目空间只存 `AssetRef`（主人 `plugin_uuid` + `asset_uuid` + 当时标题/类型/时间/修订快照），按 UUID 只读取用；项目内要改须「另存一份」成为项目自有对象；原件发新版后支持原地换版，撤回后仅留当时元信息。核查是否仍有跨库事务或旧三步推送账本残留。
+  - **落地进度**：这是第 111 批的终态，按[设计稿](../../../specs/unified-partition-plugins/publish-and-reference.md) §6 的 PR 分步落地。审查前先核对受检提交做到哪一步，还没做到的按计划记，不当回归。
 
 ## 3. `S01..S22` 统一 Opt-In Manifest 22 场景协议核查
 

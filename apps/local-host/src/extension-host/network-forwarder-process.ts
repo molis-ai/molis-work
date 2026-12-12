@@ -7,15 +7,18 @@
  *   descriptors and of the thread pool its file, crypto and zlib work shares. Here they come out of this process alone: a plugin can
  *   at worst stall the network of plugins, never the Host.
  *
- * The policy is `network-forwarder-core.ts`; this file gives it the system resolver and plain TCP connects, listens on numeric loopback
- * (S-01) and answers the Host's `issue` and `revoke` over the IPC channel. It holds no secret but the credentials it issues, which go
- * only to the Host that asked; its environment is empty. When the Host goes away, so does it.
+ * The policy is `network-forwarder-core.ts`. This process gives it the system resolver and plain TCP connects, listens on numeric
+ * loopback (S-01) and, on request, on a private Unix socket. It answers the Host's `issue` and `revoke` over IPC. Its environment
+ * is empty, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
  */
 import { lookup, resolve4, resolve6 } from "node:dns/promises";
-import { connect } from "node:net";
+import { once } from "node:events";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { connect, type AddressInfo } from "node:net";
+import { join } from "node:path";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createNetworkForwarderCore, type ForwarderAddress, type ForwarderPorts } from "./network-forwarder-core.js";
-import type { ForwarderReply, ForwarderRequest, NetworkForwarderOptions } from "./network-forwarder.js";
+import type { ForwarderReply, ForwarderRequest, ForwarderStart } from "./network-forwarder.js";
 
 const noRecords = (error: NodeJS.ErrnoException): string[] => {
   if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
@@ -25,7 +28,7 @@ const noRecords = (error: NodeJS.ErrnoException): string[] => {
 // Test routes come only as this process's own argument, which only the Host that starts it sets (`startNetworkForwarder`). The test
 // port rides on that one lookup's answer, so another name (or an address written as the target) with the same public address still
 // takes the ordinary TCP connection.
-const { testRoutes } = (process.argv[2] ? JSON.parse(process.argv[2]) : {}) as NetworkForwarderOptions;
+const { testRoutes, socketRoot } = (process.argv[2] ? JSON.parse(process.argv[2]) : {}) as ForwarderStart;
 const ports: ForwarderPorts = {
   lookup: async hostname => {
     if (testRoutes && Object.hasOwn(testRoutes, hostname)) return [{ address: "93.184.216.34", family: 4, testPort: testRoutes[hostname] }];
@@ -43,12 +46,33 @@ const ports: ForwarderPorts = {
 
 const core = createNetworkForwarderCore(ports);
 const reply = (message: ForwarderReply) => { process.send?.(message); };
+let socketDirectory: string | undefined;
 
-core.server.on("error", error => reply({ t: "failed", error: error.message }));
-core.server.listen(0, LOOPBACK_BIND_HOST, () => {
-  const address = core.server.address();
-  if (address && typeof address === "object") reply({ t: "listening", port: address.port });
-});
+function removeSocketDirectory(): void {
+  if (!socketDirectory) return;
+  rmSync(socketDirectory, { recursive: true, force: true });
+  socketDirectory = undefined;
+}
+
+async function listen(): Promise<void> {
+  core.server.listen(0, LOOPBACK_BIND_HOST);
+  await once(core.server, "listening");
+  const { port } = core.server.address() as AddressInfo;
+  if (!socketRoot) {
+    reply({ t: "listening", port });
+    return;
+  }
+  socketDirectory = mkdtempSync(join(socketRoot, "fwd-"));
+  chmodSync(socketDirectory, 0o700);
+  const socketPath = join(socketDirectory, "forwarder.sock");
+  // A Unix socket's path has room for 107 bytes; a longer temporary directory fails here, closed, rather than at a worker's connect.
+  if (Buffer.byteLength(socketPath) > 100) throw new Error("The forwarder's socket path is too long for a Unix socket");
+  const socketListener = core.createListener();
+  socketListener.listen(socketPath);
+  await once(socketListener, "listening");
+  chmodSync(socketPath, 0o600);
+  reply({ t: "listening", port, socketPath });
+}
 
 process.on("message", (message: ForwarderRequest) => {
   switch (message.t) {
@@ -61,6 +85,7 @@ process.on("message", (message: ForwarderRequest) => {
       return;
     case "close":
       void core.close().finally(() => {
+        removeSocketDirectory();
         reply({ t: "closed", id: message.id });
         process.disconnect?.();
       });
@@ -69,3 +94,13 @@ process.on("message", (message: ForwarderRequest) => {
 });
 // The Host went away (or closed it): so does every connection it forwarded.
 process.on("disconnect", () => process.exit(0));
+process.on("exit", removeSocketDirectory);
+if (socketRoot) {
+  process.once("SIGINT", () => process.exit(130));
+  process.once("SIGTERM", () => process.exit(143));
+}
+void listen().catch(error => {
+  removeSocketDirectory();
+  reply({ t: "failed", error: error instanceof Error ? error.message : String(error) });
+  process.disconnect?.();
+});

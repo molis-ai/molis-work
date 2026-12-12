@@ -172,14 +172,14 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   }
 });
 
-// The body limit of each test edge: these read with the shared reader's 256,000-byte default. The plugins' real routes read 12 MiB
+// The body limit of each test edge: these read with the shared reader's 256 KiB default. The plugins' real routes read 12 MiB
 // (every plugin route's default, tests/native-plugin-body.test.ts); what is checked here is the refusal's status and code.
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async () => {
   for (const owner of ["feed", "inbox", "schedule"] as const) {
     const edge = await failingEdge(owner);
     try {
       const large = await edge.body(JSON.stringify({ padding: " ".repeat(356_000) }));
-      assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: 256_000 }]);
+      assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: 256 * 1024 }]);
       const broken = await edge.body("{not json");
       assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
     } finally { await edge.close(); }

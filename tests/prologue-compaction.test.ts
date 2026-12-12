@@ -345,7 +345,9 @@ test("a round whose early compaction fails goes on while its history still fits 
     app: { appId: "a5ddd131-676a-4250-bf3e-82cc3556e2f4", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
+      // Coding compacts at 40% of the stated window: the six files pass that line and still fit the window.
+      context_tokens: 64_000 }),
     resolveCredential: () => "test-only",
   });
   const host = new AgentHost({ reviews: queue });

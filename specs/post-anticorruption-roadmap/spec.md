@@ -431,7 +431,7 @@
 | [129](reference/batches/129.md) | [`129-1` · 内置连接器驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
 |  | [`129-2` · 内置插件页面改在浏览器隔离框里渲染，与已安装插件一致（先 Issues，再其余主视图、设置页与弹层，最后删 Local Host 侧静态渲染；另等 `91B-0`）](reference/batches/129.md#batch-129-item-2) |
 |  | [`129-3` · MCP 客户端凭据移入密钥库，安装器回滚与 Home 快照恢复一起改](reference/batches/129.md#batch-129-item-3) |
-|  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)）](reference/batches/129.md#batch-129-item-4) |
+|  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)；**2026-12-12 已合入** #3059、#3063、#3066）](reference/batches/129.md#batch-129-item-4) |
 
 <a id="server-batch"></a>
 

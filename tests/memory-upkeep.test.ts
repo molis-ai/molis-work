@@ -197,7 +197,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   let memory = await env.open();
   const expiring = (await memory.write(person(), { scope: "personal", text: "九月底前周报发给王总", expires_at: "2026-10-01T00:00:00.000Z" })).memory!;
   const auto1 = await env.automatic(memory, "work-1", "project", "周报把风险放在最前面", "convention");
-  const auto2 = (await memory.offer(assistant("work-2"), { scope: "project", text: "周报把风险放在最前面。", kind: "convention", basis: "repeated", why: "两次", from: "extraction" }));
+  const auto2 = (await memory.offer(assistant("work-2"), { scope: "project", text: auto1.text, kind: "convention", basis: "repeated", why: "两次", from: "extraction" }));
   assert.equal(auto2.outcome, "duplicate", "the gate already refuses an exact repeat");
   const auto3 = await env.automatic(memory, "work-3", "project", "周报要把风险放到最前面", "convention");
   const said1 = (await keep(memory, assistant(), { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" })).memory!;

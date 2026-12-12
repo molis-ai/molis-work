@@ -36,10 +36,20 @@
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 用 `materialFormatOf()` |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
 
-| M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 |
+| M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 已修（12-12 收尾，改判高影响，`shelf.documents.read`） |
 | M18 | `apps/local-host/src/judgment-rules-host.ts:82-83` | 首页规则名与说明写死中文并存进数据，en/ja 看到中文（G#25 只覆盖给模型的部分） | 存词条键，显示时 `t()`；说明进提示词登记 |
 | M19 | `apps/local-host/src/automation-recommender/scan.ts:19` | 只读 `AGENTS.md`、`CLAUDE.md`，用 GEMINI.md、Cursor 规则等的项目判断不到已有配置 | 从外部工具登记表推出说明文件名 |
 | M20 | `apps/local-host/src/extension-host/network-forwarder.ts:50` | 插件网络转发口直连，不走系统代理（129-4 接通后生效） | 复用宿主的代理选择 |
+
+| M21 | `apps/workbench/src/home-plugin-navigation.ts:13-16,38-40` | 首页、项目列表、引导页侧栏只列自带插件；外装插件声明的侧栏视图和快捷键不出现（12-12 复核） | 遍历宿主下发的插件目录 |
+| M22 | `apps/workbench/src/scene-onboarding-renderer.ts:12-21` | 场景设置页只下发自带插件的词包，外装插件的设置标题显示占位 | 按生效 Manifest 下发词包 |
+| M23 | `apps/local-host/src/material-extraction.ts:6-7` | PDF 超过 200 页就截掉，调用方无法续读，未在 §4 登记 | 按页段续读，只留登记过的 L5 |
+| M24 | `modules/shelf/src/admissions.ts:55`、`surface/ai.ts:100,107`、`job-steps.ts:176` | Shelf 提取自带 12 秒 / 60 秒墙钟，大文件被强杀 | 只随调用方取消 |
+| M25 | `horizontal/memory/src/management-pages.ts:31-33` | 按工作筛记忆变更时先取最近 80 条再筛，旧工作的列表为空 | 在 SQL 里按 work_id 筛并分页 |
+| M26 | `plugins/native/coding/src/session-title.ts:3` 等 6 处 | 「新编码会话」写进数据并当「未命名」判断；ja/en 看到中文 | 存 `untitled` 字段，显示时 `t()` |
+| M27 | `horizontal/memory/src/service.ts:1379-1388` 等 | 记忆来源与变更说明存成中文整句和中文日期 | 存字段，显示时拼 |
+| M28 | `horizontal/memory/src/spoken.ts:29` | 「别记住」单向否决词表缺繁体与常见日文 | 补写法，只会更严 |
+| M29 | `apps/local-host/src/computer/app-tiers.ts:44-81` | C-07 名单缺英文、日文类别词和美日主流银行/券商 ID | 补词与 ID；长期用应用类别 |
 
 ## 低影响
 
@@ -82,5 +92,30 @@
 | L34 | `agent-host-start.ts:143`、`shelf/src/clipboard.ts:4` | 已登记的上限缺 R8 注释 |
 | L35 | `plugins/native/git/locales/*.json` | `integration-*-too-large` 死词条，还写着 256 KiB |
 | L36 | `prologue-action-gateway.ts:204,713` | 给模型的纠错提示截断 schema 不标省略 |
+
+| L37 | `apps/local-host/src/artifact-display-words.ts:63-66` | 产出插件停用后，外装插件的成果类型名丢失 |
+| L38 | `apps/workbench/src/owner-unavailable.ts:22-31` | 故障页只查自带插件的名字 |
+| L39 | `plugins/native/goals/src/ledger-refs.ts:5,13-24` 等 | Goals 写死 Feed 的 UUID 与推进动作 |
+| L40 | `apps/workbench/src/scripts/client/assistant-attachments.ts:26-44` | 附件格式另写一份，与材料目录分叉 |
+| L41 | `apps/local-host/src/model-provider-list.ts:21` | 文本协议清单另写一份 |
+| L42 | `character-import-discovery.ts:25` 等 3 处 | 三份可执行文件搜索目录各不相同 |
+| L43 | `apps/local-host/cloudflare/worker.ts:18` | OAuth 回调路径另写一份，没有对账测试 |
+| L44 | `plugins/native/coding/src/history-digest.ts:106-107` | 续轮摘要只列前 8 条失败/未知命令，不说剩几条 |
+| L45 | `apps/local-host/src/assistant/assistant-agent.ts:35` | 压缩门槛写死 48K，缺 `window_ratio` |
+| L46 | `apps/mcp/src/stdio.ts:95` | 32 个待处理请求就断开整个 MCP 会话 |
+| L47 | `packages/plugin-runtime/src/source-pull-connector.ts:21,104,172` | 服务数、事件大小、设置值上限未登记，报错原因不对 |
+| L48 | `prologue-conversation-board.ts:16` | 对话板只留 64 个已完成单元，无计数 |
+| L49 | `apps/workbench/src/settings-assistant.ts:492` | 禁区应用选择只显示前 60 个，无「还有 N 个」 |
+| L50 | `plugins/native/form/src/drafting.ts:85-87` | 起草问题静默截到 4 个、300/120 字 |
+| L51 | `plugins/native/form/src/store.ts:115,466` | 「未命名问卷」写进数据 |
+| L52 | `assistant-threads.ts:59`、`assistant-delegation.ts:170` | 工作标题后缀「· 评论」「委托」写进数据 |
+| L53 | `modules/shelf/src/recipes.ts:107-113` | 翻译默认目标写死中文，目标语言是封闭清单 |
+| L54 | `modules/shelf/src/shelve.ts:11` | 示例文件按名字认身份 |
+| L55 | `horizontal/knowledge/src/text.ts:14-17` | 无标题文本只认中文编号标题 |
+| L56 | `apps/local-host/src/computer/computer-windows.ts:9` | 窗口菜单名缺繁体「視窗」 |
+| L57 | `plugins/native/todo/src/views.ts:24` | 「陈旧」按 UTC 日比本地日 |
+| L58 | `horizontal/observation/src/holds.ts:53` 等 | 纯日期截止按 UTC 日末 |
+| L59 | `apps/local-host/src/extension-host/worker-adapters.ts:67` | 按 `error.message` 判断错误归属 |
+| L60 | `prologue-stream-usage.ts:29` | 只统计美元费用 |
 
 做完一条就把这一行改成「已合 #N」；全部做完后删除本条目。

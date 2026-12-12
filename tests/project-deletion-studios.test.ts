@@ -10,7 +10,6 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { IMAGES_DATABASE, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 type Host = ReturnType<typeof createMolisWorkLocalHost>;
@@ -45,8 +44,7 @@ test("a running Host's owners clear what only they can: pictures being made, the
     images.close();
 
     const owners = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-    // Images is a plugin, so its owner is named by plugin_uuid; the Host's own owners keep their module ids.
-    for (const id of ["project-runtime", builtinPluginUuid("images"), "search"]) assert.ok(owners.includes(id), `${id} is registered`);
+    for (const id of ["project-runtime", IMAGES_PLUGIN_ID, "search"]) assert.ok(owners.includes(id), `${id} is registered`);
     for (const id of ["assistant", "memory"]) assert.ok(owners.includes(id), `${id} is registered`);
     assert.ok(owners.indexOf("assistant") < owners.indexOf("memory"), "the Assistant's works stop before the memories they could still add to go");
 

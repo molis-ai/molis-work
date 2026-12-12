@@ -14,7 +14,6 @@ import {
   TODO_ACTION_PERMISSIONS,
   TODO_CLIENT_FACTORY_SCRIPT,
   TODO_INSTRUCTIONS,
-  TODO_PROJECT_PLUGIN_ID,
   createTodoPlugin,
   todoManifest,
   todoActions as actions,

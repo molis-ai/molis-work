@@ -15,7 +15,7 @@ test("publishing Feed sources and rules never starts a pull or matches an unrela
   assert.deepEqual((await open()).related, [null]);
   assert.ok(!JSON.stringify(await open()).includes(source.source_id));
   // Even the same plugin may not pass off the rule's UUID as a subscription.
-  await assert.rejects(project.invoke({ capability_id: "feed.source.continue" }, { artifact: {
+  await assert.rejects(project.invoke(feedManifest.actions!.find(action => action.capability_id === "feed.source.continue")!, { artifact: {
     version_uuid: published.version_uuid, artifact_type_id: "feed.source", availability: "available",
     content_kind: "reference", content_ref: published.version_uuid,
   } }), { code: "actions.input_invalid" });

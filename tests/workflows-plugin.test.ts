@@ -407,7 +407,7 @@ test("publishing an editable workflow definition creates no run and never overwr
   assert.deepEqual(plugins(copy), ["pages", "lingguang"]);
   assert.deepEqual(copy.links, workflow.links);
   assert.notEqual(copy.stations[0]!.station_id, workflow.stations[0]!.station_id);
-  assert.equal(copy.stations[0]!.availability?.available, false);
+  assert.partialDeepStrictEqual(copy.stations[0], { availability: { available: false } });
   assert.equal((await project.invoke(workflowsActions.instances, { id })).total, 0);
   await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
   assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);

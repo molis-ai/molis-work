@@ -331,8 +331,9 @@ interface AgentFrozenStartFields {
    * The window this Run was packed against (the model's own, narrowed only by an explicit budget cap), and whether the provider's input
    * count already includes cached prompt tokens. `stated_window_tokens` is recorded when a budget cap narrowed the model's stated window;
    * `window_unknown` is set when neither model metadata nor an explicit budget cap supplied a window size, so the runtime used its conservative fallback (CHO-08).
+   * `compact_at_percent` is the person's compaction rate for this model, when they set one; it wins over the Agent's own line.
    */
-  model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true };
+  model_context?: { window_tokens: number; prompt_includes_cache: boolean; stated_window_tokens?: number; window_unknown?: true; compact_at_percent?: number };
   /** Present when this Run started from the Host's digest of earlier rounds instead of their verbatim history. */
   history?: "digest";
   /** Present when the model was asked to think before answering (the provider's setting when the Run started): adaptive, or a budget. */

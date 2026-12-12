@@ -40,12 +40,22 @@ export function isModelIdleMinutes(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= MODEL_IDLE_MINUTES_SCHEMA.minimum && value <= MODEL_IDLE_MINUTES_SCHEMA.maximum;
 }
 
+/** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
+export const ASSUMED_MODEL_WINDOW_TOKENS = 120_000;
+/** The person's compaction rate for a model. The top leaves the reply some room; the runtime reserves the rest (`prologue-frozen.ts`). */
+export const COMPACT_AT_PERCENT = { minimum: 1, maximum: 95 } as const;
+export function isCompactAtPercent(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= COMPACT_AT_PERCENT.minimum && value <= COMPACT_AT_PERCENT.maximum;
+}
+
 export interface ModelRecord {
   /** Exactly what the provider expects in the request. Not a display name. */
   model_id: string;
   display_name?: string;
-  /** Context window, used for the badge. Absent means unknown — never guessed. */
+  /** The largest context window the model takes, in tokens, as the person filled it in. Absent means unknown — never guessed. */
   context_tokens?: number;
+  /** At what percentage of that window a conversation is compacted. Absent: each Agent's own line applies. */
+  compact_at_percent?: number;
   vision?: boolean;
   /**
    * The person marked that this model takes a reasoning effort (low, medium, high) in its request. Absent: not marked,

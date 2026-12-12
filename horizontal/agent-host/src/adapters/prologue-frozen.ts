@@ -2,9 +2,11 @@ import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/moli
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
+import { replyTokens } from "./prologue-run-params.js";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -45,15 +47,23 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, outputTokens) < (contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS);
 }
 
+/**
+ * How much context a Run takes before its earlier part is compacted. The person's rate for the model comes first: that share of the
+ * window (the runtime's default one while the model states none), less when the reply needs the room. Otherwise the Agent's declared
+ * share of a known window, or its fixed line.
+ */
 export function effectiveCompactionAboveTokens(
   compaction: { above_tokens: number; window_ratio?: number },
-  windowTokens: number | undefined,
-  windowUnknown?: boolean,
+  context: Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent"> | undefined,
+  reply?: { thinking?: ModelThinking; budget?: AgentRunBudget | null },
 ): number {
-  if (compaction.window_ratio !== undefined && windowTokens !== undefined && !windowUnknown) {
-    return Math.max(1, Math.floor(windowTokens * compaction.window_ratio));
+  if (!context) return compaction.above_tokens;
+  const { window_tokens: window, window_unknown, compact_at_percent: percent } = context;
+  if (percent !== undefined) {
+    const room = Math.min(replyTokens(reply ?? {}), Math.floor(window / 2));
+    return Math.max(1, Math.min(Math.floor(window * percent / 100), window - room));
   }
-  return compaction.above_tokens;
+  return compaction.window_ratio !== undefined && !window_unknown ? Math.max(1, Math.floor(window * compaction.window_ratio)) : compaction.above_tokens;
 }
 
 /**
@@ -71,8 +81,10 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   const resolvedWindow = defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined
     ? effectiveContextWindow(model.context_tokens, defaultWindow, request.budget?.context_window_tokens)
     : undefined;
+  const modelContext = resolvedWindow && { ...resolvedWindow, prompt_includes_cache: promptIncludesCache(model.protocol),
+    ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
   const compactionAboveTokens = role.compaction
-    ? effectiveCompactionAboveTokens(role.compaction, resolvedWindow?.window_tokens, resolvedWindow?.window_unknown)
+    ? effectiveCompactionAboveTokens(role.compaction, modelContext, { thinking: model.thinking, budget: request.budget })
     : undefined;
   return {
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
@@ -119,10 +131,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(model.thinking ? { thinking: model.thinking } : {}),
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
-    ...(resolvedWindow && (defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined) ? { model_context: {
-      ...resolvedWindow,
-      prompt_includes_cache: promptIncludesCache(model.protocol),
-    } } : {}),
+    ...(modelContext ? { model_context: modelContext } : {}),
     budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
     ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { directory: structuredClone(request.directory) }),
   };

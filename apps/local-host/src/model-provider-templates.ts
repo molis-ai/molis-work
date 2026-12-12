@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImageModelTemplate, ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageModelTemplate, ModelApiFormat, ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 
 /**
@@ -25,8 +25,11 @@ interface ModelProviderTemplate {
   display_name_key?: string;
   base_url: string;
   api_format: ModelApiFormat;
-  /** Model names the provider keeps stable (aliases). Empty when we cannot promise one: the person types it. */
-  model_ids: readonly string[];
+  /**
+   * Models whose names the provider keeps stable (aliases), each with the window its documentation promises; the person can change
+   * it. Empty when we cannot promise a name: the person types it.
+   */
+  models: readonly Required<Pick<ModelRecord, "model_id" | "context_tokens">>[];
   /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
   key_hint: string;
   /** The image model this service offers as a starting choice. Omitted base_url uses the service address. */
@@ -65,38 +68,39 @@ const ANY_CONSOLE = "workbench.settings-models.find-api-key-services-console";
  * only works in its own region), so they are not offered here: the person types them.
  */
 export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
-  { template_id: "anthropic", display_name: "Anthropic", base_url: "https://api.anthropic.com", api_format: "anthropic-messages", model_ids: [],
+  { template_id: "anthropic", display_name: "Anthropic", base_url: "https://api.anthropic.com", api_format: "anthropic-messages", models: [],
     key_hint: "workbench.model-provider-template.anthropic-key" },
   // R8: provider catalog data, including the image model and its accepted sizes.
-  { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", models: [],
     image: { api_format: "openai-images", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
     key_hint: "workbench.model-provider-template.openai-key" },
-  { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", model_ids: ["deepseek-flash"],
+  { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", models: [{ model_id: "deepseek-flash", context_tokens: 1_000_000 }],
     key_hint: "workbench.model-provider-template.deepseek-key" },
   // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
-  { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", model_ids: ["MiniMax-M3"],
+  // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).
+  { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", models: [{ model_id: "MiniMax-M3", context_tokens: 512_000 }],
     key_hint: "workbench.model-provider-template.minimax-key" },
-  { template_id: "qwen", display_name: "通义千问（阿里云）", display_name_key: "workbench.model-provider-template.qwen-name", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "qwen", display_name: "通义千问（阿里云）", display_name_key: "workbench.model-provider-template.qwen-name", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.qwen-key" },
-  { template_id: "kimi", display_name: "Kimi（月之暗面）", display_name_key: "workbench.model-provider-template.kimi-name", base_url: "https://api.moonshot.cn/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "kimi", display_name: "Kimi（月之暗面）", display_name_key: "workbench.model-provider-template.kimi-name", base_url: "https://api.moonshot.cn/v1", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.kimi-key" },
-  { template_id: "glm", display_name: "GLM（智谱）", display_name_key: "workbench.model-provider-template.glm-name", base_url: "https://open.bigmodel.cn/api/paas/v4", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "glm", display_name: "GLM（智谱）", display_name_key: "workbench.model-provider-template.glm-name", base_url: "https://open.bigmodel.cn/api/paas/v4", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.glm-key" },
-  { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.openrouter-key" },
   // R8: provider catalog data. Image generation uses the native Gemini endpoint and accepts aspect ratios.
-  { template_id: "gemini", display_name: "Gemini", base_url: `${GEMINI_BASE_URL}/openai`, api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "gemini", display_name: "Gemini", base_url: `${GEMINI_BASE_URL}/openai`, api_format: "openai-chat-completions", models: [],
     image: { api_format: "gemini-images", base_url: GEMINI_BASE_URL, model: "gemini-3.1-flash-image",
       sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] },
     key_hint: "workbench.model-provider-template.gemini-key" },
   // Models served on this machine, at each app's default port, reached without a key (BLIND-18). A model on another machine of the
   // local network is not reached without a key in this batch (user, 2026-12-01): the person types that address and its key.
-  { template_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.local-no-key", auth_mode: "none" },
-  { template_id: "lm-studio", display_name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", api_format: "openai-chat-completions", model_ids: [],
+  { template_id: "lm-studio", display_name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", api_format: "openai-chat-completions", models: [],
     key_hint: "workbench.model-provider-template.local-no-key", auth_mode: "none" },
-  { template_id: "anthropic-compatible", display_name: "Anthropic 兼容", display_name_key: "workbench.model-provider-template.anthropic-compatible-name", base_url: "", api_format: "anthropic-messages", model_ids: [], key_hint: ANY_CONSOLE },
-  { template_id: "openai-compatible", display_name: "OpenAI 兼容", display_name_key: "workbench.model-provider-template.openai-compatible-name", base_url: "", api_format: "openai-chat-completions", model_ids: [], key_hint: ANY_CONSOLE },
+  { template_id: "anthropic-compatible", display_name: "Anthropic 兼容", display_name_key: "workbench.model-provider-template.anthropic-compatible-name", base_url: "", api_format: "anthropic-messages", models: [], key_hint: ANY_CONSOLE },
+  { template_id: "openai-compatible", display_name: "OpenAI 兼容", display_name_key: "workbench.model-provider-template.openai-compatible-name", base_url: "", api_format: "openai-chat-completions", models: [], key_hint: ANY_CONSOLE },
 ];
 
 /**
@@ -136,7 +140,7 @@ export function modelTemplateChoices(): readonly ModelTemplateChoice[] {
     template_id: template.template_id,
     display_name: modelTemplateName(template),
     fills_base_url: template.base_url !== "",
-    fills_model: template.model_ids.length > 0,
+    fills_model: template.models.length > 0,
     ...(template.auth_mode === "none" ? { no_key: true as const } : {}),
   }));
 }

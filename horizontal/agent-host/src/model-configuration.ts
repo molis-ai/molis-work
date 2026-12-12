@@ -77,6 +77,7 @@ export function prologueModelConfiguration(
     model: selection.model.model_id,
     credential_ref: selection.provider.credential_ref,
     ...(selection.model.context_tokens ? { context_tokens: selection.model.context_tokens } : {}),
+    ...(selection.model.compact_at_percent ? { compact_at_percent: selection.model.compact_at_percent } : {}),
     // A provider that names no mode gets the default (`best-effort`, D-53). Left out when off, so nothing downstream has to special-case it.
     ...((selection.provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off"
       ? {}

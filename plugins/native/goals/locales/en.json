@@ -3,6 +3,8 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "en",
   "messages": {
+    "goals.intake.goal.verb": "New goal",
+    "goals.intake.breakdown.verb": "Split into steps",
     "goals.actions.fragment-split.title": "Split into steps",
     "goals.actions.fragment-split.description": "Use the model to propose goal steps from the selection for your review",
     "goals.permission.model-invoke.reason": "Propose goal steps when you choose to split a selection",

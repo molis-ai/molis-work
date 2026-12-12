@@ -3,6 +3,8 @@
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
   "locale": "ja",
   "messages": {
+    "goals.intake.goal.verb": "目標を作成",
+    "goals.intake.breakdown.verb": "ステップに分ける",
     "goals.actions.fragment-split.title": "ステップに分ける",
     "goals.actions.fragment-split.description": "選択した内容をモデルがステップに分け、確認用の提案を作ります",
     "goals.permission.model-invoke.reason": "ステップに分ける操作を選んだときに、選択した内容から目標のステップを提案します",

@@ -26,6 +26,8 @@ interface DestinationDeclaration {
   readonly title: string;
   /** The button's words: 「记成待办」. */
   readonly verb: string;
+  /** The language key of `verb`, the button a person reads; `verb` stays the original. */
+  readonly verb_text?: TextRef;
   /** One sentence a judgment reads to tell this destination from the others: what it holds, what it does not. */
   readonly describe: string;
   /** The top-level field of this action's input that receives the selected text, when there is one. */

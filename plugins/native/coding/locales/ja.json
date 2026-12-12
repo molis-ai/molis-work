@@ -3,6 +3,7 @@
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   "locale": "ja",
   "messages": {
+    "coding.intake.session.verb": "コーディングセッションを作成",
     "coding.project-deletion.data": "Coding のセッション、計画の下書きと保存した履歴",
     "coding.actions.gone": "元の機能、バージョン、または権限が利用できません。参照は保持されているため、明示的に削除するか提供元を復元してください。",
     "coding.actions.label": "機能を選択",

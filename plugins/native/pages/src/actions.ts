@@ -99,7 +99,7 @@ const readOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
  * `pages.discard` while no one has changed the document. The query below computes its whole input from the passage without a model;
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
-const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", material_field: "markdown",
+const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
   describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.

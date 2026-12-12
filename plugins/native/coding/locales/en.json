@@ -3,6 +3,7 @@
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   "locale": "en",
   "messages": {
+    "coding.intake.session.verb": "New coding session",
     "coding.project-deletion.data": "Coding sessions, plan drafts and saved histories",
     "coding.actions.gone": "The original capability, version or authorization isn’t available; the reference is kept, so remove it or restore its source.",
     "coding.actions.label": "Choose abilities",

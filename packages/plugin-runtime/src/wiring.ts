@@ -3,6 +3,7 @@ import type {
   ArtifactVersionRecord,
   FixedVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { advanceReadCheckGeneration } from "./action-scope.js";
 import {
   PluginWiringError,
@@ -183,14 +184,18 @@ export class PluginInputGraph implements PluginWiringApi {
     const manifest = this.#requireManifest(input.target_plugin_id);
     const port = (manifest.ports?.inputs ?? []).find((candidate) => candidate.port === input.target_port);
     if (!port) throw new PluginWiringError("plugin.port_unknown", `${input.target_plugin_id} 没有输入端口 ${input.target_port}`);
-    const version = this.#artifacts.library?.({ artifact_id: input.artifact_id, version: input.version }) ?? null;
-    if (!version) throw new PluginWiringError("plugin.port_artifact_invalid", "成果库里没有这一版");
+    if (!isUuid(input.version_uuid)) throw new PluginWiringError("plugin.port_artifact_invalid", "请选择有效的成果版本编号");
+    const version = this.#artifacts.library?.({ version_uuid: input.version_uuid }) ?? null;
+    if (!version || version.version_uuid !== input.version_uuid) throw new PluginWiringError("plugin.port_artifact_invalid", "成果库里没有这一版");
     const wanted = portTypeKey(port.artifact_type_id, port.schema_version), offered = portTypeKey(version.artifact_type_id, version.schema_version);
     if (wanted !== offered) throw new PluginWiringError("plugin.port_type_mismatch", `端口类型不匹配：${input.target_port} 需要 ${wanted}，这一版是 ${offered}`);
     const unavailable = !acceptsLibraryVersion(manifest, version) ? "插件未声明读取这种成果"
       : !usableVersion(version) ? "这一版现在不可用或已归档" : null;
     if (unavailable) throw new PluginWiringError("plugin.port_artifact_invalid", unavailable);
-    const record: PluginPortArtifactBindingRecord = { project_id: this.#projectId, ...input, created_at: this.#now().toISOString() };
+    const record: PluginPortArtifactBindingRecord = {
+      project_id: this.#projectId, target_plugin_id: input.target_plugin_id, target_port: input.target_port,
+      version_uuid: version.version_uuid, actor_id: input.actor_id, created_at: this.#now().toISOString(),
+    };
     this.#repository.saveArtifactBinding(record);
     return { ...record };
   }
@@ -232,12 +237,12 @@ export class PluginInputGraph implements PluginWiringApi {
         `${input.plugin_id} 没有输出端口 ${input.port}`,
       );
     }
+    if (!isUuid(input.reference.version_uuid)) throw new PluginWiringError("plugin.port_artifact_invalid", "输出缺少有效的版本编号");
     this.#repository.saveOutput({
       project_id: this.#projectId,
       plugin_id: input.plugin_id,
       port: input.port,
-      artifact_id: input.reference.artifact_id,
-      version: input.reference.version,
+      version_uuid: input.reference.version_uuid,
       invalidated_reason: null,
       scope_key: input.scope_key ?? null,
       updated_at: this.#now().toISOString(),
@@ -252,8 +257,7 @@ export class PluginInputGraph implements PluginWiringApi {
       project_id: this.#projectId,
       plugin_id: pluginId,
       port,
-      artifact_id: existing?.artifact_id ?? null,
-      version: existing?.version ?? null,
+      version_uuid: existing?.version_uuid ?? null,
       invalidated_reason: safeReason,
       scope_key: existing?.scope_key ?? null,
       updated_at: this.#now().toISOString(),
@@ -266,18 +270,19 @@ export class PluginInputGraph implements PluginWiringApi {
     const manifest = this.#lifecycle.manifest(pluginId);
     if (!manifest) return null;
     const { record } = resolvePortInput({ projectId: this.#projectId, manifest, port, repository: this.#repository, artifacts: this.#artifacts, systemSources: this.#systemSources });
-    return record ? { artifact_id: record.artifact_id, version: record.version } : null;
+    return record ? { version_uuid: record.version_uuid } : null;
   }
 
-  /** The current version on one output port; 0 when it has never published. */
+  /** The current output's display number, or 0 when the port has no readable version. */
   currentVersion(pluginId: string, port: string): number {
-    return this.#repository.getOutput(this.#projectId, pluginId, port)?.version ?? 0;
+    const output = this.#repository.getOutput(this.#projectId, pluginId, port);
+    return output?.version_uuid ? this.#artifacts.read({ version_uuid: output.version_uuid })?.version ?? 0 : 0;
   }
 
   outputReference(pluginId: string, port: string): ArtifactReference | null {
     const value = this.#repository.getOutput(this.#projectId, pluginId, port);
-    return value && value.invalidated_reason === null && value.artifact_id !== null && value.version !== null
-      ? { artifact_id: value.artifact_id, version: value.version } : null;
+    return value && value.invalidated_reason === null && value.version_uuid !== null
+      ? { version_uuid: value.version_uuid } : null;
   }
 
   /**
@@ -285,7 +290,8 @@ export class PluginInputGraph implements PluginWiringApi {
    * Retention is a Host fact, so it is recorded rather than left to the Plugin.
    */
   retain(pluginId: string, reference: ArtifactReference): void {
-    this.#retained.add(`${pluginId}\u0000${reference.artifact_id}@${reference.version}`);
+    if (!isUuid(reference.version_uuid)) throw new PluginWiringError("plugin.port_artifact_invalid", "请选择有效的固定版本");
+    this.#retained.add(`${pluginId}\u0000${reference.version_uuid}`);
   }
 
   /** References this Plugin asked the Host to keep. */
@@ -293,10 +299,7 @@ export class PluginInputGraph implements PluginWiringApi {
     const prefix = `${pluginId}\u0000`;
     return [...this.#retained]
       .filter((key) => key.startsWith(prefix))
-      .map((key) => {
-        const [artifactId, version] = key.slice(prefix.length).split("@");
-        return { artifact_id: artifactId!, version: Number(version) };
-      });
+      .map((key) => ({ version_uuid: key.slice(prefix.length) }));
   }
 
   status(pluginId: string): PluginInputStatus {
@@ -497,7 +500,7 @@ export class PluginInputGraph implements PluginWiringApi {
     for (const port of [...resolved.keys()].sort()) {
       const entry = resolved.get(port)!;
       delivered[port] = entry.record;
-      signatureParts.push(`${port}=${entry.record.artifact_id}@${entry.record.version}`);
+      signatureParts.push(`${port}=${entry.record.version_uuid}`);
     }
     return {
       applicable: true,

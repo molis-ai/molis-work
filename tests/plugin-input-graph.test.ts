@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -126,7 +127,9 @@ function artifactStore() {
   const records = new Map<string, ArtifactVersionRecord>();
   return {
     put(artifactId: string, version: number): ArtifactReference {
-      records.set(`${artifactId}@${version}`, {
+      const version_uuid = randomUUID();
+      records.set(version_uuid, {
+        version_uuid,
         artifact_id: artifactId,
         version,
         project_id: BOARD,
@@ -155,13 +158,13 @@ function artifactStore() {
         media_type: "application/json",
         trace: [],
       });
-      return { artifact_id: artifactId, version };
+      return { version_uuid };
     },
     drop(reference: ArtifactReference): void {
-      records.delete(`${reference.artifact_id}@${reference.version}`);
+      records.delete(reference.version_uuid);
     },
     read(reference: ArtifactReference): ArtifactVersionRecord | null {
-      return records.get(`${reference.artifact_id}@${reference.version}`) ?? null;
+      return records.get(reference.version_uuid) ?? null;
     },
   };
 }
@@ -218,6 +221,7 @@ test("a consumer receives the complete fixed input set once every port resolves"
   assert.equal(deliveries.length, 1);
   assert.equal(deliveries[0]?.project?.artifact_id, "artifact-project");
   assert.equal(deliveries[0]?.project?.version, 1);
+  assert.equal(deliveries[0]?.project?.version_uuid, reference.version_uuid);
   assert.deepEqual(rig.graph.status(CODING), { status: "ready", ports: ["project"] });
 });
 
@@ -499,6 +503,12 @@ test("the same version is not redelivered, and a new version is", async () => {
   await rig.graph.drain();
   assert.equal(deliveries.length, 2);
   assert.equal(deliveries[1]?.project?.version, 2);
+  const separate = rig.artifacts.put("artifact-project", 2);
+  rig.graph.publish({ plugin_id: PROJECTS, port: "project", reference: separate });
+  rig.graph.evaluate(CODING);
+  await rig.graph.drain();
+  assert.equal(deliveries.length, 3, "the display line and number do not identify the last delivered version");
+  assert.equal(deliveries[2]?.project?.version_uuid, separate.version_uuid);
 });
 
 test("a consumer that is not running is started when its inputs become ready", async () => {
@@ -650,15 +660,15 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime), store = artifactStore(), library = new Set<string>();
   const graph = new PluginInputGraph({ projectId: BOARD, lifecycle: supervisor, repository: new MemoryPluginWiringRepository(),
     artifacts: { read: (reference) => store.read(reference),
-      library: (reference) => library.has(`${reference.artifact_id}@${reference.version}`) ? store.read(reference) : null } });
+      library: (reference) => library.has(reference.version_uuid) ? store.read(reference) : null } });
   await supervisor.start([projects.definition, coding.definition].map((definition) => ({ definition })));
   const give = (reference: ArtifactReference, port = "project") => graph.bindArtifact({ target_plugin_id: CODING, target_port: port, ...reference, actor_id: "actor" });
   const refused = (code: string) => (error: unknown) => error instanceof PluginWiringError && error.code === code;
   const port = () => graph.view().plugins.find((plugin) => plugin.plugin_id === CODING)!.ports[0]!;
 
-  const pinned = store.put("report", 2); library.add("report@2");
-  const exchanged = store.put("exchange", 1);
-  const otherType = store.put("selection", 1); library.add("selection@1"); store.read(otherType)!.artifact_type_id = FILES_TYPE;
+  const pinned = store.put("report", 2); library.add(pinned.version_uuid);
+  const exchanged = store.put("report", 2);
+  const otherType = store.put("selection", 1); library.add(otherType.version_uuid); store.read(otherType)!.artifact_type_id = FILES_TYPE;
   assert.throws(() => give(exchanged), refused("plugin.port_artifact_invalid"), "a process item is not a 成果 version");
   assert.throws(() => give(otherType), refused("plugin.port_type_mismatch"));
   assert.throws(() => give(pinned, "missing"), refused("plugin.port_unknown"));
@@ -669,7 +679,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   await graph.drain();
   assert.deepEqual(graph.status(CODING), { status: "ready", ports: ["project"] });
   assert.deepEqual([deliveries.length, deliveries[0]?.project?.artifact_id, deliveries[0]?.project?.version], [1, "report", 2]);
-  assert.deepEqual([port().state, port().artifact, port().source], ["selected", { artifact_id: "report", version: 2 }, undefined]);
+  assert.deepEqual([port().state, port().artifact, port().source], ["selected", pinned, undefined]);
 
   // A version that can no longer be read stops being delivered, and the port says so.
   store.read(pinned)!.lifecycle_state = "archived";
@@ -687,7 +697,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   graph.bind({ project_id: BOARD, target_plugin_id: CODING, target_port: "project", source_plugin_id: PROJECTS, source_port: "project", origin: "user", actor_id: "actor" });
   assert.deepEqual([port().artifact, port().source?.source_plugin_id], [undefined, PROJECTS]);
   give(pinned);
-  assert.deepEqual([port().artifact?.artifact_id, port().source], ["report", undefined]);
+  assert.deepEqual([port().artifact, port().source], [pinned, undefined]);
   graph.unbind(CODING, "project");
   assert.deepEqual([port().state, port().artifact, port().source], ["missing", undefined, undefined]);
 });

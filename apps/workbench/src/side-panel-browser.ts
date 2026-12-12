@@ -271,14 +271,26 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   };
   const isSiteField=(field)=>Boolean(field&&field.key==='site');
   const isWarningField=(field)=>Boolean(field&&field.key==='warning');
-  const readReviews=async()=>{
+  // The waiter can disappear without settling the review or changing browser control. Recheck only
+  // while offering a choice. Schedule from the last answer so a slow read is never overtaken by a tick.
+  let reviewTimer,readingReviews=false;
+  const watchReview=()=>{
+    clearTimeout(reviewTimer);
+    if(!readingReviews&&visible()&&reviewRow&&(reviewRow.decisions.approve.available||reviewRow.decisions.reject.available))
+      reviewTimer=setTimeout(()=>readReviews(true),2000);
+  };
+  const readReviews=async(visibleOnly=false)=>{
     const read=++reviewRead;
+    clearTimeout(reviewTimer);readingReviews=true;
     let rows;
     try{
       const result=await molisWorkRequest(routePrefix+'/api/agent/reviews?status=pending');
       rows=(result.reviews||[]).filter(row=>row.request?.document?.tool==='surface-act'&&(row.request.document.fields||[]).some(isSiteField)&&(!row.receipt||row.receipt.status==='pending'));
     }catch{/* Keep the visible card when a read fails. */}
-    if(read===reviewRead&&rows)renderApproval(rows[0]||null);
+    if(read!==reviewRead)return;
+    readingReviews=false;
+    if(rows&&(!visibleOnly||visible()))renderApproval(rows[0]||null);
+    watchReview();
   };
   const focusBrowserTab=()=>{
     const tab=document.querySelector('[data-side-tab=browser][aria-selected=true]');
@@ -469,7 +481,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   // Size and visibility follow the panel.
   let resizeTimer=null;
   new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(ready&&view.clientWidth)sendRaw({type:'resize',viewport:viewport()});if(state)renderControl();},120);}).observe(view);
-  const syncVisible=()=>sendRaw({type:'visible',visible:visible()});
+  const syncVisible=()=>{sendRaw({type:'visible',visible:visible()});watchReview();};
   document.addEventListener('visibilitychange',syncVisible);
   connect();
   document.addEventListener('molis:side-shown',event=>{

@@ -178,6 +178,10 @@ test("BSH-03 Form refuses a failed fixed version and the next pin uses the edite
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, { version_uuid: pinned.artifact.version_uuid }));
   assert.equal(first?.title, "Later edit");
   assert.deepEqual(await bound.invoke(actions.promote, { id }), { ...pinned, recovered: true });
+  await bound.invoke(actions.update, { id, title: "Temporary title" });
+  const { form: restored } = await bound.invoke(actions.update, { id, title: pinned.form.title });
+  assert.ok(restored.version > pinned.form.version);
+  assert.deepEqual(await bound.invoke(actions.promote, { id }), { ...pinned, form: restored, recovered: true });
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {

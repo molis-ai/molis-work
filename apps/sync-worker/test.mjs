@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -53,11 +54,11 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     const authority={assertCurrent:check,signal:new AbortController().signal,accessToken:async()=>'alice'};
     const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{
       const p=await c.createProject({display_name:'Synthetic transport',actor_id:'alice'});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});return p;
+      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid(plugin_id),actor_id:'alice'});return p;
     });
     await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{
       await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});
+      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid(plugin_id),actor_id:'alice'});
     });
     for(const home of homes){const runtime=await runtimePersonalSync(home,space,check,{accessToken:async()=>'alice'});runtimes.push(runtime);clients.push(runtime.sync);}
     await clients[0].run();await clients[1].run();
@@ -123,13 +124,13 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
 async function verifyGoalsTransport({homes,check,clients,runtimes}) {
   const project=await runtimes[0].withCatalog({homeDirectory:homes[0]},async c=>{
     const p=await c.createProject({display_name:'Goals through D1',actor_id:'alice'});
-    c.addProjectPlugin({project_id:p.project_id,plugin_id:'goals',actor_id:'alice'});
+    c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
     return p;
   });
   const selection=goalSyncSelection,sync=clients;
   await runtimes[1].withCatalog({homeDirectory:homes[1]},async catalog=>{
     await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check);
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'goals',actor_id:'alice'});
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('goals'),actor_id:'alice'});
   });
   for(const runtime of runtimes)await runtime.openProjects();
   const store=new LocalProjectDatabase(project.database_path);

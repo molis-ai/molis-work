@@ -1,4 +1,5 @@
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {feedManifest} from '@molis-ai/molis-work-plugin-feed';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +20,7 @@ test('PCSYNC-01/11/12/15/22 Messages and exact evidence cross actual Host/Rust/D
  const env={MOLIS_WORK_SYNC_ORIGIN:'https://sync.example.test',MOLIS_WORK_SYNC_LOCAL:undefined,MOLIS_WORK_SECRET_BACKEND:'file',MOLIS_WORK_ENCRYPTION_KEY:''},previous=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
  for(const [k,v]of Object.entries(env))if(v===undefined)delete process.env[k];else process.env[k]=v;
  t.after(()=>{for(const [k,v]of Object.entries(previous))if(v===undefined)delete process.env[k];else process.env[k]=v;});t.mock.method(globalThis,'fetch',cloud.transport);
- const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved messages',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'});return project;});
+ const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved messages',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return project;});
  const source=new LocalProjectDatabase(p.database_path);t.after(()=>source.close());const sourceFeedDb=feedDatabaseOf(source.db,p.project_id),at='2026-10-18T00:00:00.000Z',sources=new SourcesModule(fromProjectConnection(sourceFeedDb));
  sources.commands.save({project_id:p.project_id,source_id:'source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'Saved source',description:'Only its description',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'must-not-share-provider'},schedule:{mode:'manual'},connection_ref:'must-not-share-connection',account_label:null,last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:at,updated_at:at});
  const stores=homes.map(home=>runWithMolisWorkHome(home,()=>createEvidenceContentStore({secretStore:createLazyFileSecretStore(home)}))),text='Saved raw evidence 🙂\n'.repeat(21000),ref=stores[0].write(text).contentRef;
@@ -31,7 +32,7 @@ test('PCSYNC-01/11/12/15/22 Messages and exact evidence cross actual Host/Rust/D
  const materialOwner=new FeedModule(fromProjectConnection(sourceFeedDb),ownedFeedPartitionAttention(sourceFeedDb),{ledger:feedLedgerPort(createContextLedger(sourceFeedDb,{authorize:()=>true}))}),item=materialOwner.query.list(p.project_id,{limit:10,offset:0})[0];assert.ok(result);assert.ok(item);
  materialOwner.commands.upsertMaterial({project_id:p.project_id,item_id:item.item_id,material_id:'material',canonical_url:'https://example.test/item',title:'Original',source_name:'Fixture',published_at:at,preview:'Saved preview',content_hash:'provider-fixed-hash',content_ref:ref,content_available:true,content_type:'text/markdown',character_count:text.length,captured_at:at,provenance:{fixture:true},imported_at:at,updated_at:at});
  // The other device explicitly opens the known project before passive synchronization discovery.
- await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});});
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});});
  // The person turned Feed on in both Homes (batch 113 P3): what it uses only on a stored allow (the account use its body-reference job runs
  // with) is agreed as their enable records it, which writing the catalog directly does not.
  for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,['feed']);

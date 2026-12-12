@@ -1,4 +1,5 @@
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -19,13 +20,13 @@ test('PCSYNC-01/11/15/22 Inbox dispositions use actual Host registry and Rust/D1
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(h=>ensureStorageSpace(h,space));
  const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
  t.after(()=>{for(const [name,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[name];else process.env[name]=value;});t.mock.method(globalThis,'fetch',cloud.transport);
- const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved Inbox',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:'inbox',actor_id:'alice'});return project;});
+ const p=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const project=await c.createProject({display_name:'Saved Inbox',actor_id:'alice'});c.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('inbox'),actor_id:'alice'});return project;});
  const source=new LocalProjectDatabase(p.database_path);t.after(()=>source.close());const owner=new AttentionDispositions(source.db);
  const at='2026-11-08T00:00:00.000Z';
  const digest=n=>attentionContentDigest({subject_type:'feed_item',subject_id:'saved-item-'+n,reason:'manual',detail:{source_id:'source'},status:'open'});
  for(let n=0;n<320;n++){owner.record(p.project_id,FEED_OWNER,'entry-'+n,{status:n%2===0?'done':'open',seen_revision:1,seen_incarnation:'inc-'+n,content_digest:digest(n),by:'alice',at});}
  const check=()=>{};
- await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'inbox',actor_id:'alice'});});
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:p.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('inbox'),actor_id:'alice'});});
  // The person turned Inbox on in each Home (batch 113 P3): its connections:use is agreed as that enable records it, which writing the
  // catalog directly does not, or Inbox does not start.
  for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,['inbox']);

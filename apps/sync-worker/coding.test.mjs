@@ -1,4 +1,5 @@
 import { testPermissionService } from "../../tests/fixtures/test-permissions.ts";
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
 import {codingSessions} from '../../tests/fixtures/coding-sessions.ts';
 import test from 'node:test';
@@ -26,7 +27,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  t.mock.method(globalThis,'fetch',(url,options)=>cloud.transport(url,options));
  const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(id=>join(root,id));homes.forEach(home=>ensureStorageSpace(home,space));
  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async catalog=>{
-  const p=await catalog.createProject({display_name:'Real Coding content',actor_id:'alice'});catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'coding',actor_id:'alice'});return p;
+  const p=await catalog.createProject({display_name:'Real Coding content',actor_id:'alice'});catalog.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('coding'),actor_id:'alice'});return p;
  });
  // Coding keeps its sessions in its own library in the project's partition of each Home.
  const source=codingSessions(homes[0],project.project_id);
@@ -49,7 +50,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  await source.setState(noEffect,project.project_id,'saved-session-0','done','2026-10-19T00:02:00Z');
  await adapter.close();
  const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
- await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'coding',actor_id:'alice'});});
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async catalog=>{await catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Restored project',actor_id:'alice'},check);catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('coding'),actor_id:'alice'});});
  // The person turned Coding on in each Home (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog
  // directly does not, or Coding does not start.
  for(const home of homes)await recordProjectEnabledConsentAtHome(home,project.project_id,['coding']);

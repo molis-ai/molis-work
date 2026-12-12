@@ -652,10 +652,12 @@ test("published notes and calendar entries are independent, including a series w
   const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
   const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
   const { item } = await personal.invoke(a.createItem, { item: event });
+  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, weekdays: [1] } }), { code: "jelly.invalid" });
   const one = await (await publish("jelly_item", item.id)).save();
   const saved = (await project.invoke(a.item, { id: one })).item!;
   assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
   const { series } = await personal.invoke(a.createSeries, { series: { ...event, weekdays: [1, 3] } });
+  await assert.rejects(personal.invoke(a.createItem, { item: { ...event, id: series.id } }), { code: "jelly.invalid" });
   const day = "2026-09-09";
   await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
     patch: { title: "Remote", category_id: category.id, reminder_minutes: 15 } });

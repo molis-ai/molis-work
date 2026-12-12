@@ -19,7 +19,7 @@
     "jelly.item.artifact.preview.description": "Read the saved version without changing it.",
     "jelly.item.artifact.compare.title": "Compare event versions",
     "jelly.item.artifact.compare.description": "Check whether the original still matches this version.",
-    "jelly.item.artifact.continue.title": "Create a event from this version",
+    "jelly.item.artifact.continue.title": "Create an event from this version",
     "jelly.item.artifact.continue.description": "Save an independent, editable copy here.",
     "jelly.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
     "jelly.action.cancel": "Cancel",

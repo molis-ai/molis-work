@@ -15,6 +15,10 @@ export { JELLY_DATABASE };
 export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: "#8E8E93", sort_index: 0, revision: 0, other_name: null };
 export const JELLY_TABLES = { category: "jelly_categories", item: "jelly_items", series: "jelly_series", note: "jelly_notes" } as const;
 export type JellyRowKind = keyof typeof JELLY_TABLES;
+/** A one-off entry and a series share the same published subject kind and open target. */
+export function otherEntryKind(kind: JellyRowKind) {
+  return kind === "item" ? "series" : kind === "series" ? "item" : null;
+}
 export interface JellyRows { category: JellyCategory; item: JellyItem; series: JellySeries; note: JellyNote }
 const COLUMNS = {
   category: ["id", "name", "color", "sort_index", "revision", "other_name"],
@@ -186,7 +190,9 @@ export class JellyStore {
 
   insert<K extends JellyRowKind>(kind: K, row: JellyRows[K]): JellyRows[K] {
     validateJellyRow(kind, row, kind === "item" || kind === "series" ? this.categoryIds() : undefined);
-    jellyAssert(!this.db.get(`SELECT 1 FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [row.id]), "jelly.error.id-taken");
+    const other = otherEntryKind(kind);
+    const exists = (table: JellyRowKind) => this.db.get(`SELECT 1 FROM ${JELLY_TABLES[table]} WHERE id = ?`, [row.id]);
+    jellyAssert(!exists(kind) && !(other && exists(other)), "jelly.error.id-taken");
     const columns = COLUMNS[kind];
     this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, encodeJellyRow(kind, row));
     updateJellyOverview(this.db, kind, row.id, row);

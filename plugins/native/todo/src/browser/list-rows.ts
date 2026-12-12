@@ -58,13 +58,13 @@ export function groupsFor(page: TodoPage): Group[] {
 function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
   const { state } = page;
   const meta: [string, string][] = [];
-  if (item.due_date) meta.push(["due", `${uiText.text("todo.quick.due")} ${page.dayLabel(item.due_date)}${item.due_time ? ` ${item.due_time}` : ""}`]);
-  if (item.planned_date && state.view !== "upcoming") meta.push(["planned", `${uiText.text("todo.quick.planned")} ${page.dayLabel(item.planned_date)}`]);
+  if (item.due_date) meta.push(["due", uiText.text("todo.quick.due", { date: page.dayLabel(item.due_date) + (item.due_time ? ` ${item.due_time}` : "") })]);
+  if (item.planned_date && state.view !== "upcoming") meta.push(["planned", uiText.text("todo.quick.planned", { date: page.dayLabel(item.planned_date) })]);
   if (item.status === "waiting") {
-    const follow = item.waiting && item.waiting.follow_up_on ? ` · ${page.dayLabel(item.waiting.follow_up_on)}${uiText.text("todo.meta.follow-up")}` : "";
-    meta.push(["waiting", uiText.text("todo.meta.waiting") + (item.waiting && item.waiting.who ? ` ${item.waiting.who}` : "") + follow]);
+    const waiting = item.waiting?.who ? uiText.text("todo.review.waiting-who", { who: item.waiting.who }) : uiText.text("todo.meta.waiting");
+    meta.push(["waiting", item.waiting?.follow_up_on ? uiText.text("todo.meta.follow-up", { waiting, day: page.dayLabel(item.waiting.follow_up_on) }) : waiting]);
   }
-  if (item.remind_at && item.status !== "done" && item.status !== "cancelled") meta.push(["remind", `${uiText.text("todo.quick.remind")} ${page.timeLabel(item.remind_at)}`]);
+  if (item.remind_at && item.status !== "done" && item.status !== "cancelled") meta.push(["remind", uiText.text("todo.quick.remind-at", { date: page.timeLabel(item.remind_at) })]);
   return meta;
 }
 

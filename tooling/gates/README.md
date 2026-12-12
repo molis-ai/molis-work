@@ -116,7 +116,7 @@ Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`
 ## Interface words (part of guardrail 6)
 
 `scripts/gates/translations.mjs` reads the sources and the declared word packs without a build: the platform packs
-(`apps/workbench/resources/locales/`, the nested `scene/` and `catalog/` packs), the
+(`apps/workbench/resources/locales/` and its nested `catalog/` pack), the
 built-in plugins, the platform parts and framed pages (`modules/shelf`, `horizontal/plugin-studio`), the official integrations
 catalog (`plugins/official-integrations/catalog`) and the shipped content packs.
 

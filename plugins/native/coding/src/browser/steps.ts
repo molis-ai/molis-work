@@ -53,7 +53,7 @@ export function stepReports(ports: StepPorts): StepReports {
     const reports = el("ol", "");
     // A report naming a supplement opens its receipt in the conversation, when this page drew one.
     for (const report of step.reports) {
-      const li = el("li", (report.by ? stepActorText(readText, report.by) + uiText.text("coding.timeline.colon") : "") + report.note);
+      const li = el("li", report.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, report.by), note: report.note }) : report.note);
       for (const one of report.inputs || []) {
         const link = receipts.link(q("[data-coding-turns]"), one.input_id, () => dialog.close());
         if (link) li.append(" ", link);

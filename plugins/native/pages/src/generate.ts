@@ -68,7 +68,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Pi
       const link = item.url && /^https?:\/\//.test(item.url) ? `\n[${appendixWord("pages.generate.appendix.open-package")}](${item.url.replaceAll("(", "%28").replaceAll(")", "%29")})` : "";
       const back = objectLink(request.project_id, { surface: item.entry_plugin_uuid, id: item.entry_id });
       const boundary = item.provenance.some(ref => ref.truncated === true) ? `\n${appendixWord("pages.generate.appendix.excerpt")}` : "";
-      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1 })}${item.title}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(item.entry_plugin_uuid === PAGES_PLUGIN_ID ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
+      return `### ${appendixWord("pages.generate.appendix.material", { index: index + 1, title: item.title })}\n${appendixWord("pages.generate.appendix.source", { source: item.source_label, revision: String(item.revision) })}${boundary}${link}\n[${appendixWord(item.entry_plugin_uuid === PAGES_PLUGIN_ID ? "pages.generate.appendix.back-pages" : "pages.generate.appendix.back-inbox")}](${back})\n\n${item.body}`;
     }).join("\n\n");
     const markdown = `${output}\n\n---\n\n## ${appendixWord("pages.generate.appendix.heading")}\n\n${appendixWord("pages.generate.appendix.lead")}\n\n${appendix}`;
     const blocks = blocksFromMarkdown(markdown);

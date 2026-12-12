@@ -39,6 +39,7 @@
     "ppt.dialog.cancel": "キャンセル",
     "ppt.dialog.delete-confirm": "このプレゼンテーションを削除しますか？",
     "ppt.dialog.reload-confirm": "再読み込みすると未保存の編集内容が失われます。続けますか？",
+    "ppt.directory.name": "PPT",
     "ppt.directory.summary": "アウトラインを書き、そのまま発表したり PowerPoint 形式でエクスポートしたりできます。",
     "ppt.editor.back": "プレゼンテーション一覧に戻る",
     "ppt.empty.hint": "まずプレゼンテーションを作成し、スライドを追加してください。準備ができたらそのまま全画面で発表したり、PowerPoint ファイルとしてエクスポートしたりできます。",

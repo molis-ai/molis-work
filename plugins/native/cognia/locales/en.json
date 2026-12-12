@@ -38,6 +38,7 @@
     "cognia.dialog.close": "Close",
     "cognia.dialog.continue": "Continue",
     "cognia.dialog.processing": "Processing…",
+    "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "Import local knowledge and ask questions with sources.",
     "cognia.domain.create": "Create domain",
     "cognia.domain.name": "Domain name",

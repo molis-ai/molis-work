@@ -1,7 +1,7 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
-import { KIND_KEYS } from "./list.js";
+import { kindLabel } from "./list.js";
 import { isPending } from "./page.js";
 import { issueNoteModels, issueNoteText } from "./note.js";
 import type { Issue, IssuesPage } from "./types.js";
@@ -47,7 +47,7 @@ export function installDetail(page: IssuesPage): void {
     if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
   };
   const draw = (issue: Issue) => {
-    $("type").textContent = KIND_KEYS[issue.type] ? t.text(KIND_KEYS[issue.type]!) : issue.type;
+    $("type").textContent = kindLabel(issue.type);
     $("when").textContent = t.text("issues.detail.date", { time: dateArg(issue.created_at, "datetime") });
     $("title").textContent = issue.title;
     $("text").textContent = issue.description;

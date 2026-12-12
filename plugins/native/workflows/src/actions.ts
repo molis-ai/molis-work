@@ -1,4 +1,4 @@
-import { TOKEN_LABELS } from "./template-fields.js";
+import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -387,7 +387,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
       const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
-        ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(TOKEN_LABELS[source.from]) })
+        ? uiText.text("workflows.usage.field-from", { name, source: tokenLabel(source.from, uiText.text) })
         : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
       usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
         detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });

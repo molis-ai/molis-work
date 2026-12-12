@@ -22,7 +22,7 @@ const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
 export const scheduleManifest: PluginManifest = {
   prompts: schedulePrompts,
   plugin_uuid: SCHEDULE_PLUGIN_ID,
-  name: "Schedule",
+  name: "Schedule", name_text: { key: "schedule.directory.name" },
   summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

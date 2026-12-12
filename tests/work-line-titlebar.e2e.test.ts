@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 
@@ -17,7 +18,7 @@ test("VUX-07 dragging the side panel re-shares the crowded titlebar without resi
     window.layoutErrors = [];
     addEventListener('error', e => { if (e.message.includes('ResizeObserver')) layoutErrors.push(e.message); });
     const entry = document.createElement("button");
-    entry.dataset.workbenchItemPlugin = "goals";
+    entry.dataset.workbenchItemPlugin = ${JSON.stringify(builtinPluginUuid("goals"))};
     document.body.append(entry);
     for (let i = 0; i < 4; i++) {
       entry.dataset.workbenchItemId = "goal-" + i;

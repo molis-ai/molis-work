@@ -20,7 +20,7 @@ export function artifactPluginInputs(platforms: readonly PluginPlatform[], artif
   return views.flatMap(({ view }) => view.plugins.flatMap(plugin =>
     plugin.ports.filter(port => portTypeKey(port.artifact_type_id, port.schema_version) === wanted).map(port => ({
       plugin_id: plugin.plugin_id, plugin_title: plugin.title, port: port.port,
-      source: port.artifact ? (port.artifact.artifact_id === artifact.artifact_id && port.artifact.version === artifact.version ? "this" as const : "another-version" as const)
+      source: port.artifact ? (port.artifact.version_uuid === artifact.version_uuid ? "this" as const : "another-version" as const)
         : port.source ? "plugin" as const : "none" as const,
       source_title: port.source ? title(port.source.source_plugin_id) : null,
     }))));
@@ -44,7 +44,7 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
     if (input.restore) {
       // Only an input that still reads this very version is put back: a page that is out of date must not undo a later choice.
       const reading = platform.wiring.view().plugins.find(plugin => plugin.plugin_id === input.plugin_id)?.ports.find(port => port.port === input.port)?.artifact;
-      if (reading?.artifact_id === artifact.artifact_id && reading.version === artifact.version) {
+      if (reading?.version_uuid === artifact.version_uuid) {
         platform.wiring.unbind(input.plugin_id, input.port);
         bindDeclaredDefaults(platform, projectId, actorId);
       }

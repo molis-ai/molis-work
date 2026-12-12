@@ -13,20 +13,18 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
 import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
+import { pdf } from "./fixtures/material-pdf.js";
+import { wordDocument } from "./fixtures/office-files.js";
 
-function pdf(texts: string[]): Buffer {
-  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${texts.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${texts.length} >>`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
-  texts.forEach((text, index) => {
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`);
-    const content = `BT /F1 12 Tf 50 700 Td (${text}) Tj ET`;
-    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-  });
-  let body = "%PDF-1.4\n"; const offsets: number[] = [];
-  objects.forEach((object, i) => { offsets.push(Buffer.byteLength(body)); body += `${i + 1} 0 obj\n${object}\nendobj\n`; });
-  const xref = Buffer.byteLength(body);
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(n => `${String(n).padStart(10, "0")} 00000 n \n`).join("");
-  return Buffer.from(body + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-}
+test("Office extraction respects the requested output budget and reports the omission", async () => {
+  const bytes = wordDocument("计划📝收尾");
+  const read = await extractMaterial({ file_name: "plan.docx", bytes }, { limits: { maxCharacters: 3 } });
+  assert.equal(read.text, "计划");
+  assert.equal(read.pages[0]?.text, read.text);
+  assert.equal(read.coverage.truncated, true);
+  assert.equal(read.coverage.status, "partial");
+});
+
 test("the shared extractor preserves page positions and declares missing text or exhausted budgets", async () => {
   const bytes = pdf(["First page", "Second page", ""]);
   const result = await extractMaterial({ file_name: "test.pdf", bytes });

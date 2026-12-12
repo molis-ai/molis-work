@@ -4,11 +4,18 @@
  * only the approved capability while still enforcing C-03/C-04 hard floors, so ordinary plugins are never widened.
  */
 import { resolve } from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
 import { ExtensionHost } from "./extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
+import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarder.js";
 
-const hosts = new Map<string, Map<string, Promise<ExtensionHost>>>();
+interface HomeHosts {
+  readonly tiers: Map<string, Promise<ExtensionHost>>;
+  forwarder?: Promise<NetworkForwarder>;
+}
+
+const hosts = new Map<string, HomeHosts>();
 const standaloneHosts = new Map<string, Promise<ExtensionHost>>();
 
 function accessTierKey(localAccess?: LocalAccessPolicy): string {
@@ -21,21 +28,33 @@ function accessTierKey(localAccess?: LocalAccessPolicy): string {
 export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
   const home = resolve(homeDirectory);
   const tier = accessTierKey(localAccess);
-  let tiers = hosts.get(home);
-  if (!tiers) hosts.set(home, tiers = new Map());
+  const pool: HomeHosts = hosts.get(home) ?? { tiers: new Map() };
+  hosts.set(home, pool);
+  const { tiers } = pool;
   const existing = tiers.get(tier);
   if (existing) return existing;
   const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
   const started = (async () => {
     const roots = extensionHostCodeRoots(home);
     const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
-    return new ExtensionHost({ launch: await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, { home, localAccess: effective, workspaceRoots }) });
+    let forwarder: NetworkForwarder | undefined;
+    if (effective?.network && (process.platform === "darwin" || process.platform === "linux")) {
+      pool.forwarder ??= startNetworkForwarder({ unixSocket: process.platform === "linux" }).catch(() => {
+        pool.forwarder = undefined;
+        throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
+      });
+      forwarder = await pool.forwarder;
+    }
+    const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
+      home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
+    });
+    return new ExtensionHost({ launch, forwarder });
   })();
   tiers.set(tier, started);
   // A launch that failed (e.g. unsupported platform) is tried again on the next use, not remembered.
   started.catch(() => {
-    if (tiers?.get(tier) === started) tiers.delete(tier);
-    if (tiers?.size === 0 && hosts.get(home) === tiers) hosts.delete(home);
+    if (tiers.get(tier) === started) tiers.delete(tier);
+    if (!tiers.size && !pool.forwarder && hosts.get(home) === pool) hosts.delete(home);
   });
   return started;
 }
@@ -59,13 +78,17 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
-  const home = resolve(homeDirectory), tiers = hosts.get(home);
-  if (!tiers) return;
+  const home = resolve(homeDirectory), pool = hosts.get(home);
+  if (!pool) return;
   hosts.delete(home);
-  await Promise.allSettled([...tiers.values()].map(async started => {
+  // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
+  const forwarder = await pool.forwarder?.catch(() => undefined);
+  forwarder?.stopIssuing();
+  await Promise.allSettled([...pool.tiers.values()].map(async started => {
     const host = await started.catch(() => undefined);
     await host?.stop();
   }));
+  await forwarder?.close();
 }
 
 /** End a standalone Home-free project's ExtensionHost, when one was started. */

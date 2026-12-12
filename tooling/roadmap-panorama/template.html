@@ -339,11 +339,12 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
 /* 大屏：字号不变，只把列放宽，让一屏多看几批 */
 @media (min-width:2200px){:root{--card:240px;--col-gap:64px;--m-col:172px;--m-c:150px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.card:hover,.card:active,.tab:active,.focus .card[data-rel=self]{transform:none}}
+/*delivery-order.css*/
 </style></head><body>
 <div class="app">
   <header class="top">
     <h1>需求全景图</h1>
-    <div class="view-sw"><span class="view-lab" aria-hidden="true">视图</span><div class="tabs views" id="views" role="group" aria-label="切换视图"><button class="tab" type="button" data-v="deps"><svg class="tab-i" viewBox="0 0 14 14" aria-hidden="true"><circle cx="3" cy="7" r="1.9"/><circle cx="11" cy="3" r="1.9"/><circle cx="11" cy="11" r="1.9"/><path d="M4.7 6.1 9.3 3.9M4.7 7.9 9.3 10.1"/></svg>依赖图</button><button class="tab" type="button" data-v="tracks"><svg class="tab-i" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2"/><path d="M1.5 5.5h11M5.5 1.5v11"/></svg>轨道表</button></div></div>
+    <div class="view-sw"><span class="view-lab" aria-hidden="true">视图</span><div class="tabs views" id="views" role="group" aria-label="切换视图"><button class="tab" type="button" data-v="order"><svg class="tab-i" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3h8M5 7h8M5 11h8M1 3h2M1 7h2M1 11h2"/></svg>交付顺序</button><button class="tab" type="button" data-v="deps"><svg class="tab-i" viewBox="0 0 14 14" aria-hidden="true"><circle cx="3" cy="7" r="1.9"/><circle cx="11" cy="3" r="1.9"/><circle cx="11" cy="11" r="1.9"/><path d="M4.7 6.1 9.3 3.9M4.7 7.9 9.3 10.1"/></svg>依赖图</button><button class="tab" type="button" data-v="tracks"><svg class="tab-i" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2"/><path d="M1.5 5.5h11M5.5 1.5v11"/></svg>轨道表</button></div></div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="按阶段查看"></nav>
     <span class="spacer"></span>
     <div class="counts" id="counts"></div>
@@ -353,7 +354,10 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
     <main class="board" id="board"><svg class="lines" id="lines" aria-hidden="true"><defs>
       <marker id="au" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--up)"/></marker>
       <marker id="ad" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--down)"/></marker>
-    </defs><g id="paths"></g></svg><div id="stages"></div><div id="matrix" hidden></div><p class="foot" id="foot"></p></main>
+    </defs><g id="paths"></g></svg><div id="order" hidden>
+        <nav id="order-nav" aria-label="交付路线"></nav>
+        <div id="order-main" tabindex="-1"></div>
+      </div><div id="stages"></div><div id="matrix" hidden></div><p class="foot" id="foot"></p></main>
     <aside class="detail" id="detail" aria-label="批次详情"><div class="inner" id="inner"></div></aside>
   </div>
 </div>
@@ -513,7 +517,8 @@ let tab='all',selected=null;
 const VIEW_KEY='molis-view';
 const M_COLS=['A','B','C1','C2','C3','C','D','E','F','G','other'];
 const M_HEAD={A:'助理与输入',B:'Coding',D:'外观与语言',E:'插件',F:'引导与发布',G:'服务端'};
-let view='deps';
+let view='order';
+/*delivery-order.js*/
 const toneText={unknown:'待核实',done:'已合入',skip:'无需处理',doing:'进行中',pause:'暂停',open:'可领',wait:'等前置'};
 function renderTabs(){
   $('tabs').replaceChildren(...[['all','全部'],...STAGES.map(s=>[s[0],s[1]])].map(([k,l])=>{
@@ -582,8 +587,9 @@ function renderDetail(id){
   box.scrollTop=0;
 }
 function openItem(n){hidePop();const d=document.querySelector(`#inner .it[data-n="${n}"]`);if(d){d.open=true;d.scrollIntoView({block:'nearest'})}}
-function select(id){
+function select(id,row=null){
   selected=id;
+  document.querySelectorAll('.order-open[aria-pressed=true]').forEach(b=>b.setAttribute('aria-pressed','false'));
   Object.values(cards).forEach(c=>{delete c.dataset.rel;c.classList.remove('far');c.setAttribute('aria-pressed','false');c.querySelector('.rel').textContent=''});
   const bd=$('board');
   if(!id){bd.classList.remove('focus');$('detail').classList.remove('on');$('paths').replaceChildren();markRow();return}
@@ -591,7 +597,8 @@ function select(id){
   a.forEach(x=>{const c=cards[x];c.dataset.rel='up';c.querySelector('.rel').textContent='上游';if(!up[id].has(x))c.classList.add('far')});
   d.forEach(x=>{const c=cards[x];c.dataset.rel='down';c.querySelector('.rel').textContent='下游';if(!down[id].has(x))c.classList.add('far')});
   cards[id].dataset.rel='self';cards[id].setAttribute('aria-pressed','true');
-  bd.classList.add('focus');renderDetail(id);$('detail').classList.add('on');
+  bd.classList.add('focus');$('detail').classList.add('on');
+  if(row)renderOrderDetail(row);else renderDetail(id);
   if(view==='deps')revealCard(id);
   drawLines();
   if(!matchMedia('(prefers-reduced-motion:reduce)').matches)$('paths').animate([{opacity:0},{opacity:1}],{duration:320,easing:'ease-out'});
@@ -633,12 +640,19 @@ function drawLines(){
 }
 $('search').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase();$('board').classList.toggle('search-on',!!q);
+  if(view==='order'){select(null);renderOrder();$('board').scrollTop=0}
   const isHit=id=>!!q&&(id.toLowerCase().startsWith(q)||byId[id].title.toLowerCase().includes(q)||tracksOf(byId[id]).some(x=>`${x} 轨`.toLowerCase().startsWith(q)));
   Object.entries(cards).forEach(([id,c])=>c.classList.toggle('hit',isHit(id)));
   document.querySelectorAll('.m-row').forEach(r=>r.classList.toggle('hit',isHit(r.dataset.id)));
 });
 $('search').addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;
+  if(view==='order'){
+    const q=e.target.value.trim().toLowerCase();
+    const hit=deliveries.find(r=>r.code.toLowerCase()===q)||deliveries.find(r=>r.search.includes(q));
+    if(q&&hit)showDelivery(hit);
+    return;
+  }
   const exact=view==='deps'?cards[e.target.value.trim().toUpperCase()]:null;
   const hit=exact||document.querySelector(view==='tracks'?'.m-row.hit':'.card.hit');
   if(hit){const id=hit.dataset.id;if(tab!=='all'&&byId[id].stage!==tab)setTab(byId[id].stage);select(id)}
@@ -666,7 +680,8 @@ renderTheme();
 renderTabs();renderCounts();renderMatrix();
 document.querySelectorAll('#views .tab').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 {let v=null;try{v=localStorage.getItem(VIEW_KEY)}catch(e){}
-  setView(location.hash==='#tracks'?'tracks':location.hash==='#deps'?'deps':v==='tracks'?'tracks':'deps',false)}
+  const hash=location.hash.slice(1),choices=['order','deps','tracks'];
+  setView(choices.includes(hash)?hash:choices.includes(v)?v:'order',false)}
 // 轨道视图：横轴轨道，纵轴批次，格子是这一批落在这条轨道的交付项
 function inCol(i,c){const tracks=i.mainTracks||[];return c==='other'?!tracks.some(t=>TRACK_NAMES[t]):tracks.includes(c)}
 function itemTone(b,i){return ITEM_TONE[i.s]||(b.ready.includes(i)?'open':'wait')}
@@ -743,7 +758,7 @@ function showPop(a){
   let top=r.bottom+6;if(top+h>innerHeight-12){top=r.top-h-6;if(top<12)top=Math.max(12,innerHeight-h-12)}
   pop.style.left=Math.max(12,Math.min(r.left,innerWidth-w-12))+'px';pop.style.top=top+'px';pop.scrollTop=0;pop.classList.add('on');
 }
-function itemBody(i,free){
+function itemBody(i,free,hasSource=false){
   const out=[];
   if(i.dependencyReview)out.push(el('p','ib-n',i.dependencyReview));
   for(const r of i.externalPrereqs||[]){
@@ -751,12 +766,12 @@ function itemBody(i,free){
     p.append(el('b',null,r.contract+' · '+r.status),el('span',null,r.summary));
     out.push(p);
   }
-  if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,[i.prereq,i.commonPrereq].filter(Boolean).join(' · ')));out.push(p)}
+  if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,[i.prereq,i.commonPrereq].filter(Boolean).join(' · ').replaceAll('<br>','\n')));out.push(p)}
   if(i.d)out.push(el('p','ib-d',i.d));
   if(i.note){const n=el('div','ib-n');n.append(el('b',null,'进展依据'),el('span',null,i.note));out.push(n)}
   const f=el('div','ib-f'),pill=t=>f.append(el('span','pill',t));
   const source=el('a','pill','路线书原文 ↗');source.href=byId[selected].url+'#'+i.anchor;
-  source.target='_blank';source.rel='noopener';f.append(source);
+  source.target='_blank';source.rel='noopener';if(!hasSource)f.append(source);
   for(const r of i.externalPrereqs||[]){
     const link=el('a','pill',r.contract+' 核查依据 ↗');
     link.href=r.url;link.target='_blank';link.rel='noopener';f.append(link);
@@ -765,7 +780,7 @@ function itemBody(i,free){
     const rule=el('a','pill','依赖依据 ↗');rule.href=i.dependencyReviewUrl;
     rule.target='_blank';rule.rel='noopener';f.append(rule);
   }
-  if(i.source){
+  if(i.source&&!hasSource){
     const evidence=el('a','pill','进展出处 ↗');
     evidence.href=REPO+'/blob/'+D.revision+'/specs/post-anticorruption-roadmap/'+i.source;
     evidence.target='_blank';evidence.rel='noopener';f.append(evidence);
@@ -788,7 +803,7 @@ function itemPop(b,i,tone,free){
   if(i.prereq||i.note||i.d||i.dependencyReview||i.externalPrereqs?.length){const c=el('div','pop-b');
     if(i.dependencyReview)c.append(el('div','pop-n',i.dependencyReview));
     for(const r of i.externalPrereqs||[])c.append(el('div','pop-l',r.contract+' · '+r.status),el('div','pop-n',r.summary));
-    if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',[i.prereq,i.commonPrereq].filter(Boolean).join(' · ')));
+    if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',[i.prereq,i.commonPrereq].filter(Boolean).join(' · ').replaceAll('<br>','\n')));
     if(i.note)c.append(el('div','pop-l','进展依据'),el('div','pop-n',i.note));
     if(i.d)c.append(el('div',i.prereq||i.note?'pop-d':'pop-d solo',i.d));
     out.push(c)}
@@ -812,18 +827,27 @@ if(matchMedia('(hover:hover)').matches){
 }
 function markRow(){document.querySelectorAll('.m-row').forEach(r=>{const on=r.dataset.id===selected;r.classList.toggle('sel',on);r.querySelector('.m-btn').setAttribute('aria-pressed',String(on))})}
 function setView(v,keep=true){
+  if(view==='order'&&v!=='order'&&selected)renderDetail(selected);
   view=v;
+  const order=v==='order';
+  rootEl.classList.toggle('in-order',order);
+  $('tabs').hidden=order;$('counts').hidden=order;$('order').hidden=!order;
+  $('search').placeholder=order?'搜交付项或 PR 号':'搜编号或名称';
+  $('search').setAttribute('aria-label',$('search').placeholder);
+  if(order)renderOrder();
   document.querySelectorAll('#views .tab').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));
   $('stages').hidden=v!=='deps';$('matrix').hidden=v!=='tracks';$('board').classList.toggle('m',v==='tracks');$('lines').style.display=v==='deps'?'':'none';
   $('board').scrollTo({left:0,top:0});
   if(v==='deps'&&selected)revealCard(selected);
   drawLines();
   if(keep){
-    if(!matchMedia('(prefers-reduced-motion:reduce)').matches)$(v==='tracks'?'matrix':'stages').animate([{opacity:0},{opacity:1}],{duration:180,easing:'ease-out'});
+    if(!matchMedia('(prefers-reduced-motion:reduce)').matches)$(order?'order':v==='tracks'?'matrix':'stages').animate([{opacity:0},{opacity:1}],{duration:180,easing:'ease-out'});
     try{localStorage.setItem(VIEW_KEY,v)}catch(e){}
   }
 }
 function openLinkedBatch(){
+  const mode=location.hash.slice(1);
+  if(['order','deps','tracks'].includes(mode)&&mode!==view)setView(mode,false);
   const match=location.hash.match(/^#b(.+)$/i),id=match&&match[1].toUpperCase();
   if(!id||!Object.hasOwn(byId,id))return;
   if(view!=='deps')setView('deps',false);

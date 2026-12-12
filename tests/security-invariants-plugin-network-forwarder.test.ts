@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createServer, request, type IncomingHttpHeaders, type Server } from "node:http";
 import { connect, createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { promisify } from "node:util";
+import { startForwarderRelay } from "../apps/local-host/dist/extension-host/forwarder-relay.js";
 import {
   createNetworkForwarderCore, FORWARDER_REFUSAL_HEADER, type ForwarderAddress, type ForwarderPorts, type NetworkForwarderCore,
 } from "../apps/local-host/dist/extension-host/network-forwarder-core.js";
@@ -100,9 +104,10 @@ const basic = (token: string) => `Basic ${Buffer.from(`plugin:${token}`).toStrin
 interface Answer { readonly status: number; readonly refusal: string | undefined; readonly socket: Socket }
 
 /** A CONNECT through the forwarder, with the credential when given. */
-function tunnel(port: number, target: string, token?: string): Promise<Answer> {
+function tunnel(address: number | string, target: string, token?: string): Promise<Answer> {
+  const endpoint = typeof address === "number" ? { host: "127.0.0.1", port: address } : { socketPath: address };
   return new Promise((resolve, reject) => {
-    const outgoing = request({ host: "127.0.0.1", port, method: "CONNECT", path: target, headers: token === undefined ? {} : { "proxy-authorization": basic(token) } });
+    const outgoing = request({ ...endpoint, method: "CONNECT", path: target, headers: token === undefined ? {} : { "proxy-authorization": basic(token) } });
     outgoing.once("connect", (answer, socket) => resolve({ status: answer.statusCode ?? 0, refusal: answer.headers[FORWARDER_REFUSAL_HEADER] as string | undefined, socket }));
     outgoing.once("error", reject);
     outgoing.end();
@@ -406,4 +411,70 @@ test("S-plugin-network-forwarder the Host's forwarder process refuses protected 
   });
   assert.equal(refused, "ECONNREFUSED");
   await forwarder.revoke("anything");
+});
+
+test("S-plugin-network-forwarder the private Unix socket shares the credential and target checks and is removed on close", { timeout: 10_000 }, async t => {
+  const forwarder = await startNetworkForwarder({ unixSocket: true });
+  t.after(() => forwarder.close());
+  assert.ok(forwarder.socketPath);
+  const socketPath = forwarder.socketPath;
+  const directory = dirname(socketPath);
+  assert.equal((await stat(directory)).mode & 0o777, 0o700);
+  const socket = await stat(socketPath);
+  assert.equal(socket.isSocket(), true);
+  assert.equal(socket.mode & 0o777, 0o600);
+
+  const target = "169.254.169.254:80";
+  const missing = await tunnel(socketPath, target);
+  missing.socket.destroy();
+  assert.deepEqual([missing.status, missing.refusal], [407, "credential"]);
+  const token = await forwarder.issue();
+  // The same credential is recognized on both listeners. C-04 rejects the target after authentication.
+  for (const listener of [socketPath, forwarder.port]) {
+    const protectedTarget = await tunnel(listener, target, token);
+    protectedTarget.socket.destroy();
+    assert.deepEqual([protectedTarget.status, protectedTarget.refusal], [403, "private_address"]);
+  }
+  await forwarder.revoke(token);
+  const revoked = await tunnel(socketPath, target, token);
+  revoked.socket.destroy();
+  assert.deepEqual([revoked.status, revoked.refusal], [407, "credential"]);
+
+  await forwarder.close();
+  await assert.rejects(stat(directory), { code: "ENOENT" });
+});
+
+test("S-plugin-network-forwarder the relay copies bytes both ways and closes the peer when either side closes", { timeout: 10_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mw-relay-"));
+  const socketPath = join(directory, "relay.sock");
+  const sockets: Socket[] = [];
+  const server = createTcpServer(socket => { sockets.push(socket); });
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>(done => server.close(() => done()));
+    await rm(directory, { recursive: true, force: true });
+  });
+  server.listen(socketPath);
+  await once(server, "listening", { signal: t.signal });
+  const relay = await startForwarderRelay(socketPath);
+  t.after(() => relay.close());
+
+  for (const unixCloses of [false, true]) {
+    const incoming = once(server, "connection", { signal: t.signal });
+    const client = connect(relay.port, "127.0.0.1");
+    sockets.push(client);
+    const [connection] = await Promise.all([incoming, once(client, "connect", { signal: t.signal })]);
+    const peer = connection[0] as Socket;
+    const outbound = Buffer.from([0xff]), inbound = Buffer.from([0x00]);
+    const atPeer = once(peer, "data", { signal: t.signal });
+    client.write(outbound);
+    assert.deepEqual(await atPeer, [outbound]);
+    const atClient = once(client, "data", { signal: t.signal });
+    peer.write(inbound);
+    assert.deepEqual(await atClient, [inbound]);
+    const [first, second] = unixCloses ? [peer, client] : [client, peer];
+    const peerClosed = once(second, "close", { signal: t.signal });
+    first.destroy();
+    await peerClosed;
+  }
 });

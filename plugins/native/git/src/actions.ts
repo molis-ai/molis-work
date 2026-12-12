@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -77,7 +78,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
   };
   const savedResults = () => {
     const saved = services.storage?.get("git-results");
-    return typeof saved === "string" ? JSON.parse(saved) as Record<string, { artifact_id: string; version: number }> : {};
+    return typeof saved === "string" ? JSON.parse(saved) as Record<string, ArtifactReference> : {};
   };
   const key = (result: GitReviewedResult) => JSON.stringify([result.workspace_id, result.operation_id]);
   const results = async (input: PageRequest & { workspace_id?: string; review_id?: string }) => {
@@ -93,7 +94,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     if (!artifact || artifact.artifact_type_id !== GIT_RESULT_TYPE || artifact.schema_version !== GIT_RESULT_SCHEMA_VERSION) throw gitRefusal("git.error.result-unreadable");
     const payload = artifact.payload as unknown as GitReviewedResult;
     if (payload.workspace_id !== result.workspace_id || payload.operation_id !== result.operation_id || payload.review?.review_id !== result.review.review_id) throw gitRefusal("git.error.result-mismatch");
-    return { reference, result: payload, saved_at: artifact.created_at };
+    return { reference, version: artifact.version, result: payload, saved_at: artifact.created_at };
   };
   return [
     // The repository read every caller shares (was the Host's projects.workspace.git.inspect).
@@ -125,10 +126,10 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const published = services.outputs!.publish({ port: "result", content: { kind: "inline", payload: JSON.parse(JSON.stringify(result)) },
         // The saved result's name is the command and the files it was about: data, the same in every language.
         metadata: { title: cutWithEllipsis(`${result.review.action === "stage" ? "git add" : "git restore --staged"} · ${result.review.paths.join(", ")}`, 200), operation_id: result.operation_id, review_id: result.review.review_id } });
-      const reference = { artifact_id: published.artifact.artifact_id, version: published.artifact.version };
+      const reference = { version_uuid: published.artifact.version_uuid };
       services.outputs!.retain(reference);
       services.storage!.set("git-results", JSON.stringify({ ...savedResults(), [key(result)]: reference }));
-      return { reference, result, saved_at: published.artifact.created_at };
+      return { reference, version: published.artifact.version, result, saved_at: published.artifact.created_at };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareIndex, async (input, beforeWrite) => {
       if (!input || typeof input.workspace_id !== "string" || !input.workspace_id || !["stage", "unstage"].includes(String(input.action))
@@ -194,7 +195,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
         source: { kind: "comparison", comparison_id: result.revision },
       } } });
       const selected = { workspace_id: current.workspace_id, path, side: result.side, ...(result.previous_path ? { previous_path: result.previous_path } : {}),
-        revision: result.revision, reference: { artifact_id: published.artifact.artifact_id, version: published.artifact.version } };
+        revision: result.revision, version: published.artifact.version, reference: { version_uuid: published.artifact.version_uuid } };
       services.storage?.set("git-selection", JSON.stringify(selected));
       return { result, selected };
     }, reading),

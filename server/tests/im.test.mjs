@@ -48,6 +48,48 @@ test('T5 catalog project discussion and moderation use live tenant grants and se
   await error(delayed,403,'FORBIDDEN');
   assert.equal(worker.sql.prepare("SELECT count(*) AS count FROM im_messages WHERE client_id='delayed'").get().count,0);
   state.roles.set('bob','MEMBER');
+  await t.test('a status refusal invalidates an earlier message even after immediate readmission', async () => {
+    const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+    const before = await ok(call(room+'changes?afterSequence=0',undefined,'alice'));
+    waitForMembership = async () => { paused.resolve(); await resume.promise; };
+    const pending = call(room+'messages',{body:'not delivered',clientId:'older'});
+    await paused.promise;
+    state.roles.delete('bob');
+    try {
+      await error(call('/v1/team/status'),403,'TEAM_MEMBERSHIP_REVOKED');
+    } finally {
+      state.roles.set('bob','MEMBER');
+      resume.resolve();
+    }
+    await error(pending,403,'FORBIDDEN');
+    assert.equal(worker.sql.prepare("SELECT count(*) AS n FROM im_messages WHERE client_id='older'").get().n,0);
+    assert.deepEqual(await ok(call(room+'changes?afterSequence=0',undefined,'alice')),before);
+  });
+  for (const batch of [false, true]) {
+    await t.test('IM refusal also rolls back '+(batch ? 'a sync batch' : 'a sync write'), async () => {
+      const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+      const key = batch ? 'batch' : 'single';
+      const item = {namespace,policyRevision:1,mutation:{key,operationId:key,base:0,value:{format:1,spaceId:space,
+        project:{id:key,title:'Test',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'},plugins:[]}},attachments:[]};
+      const counts = () => ['sync_events','sync_receipts','sync_heads'].map(table =>
+        worker.sql.prepare('SELECT count(*) AS n FROM '+table).get().n);
+      const initial = counts(), usage = await ok(call('/v1/quota'));
+      waitForMembership = async () => { paused.resolve(); await resume.promise; };
+      const pending = call('/v1/changes',batch ? {changes:[item]} : item);
+      await paused.promise;
+      state.roles.delete('bob');
+      try {
+        await error(call(room+'bootstrap'),403,'TEAM_MEMBERSHIP_REVOKED');
+      } finally {
+        state.roles.set('bob','MEMBER');
+        resume.resolve();
+      }
+      await error(pending,403,'TEAM_ACCESS_CHANGED');
+      assert.deepEqual(counts(),initial);
+      assert.deepEqual(await ok(call('/v1/quota')),usage);
+      assert.equal((await ok(call('/v1/changes',item))).accepted,true);
+    });
+  }
   state.grants['work.im.post'].MEMBER='SELF';
   await error(send(),403,'TEAM_POLICY_DENIED');
   await ok(call(room+'bootstrap'));

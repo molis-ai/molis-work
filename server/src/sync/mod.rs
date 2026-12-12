@@ -73,7 +73,7 @@ pub async fn scheduled(env: Env) {
         }
         Ok(true) => {}
     }
-    if maintenance::sweep(&env, None).await.is_err() {
+    if maintenance::sweep(&env, None, None).await.is_err() {
         console_error!("sync.maintenance_failed");
     }
 }

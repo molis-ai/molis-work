@@ -1,6 +1,27 @@
 -- Current D1 baseline v1. No in-request schema creation or old-version fallback.
 CREATE TABLE sync_schema (version INTEGER PRIMARY KEY CHECK(version=1));
 INSERT INTO sync_schema(version) VALUES (1);
+-- Auth/Billing own permissions. Only negative observations are durable here.
+CREATE TABLE team_revocations (
+  space TEXT NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK(version > 0),
+  PRIMARY KEY(space,user_id,scope)
+) WITHOUT ROWID;
+
+-- A batch can use the same assertion from Rust or a service-side DO.
+-- No guard row is kept. A stale operation aborts the entire batch.
+CREATE TABLE team_access_guard (proof TEXT NOT NULL);
+CREATE TRIGGER check_team_access BEFORE INSERT ON team_access_guard BEGIN
+  SELECT CASE WHEN json_type(NEW.proof,'$.versions.membership') IS NOT 'integer'
+    OR json_type(NEW.proof,'$.space') IS NOT 'text'
+    OR json_type(NEW.proof,'$.userId') IS NOT 'text'
+    OR EXISTS (
+      SELECT 1 FROM team_revocations r JOIN json_each(NEW.proof,'$.versions') e ON r.scope=e.key
+      WHERE r.space=json_extract(NEW.proof,'$.space') AND r.user_id=json_extract(NEW.proof,'$.userId') AND r.version<>e.value
+    ) THEN RAISE(ABORT,'TEAM_ACCESS_CHANGED') END;
+  SELECT RAISE(IGNORE);
+END;
+
 CREATE TABLE sync_usage (
   space TEXT PRIMARY KEY,
   used_bytes INTEGER NOT NULL CHECK(used_bytes>=0)

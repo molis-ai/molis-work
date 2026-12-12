@@ -32,31 +32,30 @@ pub(super) async fn authorize(
     let db = env.d1("DB")?;
     schema::check(&db).await?;
     trace.enter("auth");
-    let credentials = tenant
-        .as_ref()
-        .map(|_| Credentials::from_request(req, env))
-        .transpose()?;
     // Signed personal polling never substitutes for live tenant admission.
-    let personal_space = if let Some(credentials) = &credentials {
+    let (space, quota, team) = if let Some(id) = tenant {
+        let credentials = Credentials::from_request(req, env)?;
         let user = credentials
             .user("/api/v1/users/me", "TEAM_AUTH_UNAVAILABLE")
             .await?;
-        space_id(&credentials.origin, &credentials.application, &user.id)?
-    } else {
-        identity::identity(req, env).await?
-    };
-    trace.enter("account");
-    admission::account(env, &personal_space).await?;
-    let (space, quota, team) = if let Some((id, credentials)) = tenant.zip(credentials) {
+        trace.enter("account");
+        admission::account(
+            env,
+            &space_id(&credentials.origin, &credentials.application, &user.id)?,
+        )
+        .await?;
         trace.enter("team");
-        let team = Team::load(env, &credentials, id, req.method(), url.path()).await?;
+        let team = Team::load(env, &credentials, &user.id, id, req.method(), url.path()).await?;
         team.authorize(req.method(), url.path())?;
         (
-            team.space_id(&credentials)?,
+            team.access.space.clone(),
             team.entitlement.limit,
             Some(team),
         )
     } else {
+        let personal_space = identity::identity(req, env).await?;
+        trace.enter("account");
+        admission::account(env, &personal_space).await?;
         (personal_space, personal_quota, None)
     };
     trace.enter("write_mode");

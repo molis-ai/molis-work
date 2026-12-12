@@ -85,7 +85,7 @@ pub(crate) async fn purge(
         .ok_or(Failure(404, "SYNC_RECOVERY_MISSING"))?;
     require(head["revision"] == revision, 409, "SYNC_RETENTION_CONFLICT")?;
     if head["purged_at"].is_null() {
-        super::maintenance::claim(db, space, namespace, key, revision).await?;
+        super::maintenance::claim(db, space, namespace, key, revision, team).await?;
         worker::console_log!("sync.trash_purged");
     }
     Ok(json!({"accepted":true}))

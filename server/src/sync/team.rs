@@ -1,6 +1,7 @@
 use super::billing::{self, TenantEntitlement};
 use crate::auth::Credentials;
 use crate::error::{ApiResult, Failure, require};
+use crate::team_access::{MEMBER, TeamAccess, WRITE};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
@@ -62,6 +63,7 @@ async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Val
 
 pub(crate) struct Team {
     pub id: String,
+    pub access: TeamAccess,
     pub(super) entitlement: TenantEntitlement,
     role: String,
     grants: Value,
@@ -79,6 +81,7 @@ impl Team {
     pub async fn load(
         env: &Env,
         auth: &Credentials,
+        user: &str,
         id: String,
         method: Method,
         path: &str,
@@ -92,13 +95,29 @@ impl Team {
             400,
             "INVALID_TENANT",
         )?;
-        let member = auth_data(env, auth, &id).await?;
-        require(member["status"] == "ACTIVE", 403, "TENANT_DISABLED")?;
+        let db = env.d1("DB")?;
+        let access = TeamAccess::begin(&db, team_space_id(auth, &id)?, user).await?;
+        let member = match auth_data(env, auth, &id).await {
+            Ok(member) if member["status"] == "ACTIVE" => member,
+            Ok(_) | Err(Failure(403, "TENANT_DISABLED")) => {
+                access.revoke(&db, &[MEMBER]).await?;
+                return Err(Failure(403, "TENANT_DISABLED"));
+            }
+            Err(error) => {
+                if error == Failure(403, "TEAM_MEMBERSHIP_REVOKED") {
+                    access.revoke(&db, &[MEMBER]).await?;
+                }
+                return Err(error);
+            }
+        };
         let role = member["myRole"].as_str().ok_or(AUTH_ERROR)?.to_owned();
         let (entitlement, policy) = futures_util::join!(
             billing::tenant(env, auth.bearer(), &id),
             auth_data(env, auth, "")
         );
+        if matches!(entitlement, Err(Failure(403, "TEAM_SEAT_REVOKED"))) {
+            access.revoke(&db, &[MEMBER]).await?;
+        }
         let entitlement = entitlement.map_err(|error| {
             if error == billing::SEAT_UNCONFIRMED
                 && method != Method::Get
@@ -110,11 +129,30 @@ impl Team {
             }
         })?;
         let mut policy = policy?;
+        let grants = policy["grants"].take();
+        let mut denied: Vec<_> = grants
+            .as_object()
+            .ok_or(AUTH_ERROR)?
+            .iter()
+            .filter_map(|(name, roles)| (roles[&role] != "ALL").then_some(name.as_str()))
+            .collect();
+        if !matches!(role.as_str(), "OWNER" | "ADMIN") {
+            denied.push("policy.manage");
+        }
+        if entitlement.read_only() {
+            denied.push(WRITE);
+        }
+        access.revoke(&db, &denied).await?;
+        // Restoration cleanup and withdrawal of one's own publication survive plan expiry.
+        if method != Method::Get && !cleanup(&method, path) && path != "/v1/team-memory/retract" {
+            access.observe(WRITE);
+        }
         Ok(Self {
             id,
             role,
             entitlement,
-            grants: policy["grants"].take(),
+            grants,
+            access,
         })
     }
 
@@ -122,22 +160,21 @@ impl Team {
         self.entitlement.read_only()
     }
 
-    pub fn space_id(&self, auth: &Credentials) -> ApiResult<String> {
-        team_space_id(auth, &self.id)
-    }
-
-    fn allows(&self, capability: &str) -> bool {
+    pub(crate) fn allows(&self, capability: &str) -> bool {
         // SELF never authorizes an operation over a shared tenant's objects.
         self.grants[capability][&self.role] == "ALL"
     }
 
     pub fn grant(&self, capability: &str) -> ApiResult<()> {
-        require(self.allows(capability), 403, "TEAM_POLICY_DENIED")
+        require(self.allows(capability), 403, "TEAM_POLICY_DENIED")?;
+        self.access.observe(capability);
+        Ok(())
     }
 
     pub fn authorize(&self, method: Method, path: &str) -> ApiResult<()> {
         self.grant("work.sync.use")?;
         if method == Method::Put && path == "/v1/policy" {
+            self.access.observe("policy.manage");
             require(
                 matches!(self.role.as_str(), "OWNER" | "ADMIN"),
                 403,

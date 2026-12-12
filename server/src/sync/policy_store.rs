@@ -31,13 +31,17 @@ pub(super) fn decode(row: Option<&Value>, space: &str) -> ApiResult<Value> {
     }
 }
 
-pub(super) async fn save(db: &D1Database, space: &str, update: PolicyUpdate) -> ApiResult<Value> {
-    db.prepare(
-        "INSERT OR IGNORE INTO sync_policy(space,revision,json,namespaces) VALUES (?,0,?,'[]')",
-    )
-    .bind(&[space.into(), empty(space).to_string().into()])?
-    .run()
-    .await?;
+pub(super) async fn save(
+    db: &D1Database,
+    space: &str,
+    update: PolicyUpdate,
+    team: Option<&super::Team>,
+) -> ApiResult<Value> {
+    let init = db
+        .prepare(
+            "INSERT OR IGNORE INTO sync_policy(space,revision,json,namespaces) VALUES (?,0,?,'[]')",
+        )
+        .bind(&[space.into(), empty(space).to_string().into()])?;
     let changed = db.prepare("UPDATE sync_policy SET revision=?,json=?,namespaces=?,cascades=? WHERE space=? AND revision=? RETURNING revision")
         .bind(&[
             JsValue::from_f64((update.revision + 1) as f64),
@@ -46,9 +50,13 @@ pub(super) async fn save(db: &D1Database, space: &str, update: PolicyUpdate) -> 
             serde_json::to_string(&update.cascades)?.into(),
             space.into(),
             JsValue::from_f64(update.revision as f64),
-        ])?
-        .first::<Value>(None).await?;
-    require(changed.is_some(), 409, "POLICY_CONFLICT")?;
+        ])?;
+    let rows = crate::team_access::batch(db, team, vec![init, changed]).await?;
+    require(
+        !rows[1].results::<Value>()?.is_empty(),
+        409,
+        "POLICY_CONFLICT",
+    )?;
     Ok(update.value)
 }
 

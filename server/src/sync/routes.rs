@@ -36,14 +36,25 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }
+    let access = access::authorize(&req, &url, &env, trace).await?;
+    let response = serve(&mut req, &url, &env, trace, &access).await?;
+    if let Some(team) = &access.team {
+        team.access.verify(&access.db).await?;
+    }
+    Ok(response)
+}
+
+async fn serve(
+    req: &mut Request,
+    url: &Url,
+    env: &Env,
+    trace: &mut Trace,
+    access: &Access,
+) -> ApiResult<Response> {
     let Access {
-        db,
-        space,
-        cleanup,
-        quota: limit,
-        team,
-        writable,
-    } = access::authorize(&req, &url, &env, trace).await?;
+        db, space, team, ..
+    } = access;
+    let (cleanup, limit, writable) = (access.cleanup, access.quota, access.writable);
     let team = team.as_ref();
     if team.is_some()
         && req.method() == Method::Get
@@ -52,15 +63,15 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             "/v1/changes" | "/v1/history" | "/v1/history/keys" | "/v1/history/version"
         )
     {
-        team_assets::collection(&query(&url, "namespace"))?;
+        team_assets::collection(&query(url, "namespace"))?;
     }
     if url.path().starts_with("/v1/blobs/") {
         trace.enter("blobs");
-        return blobs::handle(&mut req, &env, &db, &space, limit).await;
+        return blobs::handle(req, env, db, space, limit).await;
     }
     if url.path().starts_with("/v1/history") {
         trace.enter("history");
-        return history::handle(&mut req, &db, &space, cleanup, limit, team).await;
+        return history::handle(req, db, space, cleanup, limit, team).await;
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
@@ -70,9 +81,9 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 .headers()
                 .get("Authorization")?
                 .ok_or(Failure(401, "UNAUTHORIZED"))?;
-            let credits = super::billing::credits(&env, &bearer, &team.id).await.ok();
+            let credits = super::billing::credits(env, &bearer, &team.id).await.ok();
             Ok(team.status(
-                quota::read(&db, &space, limit).await?,
+                quota::read(db, space, limit).await?,
                 env.var("AUTH_ORIGIN")?.to_string(),
                 env.var("BILLING_ORIGIN")?.to_string(),
                 credits,
@@ -80,7 +91,7 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             ))
         }
         (Method::Get, "/v1/round") => {
-            let mut snapshot = round::read(&db, &space, limit, trace).await?;
+            let mut snapshot = round::read(db, space, limit, trace).await?;
             if let Some(team) = team {
                 snapshot["readOnly"] = json!(!writable || team.read_only());
             }
@@ -88,19 +99,19 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Get, "/v1/policy") => {
             trace.enter("policy.read");
-            policy_store::read(&db, &space).await
+            policy_store::read(db, space).await
         }
         (Method::Get, "/v1/quota") => {
             trace.enter("quota.read");
-            quota::read(&db, &space, limit).await
+            quota::read(db, space, limit).await
         }
         (Method::Get, "/v1/quota/breakdown") => {
             trace.enter("quota.breakdown");
-            quota::breakdown(&db, &space).await
+            quota::breakdown(db, space).await
         }
         (Method::Get, "/v1/trash") => {
             trace.enter("trash.list");
-            let mut list = retention::list(&req, &db, &space).await?;
+            let mut list = retention::list(req, db, space).await?;
             if cleanup {
                 list["permanentCleanup"] = json!(true);
             }
@@ -108,29 +119,29 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
         }
         (Method::Post, "/v1/trash/restore") => {
             trace.enter("trash.restore");
-            retention::restore(&mut req, &db, &space, limit, team).await
+            retention::restore(req, db, space, limit, team).await
         }
         (Method::Post, "/v1/trash/purge") => {
             trace.enter("trash.purge");
-            retention::purge(&mut req, &db, &space, team).await
+            retention::purge(req, db, space, team).await
         }
         (Method::Post, "/v1/maintenance") => {
-            let value = body(&mut req).await?;
+            let value = body(req).await?;
             fields(&value, &[])?;
             trace.enter("maintenance.sweep");
-            maintenance::sweep(&env, Some(&space)).await
+            maintenance::sweep(env, Some(space), team).await
         }
         (Method::Put, "/v1/policy") => {
             trace.enter("policy.validate");
-            let update = PolicyUpdate::parse(body(&mut req).await?, &space)?;
+            let update = PolicyUpdate::parse(body(req).await?, space)?;
             if team.is_some() {
                 team_assets::validate_policy(&update)?;
             }
             trace.enter("policy.save");
-            policy_store::save(&db, &space, update).await
+            policy_store::save(db, space, update, team).await
         }
         (Method::Get, "/v1/changes") => {
-            let namespace = query(&url, "namespace");
+            let namespace = query(url, "namespace");
             trace.enter("changes.selection");
             policy_store::validate_namespace(&namespace)?;
             if team.is_some()
@@ -140,36 +151,36 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 team_assets::catalog_key(&namespace, &key)?;
                 trace.enter("changes.current");
                 return Ok(Response::from_json(
-                    &changes::current(&db, &space, &namespace, &key).await?,
+                    &changes::current(db, space, &namespace, &key).await?,
                 )?);
             }
-            let Some(after) = query(&url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
+            let Some(after) = query(url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
                 // Keep the existing selection error precedence for malformed cursors.
-                policy_store::require_enabled(&db, &space, &namespace).await?;
+                policy_store::require_enabled(db, space, &namespace).await?;
                 return Err(Failure(400, "INVALID_CURSOR"));
             };
             trace.enter("changes.page");
-            changes::page(&db, &space, &namespace, after).await
+            changes::page(db, space, &namespace, after).await
         }
         (Method::Post, "/v1/changes/check") => {
             let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
             trace.enter("changes.check_policy");
-            let input = body(&mut req).await?;
+            let input = body(req).await?;
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
             team_assets::catalog_key(mutation.namespace, mutation.key)?;
             policy_store::require_selection(
-                &db,
-                &space,
+                db,
+                space,
                 mutation.namespace,
                 Some(mutation.policy_revision),
             )
             .await?;
-            team_assets::validate_write(team, &db, &space, &input).await?;
+            team_assets::validate_write(team, db, space, &input).await?;
             Ok(json!({"allowed":true}))
         }
         (Method::Post, "/v1/changes") => {
             trace.enter("changes.body");
-            let input = super::protocol::changes_body(&mut req).await?;
+            let input = super::protocol::changes_body(req).await?;
             trace.enter("changes.validate");
             if let Some(items) = batch_items(&input)? {
                 require(
@@ -180,17 +191,17 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 let mut mutations = Vec::with_capacity(items.len());
                 for item in items {
                     if let Some(team) = team {
-                        team_assets::validate_write(team, &db, &space, item).await?;
+                        team_assets::validate_write(team, db, space, item).await?;
                     }
                     mutations.push(mutation::Mutation::parse(item, "write", None).await?);
                 }
                 trace.enter("changes.commit_batch");
                 return Ok(Response::from_json(
-                    &mutation::commit_batch(&db, &space, &mutations, limit).await?,
+                    &mutation::commit_batch(db, space, &mutations, limit, team).await?,
                 )?);
             }
             if let Some(team) = team {
-                team_assets::validate_write(team, &db, &space, &input).await?;
+                team_assets::validate_write(team, db, space, &input).await?;
             }
             let mutation = mutation::Mutation::parse(&input, "write", None).await?;
             let cursor = req
@@ -204,10 +215,10 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
                 })
                 .transpose()?;
             trace.enter("changes.commit");
-            let mut receipt = mutation.commit(&db, &space, limit).await?;
+            let mut receipt = mutation.commit(db, space, limit, team).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(&db, &space, mutation.namespace, after, limit).await {
+                match changes::followup(db, space, mutation.namespace, after, limit).await {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.

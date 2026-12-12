@@ -127,7 +127,7 @@ async fn archive(
     )
     .await?;
     head(db, space, mutation.namespace, mutation.key).await?;
-    mutation.commit(db, space, limit).await
+    mutation.commit(db, space, limit, team).await
 }
 
 async fn pin(
@@ -155,8 +155,8 @@ async fn pin(
         409,
         "SYNC_CONFLICT",
     )?;
-    db.prepare("INSERT OR IGNORE INTO sync_history_pins(space,namespace,key,revision) SELECT e.space,e.namespace,e.key,e.revision FROM sync_events e JOIN sync_heads h ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key JOIN sync_policy p ON p.space=e.space WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision=? AND h.revision=e.revision AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) AND p.revision=? AND EXISTS(SELECT 1 FROM json_each(p.namespaces) n WHERE n.value=e.namespace)")
-        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(policy as f64)])?.run().await?;
+    crate::team_access::batch(db,team,vec![db.prepare("INSERT OR IGNORE INTO sync_history_pins(space,namespace,key,revision) SELECT e.space,e.namespace,e.key,e.revision FROM sync_events e JOIN sync_heads h ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key JOIN sync_policy p ON p.space=e.space WHERE e.space=? AND e.namespace=? AND e.key=? AND e.revision=? AND h.revision=e.revision AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000) AND p.revision=? AND EXISTS(SELECT 1 FROM json_each(p.namespaces) n WHERE n.value=e.namespace)")
+        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64),JsValue::from_f64(policy as f64)])?]).await?;
     let row=db.prepare("SELECT retained_at FROM sync_history_pins WHERE space=? AND namespace=? AND key=? AND revision=?")
         .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(revision as f64)])?.first::<Value>(None).await?.ok_or(Failure(409,"SYNC_CONFLICT"))?;
     Ok(json!({"accepted":true,"revision":revision,"retainedAt":row["retained_at"]}))
@@ -253,8 +253,8 @@ async fn purge(
         "SYNC_CONFLICT",
     )?;
     require(source != base, 409, "SYNC_HISTORY_CURRENT")?;
-    db.prepare("DELETE FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=? AND revision<>? AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=sync_events.space AND h.namespace=sync_events.namespace AND h.key=sync_events.key AND h.revision=? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000)) AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=sync_events.space AND n.value=sync_events.namespace)")
-        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(source as f64),JsValue::from_f64(base as f64),JsValue::from_f64(base as f64)])?.run().await?;
+    crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=? AND revision<>? AND EXISTS(SELECT 1 FROM sync_heads h WHERE h.space=sync_events.space AND h.namespace=sync_events.namespace AND h.key=sync_events.key AND h.revision=? AND h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000)) AND EXISTS(SELECT 1 FROM sync_policy p,json_each(p.namespaces) n WHERE p.space=sync_events.space AND n.value=sync_events.namespace)")
+        .bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(source as f64),JsValue::from_f64(base as f64),JsValue::from_f64(base as f64)])?]).await?;
     let remaining=db.prepare("SELECT revision FROM sync_events WHERE space=? AND namespace=? AND key=? AND revision=?").bind(&[space.into(),namespace.into(),key.into(),JsValue::from_f64(source as f64)])?.first::<Value>(None).await?;
     require(remaining.is_none(), 409, "SYNC_CONFLICT")?;
     worker::console_log!("sync.history_purged");

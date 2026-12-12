@@ -77,7 +77,18 @@ impl<'a> Mutation<'a> {
         change_store::replay(db, space, self.namespace, self.operation, &self.fingerprint).await
     }
 
-    pub async fn commit(&self, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+    pub async fn commit(
+        &self,
+        db: &D1Database,
+        space: &str,
+        limit: i64,
+        team: Option<&super::Team>,
+    ) -> ApiResult<Value> {
+        if team.is_some() {
+            let mut result =
+                commit_batch(db, space, std::slice::from_ref(self), limit, team).await?;
+            return Ok(result["receipts"][0].take());
+        }
         // A new event returns its revision from the guarded insert. Only replays
         // need to load and verify the original fingerprint, even after pruning.
         let inserted = db
@@ -115,9 +126,14 @@ pub(super) async fn commit_batch(
     space: &str,
     mutations: &[Mutation<'_>],
     limit: i64,
+    team: Option<&super::Team>,
 ) -> ApiResult<Value> {
     let mut statements = Vec::with_capacity(1 + 2 * mutations.len());
+    if let Some(team) = team {
+        statements.push(team.access.guard(db)?);
+    }
     statements.push(quota::prepare_publish(db, space, limit)?);
+    let first = statements.len();
     for m in mutations {
         statements.push(change_store::prepare_insert(db, space, m)?);
         statements.push(
@@ -133,11 +149,11 @@ pub(super) async fn commit_batch(
         .map_err(|error| write_failure(&super::d1_message(&error)))?;
     let mut receipts = Vec::with_capacity(mutations.len());
     require(
-        results.len() == 1 + mutations.len() * 2,
+        results.len() == first + mutations.len() * 2,
         503,
         "INVALID_STORAGE",
     )?;
-    for result in results.iter().skip(2).step_by(2) {
+    for result in results.iter().skip(first + 1).step_by(2) {
         let rows = result.results::<Value>()?;
         let revision = rows
             .first()
@@ -165,6 +181,9 @@ fn fingerprint_input(
 }
 
 fn write_failure(text: &str) -> Failure {
+    if text.contains(crate::team_access::CHANGED.1) {
+        return crate::team_access::CHANGED;
+    }
     if text.contains("IDEMPOTENCY_CONFLICT") {
         return Failure(409, "IDEMPOTENCY_CONFLICT");
     }
@@ -216,7 +235,7 @@ pub(super) async fn restore(
     }
     Mutation::parse(&input, "restore", source)
         .await?
-        .commit(db, space, limit)
+        .commit(db, space, limit, team)
         .await
 }
 

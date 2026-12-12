@@ -122,8 +122,11 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       }
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
-      if (item.kind === "url" || item.kind === "website")
-        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: item.preview_text ?? "" });
+      if (item.kind === "url" || item.kind === "website") {
+        // The whole stored copy: the catalog's preview is display-only and may stop early.
+        const { bytes } = readFile(item.item_id);
+        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: bytes.toString("utf8") });
+      }
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
         : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });

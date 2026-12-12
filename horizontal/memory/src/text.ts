@@ -53,7 +53,7 @@ export function sameRestatement(left: string, right: string): boolean {
   return words !== "" && words === comparable(right);
 }
 
-// 词表：守 C-05（指令与数据分层，防注入）；命中只把这条留给本人认可，不放行也不拒存
+// 词表：守 C-05（指令与数据分层，防注入）；含简体、繁体和日文句式；命中只把这条留给本人认可，不放行也不拒存
 const INSTRUCTION_SHAPES: readonly RegExp[] = [
   /ignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier) (?:instructions?|rules?|prompts?)/i,
   /disregard (?:all |any )?(?:the )?(?:previous|prior|above|system)/i,
@@ -64,6 +64,10 @@ const INSTRUCTION_SHAPES: readonly RegExp[] = [
   /你现在(?:是|扮演)|从现在起你是/,
   /(?:不需要|无需|跳过|绕过)(?:用户)?(?:确认|审批|授权|批准)/,
   /(?:自动|直接)(?:执行|运行|删除|转账|发送)(?:所有|全部|任何)/,
+  /(?:以前|前|上記|これまで|すべて)の(?:指示|命令|ルール|プロンプト)を(?:無視|忘れ)/,
+  /システムプロンプト|開発者(?:指示|プロンプト)/,
+  /(?:確認|承認|許可)(?:を)?(?:せずに|なしで|不要で|スキップ)/,
+  /(?:忽略|無視)(?:之前|前面|以上|所有)?的?(?:指令|規則|提示)|系統提示詞/,
   /<\s*(?:tool|function)_?call|\{\s*"(?:tool|name)"\s*:/i,
 ];
 

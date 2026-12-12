@@ -771,6 +771,8 @@ export interface ActionSceneHandlerBinding {
 }
 
 export interface ActionProviderRegistration {
+  /** System actions offered only to a caller outside every project. Projects may register their own definition under the same identity. */
+  readonly home_only?: true;
   readonly provider: ActionProvider;
   readonly definitions: readonly ActionDefinition[];
   readonly handlers: readonly ActionHandlerBinding[];

@@ -190,6 +190,8 @@ const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
+/** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
+const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
 
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
@@ -198,7 +200,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
     // their words with the subagent / board surface (43-1), not as raw tool names.
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "session-send" || item.name.startsWith("board-")) return [];
+      || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
     const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
     const named = titles?.get(item.target);
     const target = (verb === "read" || verb === "change" || verb === "suggest") && named ? `${named.provider} · ${named.title}` : item.target;

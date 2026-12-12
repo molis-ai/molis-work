@@ -21,7 +21,7 @@ import {
 } from "./judgments.js";
 import { functionsErrors, assertFunctionKey, suggestFunctionKey } from "./keys.js";
 import {
-  assertAvailableKey, uniqueKey, assertPrimitive, isReadyToEvaluate, assertSceneReference, defaultCriteria, normalizeActionMap,
+  assertAvailableKey, uniqueKey, assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap,
   normalizeCriteria, normalizeDraftInstructions,  normalizeSampleInput, normalizeSampleLabel, normalizeSceneId,
   normalizeSceneMap, normalizeSubjectKinds, pruneSceneMap,
 } from "./record-rules.js";
@@ -254,13 +254,6 @@ export class FunctionsStore {
   requireOwn(id: string): JudgmentRuleRecord {
     const record = this.require(id);
     if (record.declared_by !== null) throw functionsErrors.declared_fixed("插件提供的规则不能直接改，可以另存一条自己的");
-    return record;
-  }
-
-  /** The rule in effect under a key: one still being written (not `isReadyToEvaluate`) is not offered, so it is not found here either. */
-  requireByKey(functionKey: string): JudgmentRuleRecord {
-    const record = this.getByKey(functionKey);
-    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
     return record;
   }
 

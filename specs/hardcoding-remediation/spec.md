@@ -1,9 +1,9 @@
 # 写死与不灵活逻辑整改方案（Hardcoding Remediation）
 
-状态：方案已定（第 9 节 Q1–Q4 已于 2026-12-08 拍板，Q5 待定），按第 7 节分批开工。
+状态：已完成（2026-12-11）。Wave 0 与 A–H 组经 #3013 等合入 main，G 组划给第 127 批；第 10 节验收全部通过；附录 B 复查结果见文末。
 - 盘点基于 main `55c2e7b63e`（2026-12-08），2026-12-09 按 main `9dfc41a4cd` 与在途 PR 对账；
 - 行号以盘点提交为准，开工前按 Step 0 以实码复核；
-- 逐条清单见 [inventory.md](inventory.md)，待办登记见 [BL-hardcoding-remediation](../backlog/BL-hardcoding-remediation.md)。
+- 逐条清单见 [inventory.md](inventory.md)；收尾复查查出的中、低影响项登记在 [BL-hardcoding-reaudit-1211](../backlog/BL-hardcoding-reaudit-1211.md)。
 
 验收编号：不适用（本文是整改总方案，验收落在各子 PR 自己的测试与第 10 节复查）。
 需求维护：Claude（本会话）。类型：底层与架构（主）、横向能力、多个插件。
@@ -521,3 +521,17 @@ R7 环境变量悄悄覆盖用户选择
 
 范围：整个仓库，基于最新 origin/main（先 git fetch，写明提交）。
 ```
+
+## 附录 C：收尾复查结果（2026-12-11）
+
+#3013 合入后，用附录 B 的 Prompt 对 main `41cbbc1d8f` 复查，分三路：R1/R5、R2/R3、R4/R6/R7。查出 4 项高影响，都已在收尾 PR 修好：
+
+| 项 | 修法 |
+| --- | --- |
+| Shelf 给 AI 的文字、Markdown、链接和网页正文只取预览的前 2 万字，也不标截断 | 改读存下的全文，按 `subjectContextPage` 分页；预览只给界面用 |
+| C-07 禁区应用名单只认简体和英文，日文、繁体写法的银行、券商、密码应用都不命中 | 名单补上日文和繁体写法，加上 PayPay；只会更严 |
+| C-05 记忆防注入句式不认日文、繁体 | 补上日文和繁体句式；只会更严 |
+| 首页「下一步」的默认规则只收自带插件声明的 `joins`，而且只在启动时算一次 | 从当前装好并启用的插件里收集，装、停、卸都不用重启 |
+
+修好后高影响项为零。中影响 16 项、低影响 24 项都登记在 [BL-hardcoding-reaudit-1211](../backlog/BL-hardcoding-reaudit-1211.md)，待排批次。
+

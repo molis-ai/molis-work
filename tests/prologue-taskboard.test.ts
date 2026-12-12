@@ -38,7 +38,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
   const basis = "Checked the draft\nand its references.";
   const progress = (step_id: string, percent: number, basis: string) => response("", { name: "step-progress", input: { step_id, percent, basis } });
   let afterNote: AgentStepBoard, afterRefusals: AgentStepBoard, afterHalf: AgentStepBoard, afterFull: AgentStepBoard;
-  let offered = false, turn = 0;
+  let offered = false, turn = 0, boardVersion: number | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     if (!body.tools?.length) return response('{"selections":[]}');
@@ -47,8 +47,11 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const [first, second] = board.nodes;
     const messages = JSON.stringify(body.messages);
     const cell = `plan-${board.plan}.${first!.id}`;
-    const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]);
-    const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version, state, note: text } });
+    // The model goes on with the last board version a tool told it: a long round may compact that result away (this fixture's
+    // compaction keeps nothing), and the board's version does not move for step progress.
+    const seen = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]);
+    if (Number.isSafeInteger(seen)) boardVersion = seen;
+    const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version: boardVersion, state, note: text } });
     switch (++turn) {
       case 1:
         offered = body.tools.some((tool: { name: string }) => tool.name === "step-progress");

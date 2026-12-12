@@ -72,7 +72,8 @@ import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./eva
 import type { HostCompleteText } from "./host-complete-text.js";
 import { SystemFunctionsActions } from "./judgment-rules-actions.js";
 import type { DeclaredSceneRule } from "@molis-ai/molis-work-module-judgment-rules";
-import { completeSceneRuleTargets, registeredSubjectOffers, seedSceneRules, subjectOfferRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
+import { completeSceneRuleTargets, registeredSubjectOffers, resolveJoinedRule, seedSceneRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
+import { onPluginChanged } from "./plugin-manifest-changes.js";
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
@@ -257,6 +258,7 @@ export class MolisWorkLocalHost {
   /** The declared rules of subject-offers scenes, by function key, and the offers they were last completed against (BL-531). */
   private readonly subjectOfferRules = new Map<string, DeclaredSceneRule>();
   private subjectOffersCompleted = "";
+  private readonly stopJoinedRuleRefresh?: () => void;
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
 
@@ -289,8 +291,9 @@ export class MolisWorkLocalHost {
         // A rule whose targets are other plugins' offers takes them from what is registered now, and gains the ones registered later (BL-531).
         const offers = registeredSubjectOffers(this.host.capabilities.descriptors(), options.homeDirectory);
         if (scenes?.length) {
-          for (const rule of subjectOfferRules(provider, scenes)) this.subjectOfferRules.set(rule.rule.function_key, rule);
-          try { seedSceneRules(options.homeDirectory, provider, scenes, options.functions, offers); } catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }
+          try {
+            for (const rule of seedSceneRules(options.homeDirectory, provider, scenes, options.functions, offers)) this.subjectOfferRules.set(rule.rule.function_key, rule);
+          } catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }
         }
         this.completeSubjectOfferTargets(options.homeDirectory, offers);
       },
@@ -328,13 +331,18 @@ export class MolisWorkLocalHost {
               }));
             await registerProviders(this.host.actionRegistry(reference), providers);
             bindProjectNotifications(store.db, reference.project_id, this.actionClient(reference));
+            this.systemFunctions?.openProject(reference.project_id, this.host.actionRegistry(reference));
             return runtime;
           } catch (error) {
+            this.systemFunctions?.closeProject(reference.project_id);
             store.close();
             throw error;
           }
         },
-        close: (runtime, reference) => closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference)),
+        close: (runtime, reference) => {
+          this.systemFunctions?.closeProject(reference.project_id);
+          return closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference));
+        },
       },
     });
     if (options.homeDirectory) { this.observation = createHostObservation(options.homeDirectory, hostObservationPorts(options.homeDirectory, this, this.host, () => this.catalogRunner)); this.sessions = createHostSessions(options.homeDirectory, () => this.catalogRunner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions }); }
@@ -366,6 +374,15 @@ export class MolisWorkLocalHost {
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
       return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
     }, this.permissions?.service);
+    if (home) this.stopJoinedRuleRefresh = onPluginChanged(changedHome => {
+      if (changedHome !== home || !this.subjectOfferRules.size) return;
+      try {
+        for (const [key, rule] of this.subjectOfferRules) {
+          if (rule.joined) this.subjectOfferRules.set(key, resolveJoinedRule(home, rule));
+        }
+        this.completeSubjectOfferTargets(home, registeredSubjectOffers(this.host.capabilities.descriptors(), home), true);
+      } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
+    });
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
     this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, shelf: () => this.shelf, catalog: () => this.catalogRunner,
       servicePermits: projectId => servicePermission(() => this.permissions?.service, projectId) };
@@ -724,16 +741,24 @@ export class MolisWorkLocalHost {
   }
 
   /** Fills in the targets subject-offers rules still lack, once per change in the registered offers or the rules; the changed rules re-register. */
-  private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[]): void {
+  private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[], manifestsChanged = false): void {
     if (!this.subjectOfferRules.size) return;
-    const seen = JSON.stringify([[...this.subjectOfferRules.keys()].sort(), offers.map(offer => [offer.provider_id, offer.capability_id,
-      (offer.action.subject_offer_choices ?? []).map(choice => choice.offer_id)]).sort()]);
-    if (seen === this.subjectOffersCompleted) return;
+    const seen = JSON.stringify([
+      [...this.subjectOfferRules.values()].map(({ rule }) => [rule.function_key, rule.subject_kinds, rule.options]),
+      offers.map(offer => [offer.project_id, offer.provider_id, offer.capability_id, offer.action.subject_kinds, offer.action.subject_offer_choices]),
+    ]);
+    if (seen === this.subjectOffersCompleted && !manifestsChanged) return;
+    const previous = this.subjectOffersCompleted;
     try {
-      const changed = completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      if (seen !== this.subjectOffersCompleted) completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      // Marked before the refresh: a registration it makes reaches this pass again, which must return at once.
       this.subjectOffersCompleted = seen;
-      if (changed.length) this.systemFunctions?.refresh();
-    } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
+      this.systemFunctions?.refresh(offers);
+    } catch (error) {
+      // A pass that failed runs again on the next change or call.
+      this.subjectOffersCompleted = previous;
+      hostLog.warn("functions", "scene_rule_targets_failed", error);
+    }
   }
 
   private async prepareHomeActions(): Promise<void> {
@@ -873,6 +898,7 @@ export class MolisWorkLocalHost {
 
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
+        ["joined-scene-rules", () => this.stopJoinedRuleRefresh?.()],
         ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
         ["projects", async () => {
           if (!this.host) return;

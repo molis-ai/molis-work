@@ -10,6 +10,7 @@ export const goalInput = object({ goal_id: goalIdField });
 export type GoalReadActionInput = InferActionInput<typeof goalInput>;
 export const goalPage = object({ goal_id: identifier, ...pageFields }, ["goal_id"]);
 export type GoalPageRequest = InferActionInput<typeof goalPage>;
+/** `after_cursor` is the list's own `updated_at|goal_id` cursor, not a journal or event cursor. */
 export const listInput = object({ work_status: { enum: [...goalEventWorkStatuses] }, limit: { type: "integer", minimum: 1, maximum: 100 }, after_cursor: text }, []);
 export type GoalListActionInput = InferActionInput<typeof listInput>;
 
@@ -22,6 +23,7 @@ export const splitInput = object({ fragment: FRAGMENT_OFFERS_INPUT_SCHEMA.proper
 export type GoalSplitInput = InferActionInput<typeof splitInput>;
 export const noteInput = object({ goal_id: identifier, body: identifier, idempotency_key: identifier });
 export type GoalNoteActionInput = InferActionInput<typeof noteInput>;
+/** `event_id` is the `gevt-` record read: a note, a requirement (agreement or configuration) or the person's decision. */
 export const acknowledgeInput = object({ goal_id: identifier, event_id: identifier, treatment: enumeration(goalEventAcknowledgementTreatments),
   note: { ...identifier, maxLength: 300 }, read_cursor: { type: "number" }, idempotency_key: identifier });
 
@@ -40,15 +42,19 @@ export const configureInput = object({ ...base,
 export const reportInput = object({ ...base, events: { type: "array", minItems: 1, items: object({ type_id: identifier, type_version: version, title: identifier,
   fields: { type: "object", additionalProperties: text } }, ["type_id", "type_version", "title", "fields"]) },
   progress: object({ summary: identifier, next_step: text, next_actor: text }, ["summary"]) }, [...required, "events"]);
+/** `cited_subjects`, only when opening: the objects this concern is about. Citing one opens, accepts or resolves nothing (RISK-02, RISK-03). */
 export const concernInput = object({ ...base, action: enumeration(goalEventConcernActions), concern_id: text, title: text, statement: text, scope: partialScope,
   blocks_closure: boolean, reason: text, supporting_event_ids: array(text), cited_decision_id: text, cited_subjects: citedSubjects }, [...required, "action"]);
 export const requestDecisionInput = object({ ...base, question: identifier, options: { ...array(option), minItems: 2 }, purpose: enumeration(goalEventDecisionPurposes),
   proposed_change: change, scope: partialScope }, [...required, "question", "options", "purpose"]);
 export const citeDecisionInput = object({ ...base, decision_id: identifier, scope: partialScope }, [...required, "decision_id"]);
+/** `accepts_requirements`: whether the person said yes to what the request asked (its action, concerns or agreement change); the name is the record's. */
 export const decideInput = object({ goal_id: goalIdField, idempotency_key: identifier, request_id: identifier, selected_option_id: identifier,
   conclusion: identifier, accepts_requirements: boolean, effects: array({ ...effect, properties: { ...effect.properties, action: identifier } }), authorized_change: change,
   scope: partialScope }, ["goal_id", "idempotency_key", "conclusion"]);
 export type GoalDecisionActionInput = InferActionInput<typeof decideInput>;
+// `expected_*_version` is an optional observation baseline (D6): the last write wins, and the answer carries `previous_agreement` or
+// `previous_work_status` for undo.
 export const agreeInput = object({ ...base, expected_config_version: count, expected_agreement_version: count, ...change.properties, cited_decision_id: text }, required);
 export const closeInput = object({ ...base, kind: enumeration(goalEventClosureKinds), result: text, reason: text, expected_config_version: count, expected_agreement_version: count },
   [...required, "kind"]);

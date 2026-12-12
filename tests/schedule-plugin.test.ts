@@ -1,3 +1,4 @@
+import { schedulePrompts } from "./fixtures/shipped-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +13,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { ownedContribution, type StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, schedulePrompts, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView, type ScheduleStageData, type ScheduleUiModel } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView, type ScheduleStageData, type ScheduleUiModel } from "@molis-ai/molis-work-plugin-schedule";
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { directScheduleActions } from "./schedule-direct-actions.js";
@@ -331,7 +332,7 @@ test("PWA-149 every round runs the one read-only reader role: project files and 
   assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
   const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
-  assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
+  assert.match(reader.split("\n")[0]!, /read-only round/u, "the round is told it only reads");
   // Batch 02 (N27, N29): a prompt names no action id and no version; the Agent finds what it may read in the catalog.
   for (const prompt of schedulePrompts) {
     assert.doesNotMatch(prompt.body, /\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/u, `${prompt.prompt_id} names no action id`);

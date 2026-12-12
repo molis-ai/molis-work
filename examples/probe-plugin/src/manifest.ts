@@ -43,8 +43,8 @@ export const probeManifest: PluginManifest = {
     aggregates: [{ kind: PROBE_SUBJECT_KIND, table: "notes", columns: ["id", "title", "created_at", "updated_at"], children: [] }] }, ATTENTION_SYNC_COLLECTION] },
   attention,
   methods: probeMethods.map(({ body: _body, ...method }) => ({ ...method, body: `skills/${method.skill_id}/SKILL.md` })),
-  agent: { roles: [{ role_id: "reader", name: "读笔记", workspace: "none", prompts: [probePrompt.prompt_id] }],
-    prompts: [{ prompt_id: probePrompt.prompt_id, version: probePrompt.version }] },
+  agent: { roles: [{ role_id: "reader", name: "读笔记", workspace: "none", prompts: [probePrompt.prompt_id] }] },
+  prompts: [probePrompt],
   settings_entries: {
     entries: [{ key: "notebook", title: { key: "probe.notebook" }, layers: ["project", "personal"], schema: { type: "string" } }],
     read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id },

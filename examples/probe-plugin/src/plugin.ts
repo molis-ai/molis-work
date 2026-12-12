@@ -3,7 +3,7 @@ import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui"
 import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
-import { probeMethods, probePrompt } from "./methods.js";
+import { probeMethods, probePromptBodies } from "./methods.js";
 import { notebookSettings } from "./settings.js";
 
 export const page: UiContribution = {
@@ -15,7 +15,7 @@ export const page: UiContribution = {
 
 export function createProbePlugin(): PluginDefinition {
   return {
-    manifest: probeManifest, methods: probeMethods, agent_prompts: [probePrompt],
+    manifest: probeManifest, methods: probeMethods, prompt_bodies: probePromptBodies,
     event_types: [{ ...CREATED, validate(payload) {
       if (typeof payload !== "string") throw new ActionError("actions.input_invalid", "需要笔记标识");
       return payload;

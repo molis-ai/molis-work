@@ -675,7 +675,7 @@ export function renderCodingIdentity(model: CodingIdentityModel): string {
       ? `<p class="coding-identity-absent">${p.escape(layer.absent_reason)}</p>`
       : `<ul class="coding-identity-entries">${layer.entries.map((entry) =>
         `<li data-prompt="${p.escape(entry.prompt_id)}">`
-        + `<span class="coding-identity-id">${p.escape(entry.prompt_id)} · v${p.escape(entry.version)}</span>`
+        + `<span class="coding-identity-id">${p.escape(entry.prompt_id)}</span>`
         + (entry.body === undefined ? "" : `<pre class="coding-identity-body">${p.escape(entry.body)}</pre>`)
         + `</li>`).join("")}</ul>`;
     return `<section class="coding-identity-layer" data-layer="${p.escape(layer.layer)}">`

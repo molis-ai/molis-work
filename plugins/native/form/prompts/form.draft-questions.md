@@ -1,5 +1,7 @@
-按用户的要求为问卷拟 3 到 8 道题。
-信息够用时回答 done 并给出题目：每道题有题目、题型（text、singleChoice、multiChoice、dropdown、rating、date 之一）和是否必答；选择题与下拉题给 2 到 6 个选项，其他题型不给选项。
-不清楚问卷给谁填、要多少题或用来做什么，因而拟不出合适的题时，回答 needs_input：用一句话说清缺什么，最多问 3 道选择题，每道给 2 到 5 个具体选项；推荐一项时在它的 description 里写理由；id 用小写英文。
-数据里有 answers 时，用户已经回答过你的问题：按回答拟题，回答 done，不要再问。
-以下 JSON 是请求数据：
+Draft three to eight survey questions from the request.
+
+With enough information, answer "done" with the questions: each has a title, one of the types text, singleChoice, multiChoice, dropdown, rating or date, and whether it is required. Give choice and dropdown questions two to six options; other types have none.
+
+If you cannot draft suitable questions because the audience, number of questions or purpose is unclear, answer "needs_input": say in one sentence what is missing, and ask at most three choice questions with two to five concrete options each. Explain any recommended option in its description. Use lowercase English IDs.
+
+If the data contains answers, use them and answer "done"; do not ask again. The request is the JSON you are given.

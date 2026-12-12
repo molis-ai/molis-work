@@ -9,12 +9,19 @@ import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, t
   type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
+import { memberText } from "./repository.js";
 
 /** What a section holds: the way of working, or what it may use. The title always comes from the original. */
 type SectionValue = { work_style: { instructions: string }; capabilities: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
-type StoredSection<S extends CharacterRoleSection> = { mode: "follow" }
-  | { mode: "override"; acknowledged: SectionValue[S]; value: SectionValue[S] };
-type StoredSections = { [S in CharacterRoleSection]: StoredSection<S> };
+/**
+ * A section the member changed, with what the original said at that time (`acknowledged`), to tell when it has moved on since. The member's own way of
+ * working is a prompt of the person's: its text is kept by the prompt package (`memberText`), and the original's is only compared, so by hash.
+ */
+type StoredSections = {
+  work_style: { mode: "follow" } | { mode: "override"; acknowledged: string };
+  capabilities: { mode: "follow" } | { mode: "override"; acknowledged: SectionValue["capabilities"]; value: SectionValue["capabilities"] };
+};
 const SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
 const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: { mode: "follow" } };
 
@@ -33,10 +40,14 @@ export const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructio
   title: draft.title, instructions: draft.instructions, host_tools: draft.host_tools,
   ...(draft.action_tools === undefined ? {} : { action_tools: draft.action_tools }), ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
 
+/** What a member records of the original when it changes a section: the tools as they were, the instructions by their hash. */
+const acknowledgedOf = (content: CharacterRoleContent, section: CharacterRoleSection): unknown =>
+  section === "work_style" ? createHash("sha256").update(content.instructions).digest("hex") : sectionOf(content, section);
+
 /** Resolves roles only within the caller's owner and project. */
 export class CharacterRoles {
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly records: { get(id: string): CharacterRecord | null },
-    private readonly now: () => string = () => new Date().toISOString()) {}
+    private readonly texts: OwnPromptTextStore, private readonly now: () => string = () => new Date().toISOString()) {}
 
   originOf(characterId: string): BlueprintPartOrigin | null {
     const row = this.db.prepare("SELECT origin FROM character_origins WHERE character_id = ? AND owner_actor_id = ?").get(characterId, this.actorId) as { origin: string } | undefined;
@@ -89,7 +100,7 @@ export class CharacterRoles {
     const status = (section: CharacterRoleSection): CharacterSectionStatus => {
       const stored = row.sections[section];
       if (stored.mode === "follow") return { mode: "follow" };
-      return { mode: "override", original_changed: !isDeepStrictEqual(stored.acknowledged, sectionOf(latest, section)) };
+      return { mode: "override", original_changed: !isDeepStrictEqual(stored.acknowledged, acknowledgedOf(latest, section)) };
     };
     return { layer: "project", state: row.state === "active" && original.state === "active" ? "active" : "disabled",
       current: { kind: "project", member_id: memberId, original: original.current }, origin: row.origin,
@@ -117,15 +128,23 @@ export class CharacterRoles {
     const row = this.liveMember(projectId, memberId), original = this.records.get(row.character_id);
     if (!original || original.state === "tombstoned") throw characterErrors.not_found("这个角色跟随的原件已删除");
     values = normalizeMemberSections(values);
-    const sections = { ...row.sections };
-    for (const section of SECTIONS) {
-      if (follow.includes(section)) sections[section] = { mode: "follow" };
-      else if (values[section] !== undefined) Object.assign(sections, {
-        [section]: { mode: "override", acknowledged: sectionOf(original, section), value: values[section] },
-      });
+    const sections = { ...row.sections }, { work_style, capabilities } = values;
+    // The caller's transaction holds the member row and its text together (`CharactersService.transaction`).
+    if (follow.includes("work_style")) { sections.work_style = { mode: "follow" }; this.texts.remove(memberText(memberId)); }
+    else if (work_style) {
+      sections.work_style = { mode: "override", acknowledged: acknowledgedOf(original, "work_style") as string };
+      this.texts.write(memberText(memberId), work_style.instructions);
     }
+    if (follow.includes("capabilities")) sections.capabilities = { mode: "follow" };
+    else if (capabilities) sections.capabilities = { mode: "override", acknowledged: sectionOf(original, "capabilities"), value: capabilities };
     this.writeMember(row, sections);
     return this.memberRole(projectId, memberId)!;
+  }
+
+  /** What the member changed in one section, or undefined while it follows the original. */
+  private sectionValue(row: MemberRow, section: CharacterRoleSection): SectionValue[CharacterRoleSection] | undefined {
+    if (section === "work_style") return row.sections.work_style.mode === "override" ? { instructions: this.texts.read(memberText(row.member_id)) } : undefined;
+    return row.sections.capabilities.mode === "override" ? row.sections.capabilities.value : undefined;
   }
 
   setSection(projectId: string, memberId: string, section: CharacterRoleSection, to: "follow" | "keep"): Extract<CharacterRole, { layer: "project" }> {
@@ -135,7 +154,7 @@ export class CharacterRoles {
       if (!role) throw characterErrors.not_found("角色已删除");
       return role;
     }
-    return to === "follow" ? this.saveMember(projectId, memberId, {}, [section]) : this.saveMember(projectId, memberId, { [section]: stored.value });
+    return to === "follow" ? this.saveMember(projectId, memberId, {}, [section]) : this.saveMember(projectId, memberId, { [section]: this.sectionValue(row, section) });
   }
 
   setMemberState(projectId: string, memberId: string, state: MemberRow["state"]): Extract<CharacterRole, { layer: "project" }> | null {
@@ -153,8 +172,8 @@ export class CharacterRoles {
     if (!original || original.state === "tombstoned") throw characterErrors.not_found("找不到本人的角色");
     let content = roleContentOf(original);
     if (member) for (const section of SECTIONS) {
-      const stored = member.sections[section];
-      if (stored.mode === "override") content = withSection(content, section, stored.value);
+      const value = this.sectionValue(member, section);
+      if (value) content = withSection(content, section, value);
     }
     return { content, saved_at: member && member.updated_at > original.updated_at ? member.updated_at : original.updated_at, character_id: original.character_id };
   }
@@ -355,7 +374,8 @@ export const stableRefOf = (ref: CharacterRoleRef): PersonalCharacterRef | Proje
  * The project is deleted: its members, its default and its adoption receipts go, whoever owns them. The person's
  * originals and personal default name no project, so they stay. Inside the caller's transaction.
  */
-export function purgeRoleProjectRows(db: DatabaseSync, projectId: string): void {
+export function purgeRoleProjectRows(db: DatabaseSync, projectId: string, texts: OwnPromptTextStore): void {
+  for (const { member_id } of db.prepare("SELECT member_id FROM character_members WHERE project_id = ?").all(projectId) as Array<{ member_id: string }>) texts.remove(memberText(member_id));
   db.prepare("DELETE FROM character_members WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM character_defaults WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM character_adoptions WHERE scope = ?").run(projectId);

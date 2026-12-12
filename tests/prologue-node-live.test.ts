@@ -1,3 +1,4 @@
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
         directory: { canonical_path: workspace, realpath_verified: true },
         role: {
           role_id: "reader", execution: "read-only",
-          prompts: [{ prompt_id: "instructions", version: 1, layer: "base", body: "Every final response must start with MOLIS_CHECK. Read only. Do not invent file content. Keep responses brief." }],
+          prompts: [resolvedPrompt("instructions", "Every final response must start with MOLIS_CHECK. Read only. Do not invent file content. Keep responses brief.", { layer: "base" })],
           host_tools: ["read-file", "search"],
         },
       });

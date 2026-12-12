@@ -2,8 +2,6 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { pluginHomeFor } from "./home-side.js";
-import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { hostLog } from "./host-log.js";
 import { codePackageDefinition } from "./installed-code-definition.js";
 import { installedLocalAccess } from "./installed-local-access.js";
@@ -50,7 +48,6 @@ function buildInstalledEntry(home: string, record: PluginInstanceRecord & { read
     if (!release.packaged.code) return undefined;
     const definition = codePackageDefinition(release, {
       host: localAccess => homeExtensionHost(home, localAccess),
-      hold: (definition, context) => registerPluginAgentDefinitions(pluginHomeFor(home), definition, context.install_id, context),
       localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke),
     });
     const entry: PartitionPluginEntry = {

@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
-import { resolveModelPrompt } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { recordKeptMemoryReply } from "./memory-reply.js";
@@ -42,8 +42,9 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   return service.upkeep(input.caller, {
     projects: input.projects,
     ...(generate ? { tidy: async (entries, project_id) => {
-      const result = await generate(resolveModelPrompt(input.homeDirectory, instructed(MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex"))), "memory.tidy"), {
-        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window" });
+      const prompt = platformPrompt(input.homeDirectory, MEMORY_TIDY, fencedMaterials({ memories: entries }, randomBytes(8).toString("hex")));
+      const result = await generate(prompt.user, promptRequest(prompt, {
+        structured: { name: "memory_pairs", schema: PAIRS_SCHEMA }, maxOutputTokens: "model-window" }));
       result.validateResult();
       if (result.structured === undefined) {
         recordKeptMemoryReply(input.homeDirectory, { actor_id: input.caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);

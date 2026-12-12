@@ -1,5 +1,4 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { modelPromptText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { feedCaptureFixture } from "./feed-capture-fixture.js";
 import assert from "node:assert/strict";
@@ -88,7 +87,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     assert.equal(store.generation(record.request_id)?.status, "failed");
     let calls = 0;
     let finish!: (value: string) => void;
-    const first = generate(store, record, async input => { const prompt = modelPromptText(input); calls++; assert.match(prompt, /SUMMARY_EXPORT/); return new Promise(resolve => { finish = resolve; }); });
+    const first = generate(store, record, async input => { const prompt = input.data; calls++; assert.match(prompt, /SUMMARY_EXPORT/); return new Promise(resolve => { finish = resolve; }); });
     await assert.rejects(generate(store, record, async () => "duplicated"), /仍在生成/);
     finish("# 观察\n\n有边界的内容。");
     const saved = await first;
@@ -146,7 +145,7 @@ test("Multi-material document retains every source and a project-scoped return l
   try {
     const record = request();
     const multi = { ...record, inputs: [...record.inputs, { ...record.inputs[0]!, entry_id: "entry-2", item_id: "item-2", body: "第二个来源只支持有限推断", url: "https://example.com/second" }] };
-    const result = await generate(store, multi, async input => { const prompt = modelPromptText(input);
+    const result = await generate(store, multi, async input => { const prompt = input.data;
       assert.match(prompt, /第二个来源只支持有限推断/); return "两条材料支持范围不同。[材料 1][材料 2]";
     });
     const body = JSON.stringify(result.document.body);
@@ -335,7 +334,7 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
     let reachable = true;
     const handler = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, {
       model: { availability: () => ({ available: true }), choices: () => [], complete: async prompt => {
-        lastPrompt = modelPromptText(prompt);
+        lastPrompt = prompt.data;
         return { text: rawReply, value: reply, ...(rawReply ? { json_invalid: true as const } : {}), validateResult() {} };
       } },
       inboxEntries: async () => [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }] as never,

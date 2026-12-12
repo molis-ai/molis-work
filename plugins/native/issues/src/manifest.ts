@@ -1,3 +1,4 @@
+import { issuesPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ISSUES_PLUGIN_ID, ISSUES_ACTIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -10,6 +11,7 @@ import { issuesSync } from './replication.js';
 export { ISSUES_PLUGIN_ID };
 export const ISSUES_UI_CONTRIBUTION_ID = "io.molis.work.native.issues.ui.v1";
 export const issuesManifest: PluginManifest = {
+  prompts: issuesPrompts,
   plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" },
   publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

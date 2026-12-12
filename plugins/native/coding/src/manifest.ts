@@ -1,3 +1,4 @@
+import { codingPrompts } from "./prompts.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { ACCEPTANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -53,6 +54,7 @@ export { CODING_PLUGIN_ID };
  * Their absence never blocks an ordinary task.
  */
 export const codingManifest: PluginManifest = {
+  prompts: codingPrompts,
   plugin_uuid: CODING_PLUGIN_ID,
   name: "Coding",
   sync: codingSync,

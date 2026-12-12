@@ -2,9 +2,10 @@ import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods, instructionRegistration } from "./agent-definitions/agent-definitions.js";
+import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
@@ -76,10 +77,10 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
 
 /**
  * Registers what a definition carries for Agents for as long as the installation runs: the roles and Agent prompts of its Manifest's
- * `agent` block (with `PluginDefinition.agent_prompts`, so the person sees and edits them and a run uses the edit, PG-051), its instructions
- * (`PluginDefinition.instructions`), so the person sees and edits them in “Prompt 与 Character” like every other, and the methods
+ * `agent` block, its `prompts` with the bodies the package ships, so the person sees and edits them like every other and a call uses the edit,
+ * and the methods
  * its Manifest declares with their bodies (`PluginDefinition.methods`), so other Agents use them as they use a built-in Plugin's
- * (decision #18, W4-02). Only on a platform that reaches a Home. A sandboxed package registers its instructions the same way
+ * (decision #18, W4-02). Only on a platform that reaches a Home. A sandboxed package registers the same way
  * (PG-017 P1, V-20). Packaged text-only roles and methods are data for another Agent, never execution authority.
  * Returns what withdraws them, once.
  *
@@ -94,7 +95,7 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
  * that names an owner other than itself.
  */
 export function registerPluginAgentDefinitions(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, installId: string,
-  projectRecord?: Pick<PluginInstanceRecord, "installation_generation"> | null): (() => void) | undefined {
+  projectRecord?: PluginInstanceRecord | null): (() => void) | undefined {
   if (!home) return undefined;
   // A disabled project package stays invisible until its own installation generation finishes enabling.
   const pendingGeneration = pendingEnable.getStore();
@@ -111,44 +112,45 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const installation = holders.get(key) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
   const previous = newestHeld(installation);
   const revision = contentOf(definition);
-  // A session can hold the Manifest before the worker supplies this same release's model instructions.
-  const current = installation.versions.get(revision);
-  const addsInstructions = current && definition.instructions?.length && !current.registration?.prompts.some(prompt => prompt.kind === "instruction");
-  const row = addsInstructions ? { ...current, registration } : current ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
-  if (hold.pendingGeneration === undefined && (newerThan(row, previous) || (addsInstructions && previous === current))) {
-    activateHeld(home, installId, installation, row);
-  }
+  const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
+  if (hold.pendingGeneration === undefined && newerThan(row, previous)) activateHeld(home, installId, installation, row);
   row.holds.add(hold);
   installation.versions.set(revision, row);
   holders.set(key, installation);
 
   return () => {
     const before = newestHeld(installation);
-    const version = installation.versions.get(revision);
-    if (!version?.holds.delete(hold)) return;
-    if (!version.holds.size) installation.versions.delete(revision);
+    if (!row.holds.delete(hold)) return;
+    if (!row.holds.size) installation.versions.delete(revision);
     if (!installation.versions.size) holders.delete(key);
     const remaining = newestHeld(installation);
-    if (before !== version || remaining === before) return;
+    if (before !== row || remaining === before) return;
     // The departing instance has stopped even when the durable write fails. Uninstall retries the surviving declaration.
     if (remaining) showDeclaration(home, owner, installId, remaining.registration);
-    else if (version.registration) showDeclaration(home, owner, installId, notRunning(version.registration));
-    rememberHeld(home, installId, installation, remaining ?? version);
+    else if (row.registration) showDeclaration(home, owner, installId, notRunning(row.registration));
+    rememberHeld(home, installId, installation, remaining ?? row);
   };
 }
 
 /** The Home's register with what ships in the Host already in it: the one plugins register into. */
 export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsFor(homeDirectory, builtinRegistrations);
 
+/** The Manifest's prompts with the bodies the package ships: the one way a plugin's prompts are declared, whoever made the plugin. */
+export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {
+  return (definition.manifest.prompts ?? []).map(prompt => {
+    const body = definition.prompt_bodies?.[prompt.prompt_id];
+    if (body === undefined) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
+    return { ...prompt, body };
+  });
+}
+
 /** The one complete projection used by the executor and installed lifecycle callbacks. */
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
-  const instructions = definition.instructions ?? [], bodies = definition.methods ?? [];
-  if (!agent && !instructions.length && !bodies.length) return null;
-  for (const item of instructions) if (item.owner_id !== owner) throw new Error(`插件 ${owner} 不能登记别人的指令`);
+  const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
+  if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
-  const declared = agent ? agentRegistration(owner, source, agent, definition.agent_prompts ?? [], { prompts: definition.agent_prompt_names }) : { prompts: [], roles: [] };
-  const registration: AgentDefinitionRegistration = { owner_id: owner, source, prompts: [...declared.prompts, ...instructions.map(instructionRegistration)], roles: declared.roles,
+  const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);
   const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definitionOrigin(definition).manifest);

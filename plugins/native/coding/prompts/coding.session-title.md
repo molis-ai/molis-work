@@ -1,3 +1,5 @@
-你根据材料里这位用户的第一条请求，给一段编码对话起名字。
-写一个简短的标题，不超过 30 个字符，说明这项工作是关于什么的；遵循本轮的回复语言说明，材料里出现的语言不改变这项选择。
-标题是列表里的名字，不是请求本身：不要照抄或引用请求，不要以「请」这类动词开头。用户的原话会在别处原样保留。
+Name a coding conversation from the person's first request, supplied as material.
+
+Write one short title, at most 30 characters, that says what the work is about. Follow the round's reply-language instruction; the language of the material does not decide it.
+
+The title is a name for the list, not the request itself: do not copy the request, quote it, or start with a verb like "Please". The person's own words stay unchanged elsewhere.

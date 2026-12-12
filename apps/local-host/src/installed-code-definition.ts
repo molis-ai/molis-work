@@ -17,13 +17,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { WebSearchDriver } from '@molis-ai/molis-work-contracts/platform/integration-drivers';
-import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
   declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
   type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import type { AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { dispatchChunkedJsonRoute } from '@molis-ai/molis-work-plugin-sdk';
 import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
@@ -42,7 +41,7 @@ export interface CodeDefinitionPorts {
   /** Take the worker's approved local access and subscribe to its withdrawal before loading any code. */
   localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
-  hold?(definition: PluginDefinition, context: PluginStartContext): (() => void) | undefined;
+  hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
 }
 
 /** Static pre-start metadata written by `scripts/build-builtin-plugins.mjs` beside each bundled built-in `index.mjs`. */
@@ -51,10 +50,8 @@ interface BuiltinCodeMeta {
   readonly entry_sha256: string;
   readonly has_health: boolean;
   readonly has_event_types: boolean;
-  readonly agent_prompts?: readonly AgentPromptText[];
-  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly prompt_bodies?: Readonly<Record<string, string>>;
   readonly agent_skills?: readonly AgentSkillDefinition[];
-  readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
 }
 
@@ -62,10 +59,8 @@ interface ExtensionCodeSpec {
   readonly manifest: PluginManifest;
   readonly entry: string;
   readonly packageDigest?: string;
-  readonly agent_prompts?: readonly AgentPromptText[];
-  readonly agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  readonly prompt_bodies?: Readonly<Record<string, string>>;
   readonly agent_skills?: readonly AgentSkillDefinition[];
-  readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
   readonly hasHealth?: boolean;
   readonly passive?: boolean;
@@ -200,13 +195,16 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const loaded = await loadWorker(instance);
       assertWorkerLive(instance);
       verifyEventTypes(loaded);
-      instance.loaded = latest = loaded;
-      if (!held.has(instance)) held.set(instance, ports.hold?.(definition, instance.context));
+      if (!held.has(instance)) {
+        latest = loaded;
+        held.set(instance, ports.hold?.(definition, instance.context.install_id));
+      }
       const contribution = await startLoaded(loaded, instance.context);
       const host = assertWorkerLive(instance);
       // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
       if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
       if (canDefer) host.unloadWhenIdle(instance.key, () => endWorker(instance));
+      instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
       await endWorker(instance);
@@ -323,7 +321,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         // A restored installation must have a confined launch here before its actions can be offered.
         await ports.host();
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        // The session holds the package declarations. The first load adds what the code declares.
+        held.set(instance, ports.hold?.(definition, context.install_id));
         return declared(instance);
       }
       await load(instance);
@@ -341,12 +339,11 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     manifest,
     execution: 'sandbox',
     ...(spec.packageDigest !== undefined ? { package_digest: spec.packageDigest } : {}),
-    ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
-    ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
+    // Always the package's own files, never what its running code says: the code cannot change the instructions a person reads and edits.
+    ...(spec.prompt_bodies !== undefined ? { prompt_bodies: spec.prompt_bodies } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
     // An idle worker can go away without withdrawing its package declarations.
     get event_types() { return canDefer ? declaredEventTypes : latest?.event_types ?? declaredEventTypes; },
-    get instructions() { return latest?.instructions ?? spec.instructions; },
     get agent_skills() { return canDefer ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
 
     async preparePartitionSync() {
@@ -428,10 +425,8 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
   return extensionCodeDefinition({
     manifest,
     entry: join(directory, 'index.mjs'),
-    ...(meta.agent_prompts !== undefined ? { agent_prompts: meta.agent_prompts } : {}),
-    ...(meta.agent_prompt_names !== undefined ? { agent_prompt_names: meta.agent_prompt_names } : {}),
+    ...(meta.prompt_bodies !== undefined ? { prompt_bodies: meta.prompt_bodies } : {}),
     ...(meta.agent_skills !== undefined ? { agent_skills: meta.agent_skills } : {}),
-    ...(meta.instructions !== undefined ? { instructions: meta.instructions } : {}),
     ...(meta.methods !== undefined ? { methods: meta.methods } : {}),
     hasHealth: meta.has_health,
   }, ports);
@@ -448,7 +443,7 @@ export function integrationCodeDefinition(manifest: PluginManifest, entry: strin
 /** What a project's installed plugins build their definitions from (code packages and content packs). */
 export interface InstalledDefinitionPorts {
   /** Hold verified Agent declarations while an instance runs. */
-  holdAgentDefinitions?: CodeDefinitionPorts['hold'];
+  holdAgentDefinitions?(definition: PluginDefinition, installId: string): (() => void) | undefined;
   /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
   extensionHost?(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
   /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService` for the active partition (or Home). */
@@ -501,7 +496,7 @@ function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefi
     ...packageAgentBodies(release),
     async start(context) {
       held.get(keyOf(context))?.();
-      held.set(keyOf(context), hold?.(definition, context));
+      held.set(keyOf(context), hold?.(definition, context.install_id));
       return {};
     },
     async stop(context) {

@@ -1309,6 +1309,7 @@
     "goals.unmet.part.requirement": "有効な成果要件が少なくとも 1 件",
     "goals.unmet.pending-decision": "完了についての未決定の事項があります：「{question}」",
     "goals.unmet.requirement-rejected": "要件「{statement}」を承認していません",
-    "goals.unmet.requirement-unsupported": "要件「{statement}」はまだ検証に通っておらず、あなたの承認もありません"
+    "goals.unmet.requirement-unsupported": "要件「{statement}」はまだ検証に通っておらず、あなたの承認もありません",
+    "goals.agent-prompt.goals-fragment-split.purpose": "選択した内容から追跡できる手順を提案し、本人が確認します"
   }
 }

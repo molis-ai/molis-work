@@ -121,10 +121,8 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
     entry_sha256: entrySha256,
     has_health: typeof definition.health === "function",
     has_event_types: Array.isArray(definition.event_types) && definition.event_types.length > 0,
-    ...(definition.agent_prompts !== undefined ? { agent_prompts: definition.agent_prompts } : {}),
-    ...(definition.agent_prompt_names !== undefined ? { agent_prompt_names: definition.agent_prompt_names } : {}),
+    ...(definition.prompt_bodies !== undefined ? { prompt_bodies: definition.prompt_bodies } : {}),
     ...(definition.agent_skills !== undefined ? { agent_skills: definition.agent_skills } : {}),
-    ...(definition.instructions !== undefined ? { instructions: definition.instructions } : {}),
     ...(definition.methods !== undefined ? { methods: definition.methods } : {}),
   };
 

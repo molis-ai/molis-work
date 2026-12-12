@@ -30,7 +30,6 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const AGENT: AgentManifest = {
   roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["read"], host_tools: [] }],
-  prompts: [{ prompt_id: "read", version: 1 }],
 };
 
 const ownerInvocation = () => ({ consumer: "plugin", plugin: { project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: "user", assertActive() {}, declaration: {} },

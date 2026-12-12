@@ -246,6 +246,10 @@
       "types": "./dist/services/agent-definitions.d.ts",
       "import": "./dist/services/agent-definitions.js"
     },
+    "./services/prompts": {
+      "types": "./dist/services/prompts.d.ts",
+      "import": "./dist/services/prompts.js"
+    },
     "./services/agent-collaboration": {
       "types": "./dist/services/agent-collaboration.d.ts",
       "import": "./dist/services/agent-collaboration.js"

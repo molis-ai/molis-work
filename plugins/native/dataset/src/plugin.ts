@@ -7,7 +7,7 @@ import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActio
 import { DatasetStore, type DatasetStores } from "./store.js";
 import { datasetUiContribution } from "./ui.js";
 import { promoteDataset } from "./promote.js";
-import { DATASET_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /**
  * Datasets as a Plugin Runtime plugin, one instance per partition. Its library is that
@@ -16,7 +16,7 @@ import { DATASET_INSTRUCTIONS } from "./prompts.js";
 export function createDatasetPlugin(): PluginDefinition {
   return { manifest: datasetManifest,
     syncProjection: () => ({ aggregates: datasetAggregates }),
-    instructions: DATASET_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供数据表库");

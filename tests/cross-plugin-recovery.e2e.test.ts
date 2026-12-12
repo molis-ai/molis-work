@@ -2,7 +2,7 @@ import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uu
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openCharacters } from '@molis-ai/molis-work-module-characters';
+import { openCharacters } from './fixtures/characters-store.js';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';

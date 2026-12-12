@@ -114,7 +114,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `modules/private-work-context` | Runtime context binding（Runtime 工作入口与 Project 的绑定、事件、setup 幂等、拒绝建议） | Runtime 当前 Project 关联经 Ledger API 保存；控制历史留在本模块。旧 Session、内容引用与 Handoff 随 Sessions 插件下线（SC-4）删除；现行发现与读取归 `horizontal/sessions`，交接进展见 [BL-177](../specs/backlog/BL-177.md) | `slice` | WK1–WK3 已迁移；SC-4 删除 Session 部分 | Module：@yijunw0212 |
 | `modules/artifacts` | Artifact、版本、类型、内容引用、原件与 provenance | 唯一正式事实；平台提供方和生产者声明由 Host 装配，工作台成果界面走动作消费；原件 Home 存储由本模块声明 | `production` | AR1 已迁 Core；AR3 切换现有结果入口 | Module：@yijunw0212 |
 | `modules/shelf` | 平台部件 Shelf（`system.shelf`）：个人置物架材料、副本任务、Hash、本机抽字结果与右栏 Shelf 界面 | Home 下 `shelf/` 副本与 Jobs 沙箱；由运行时作为平台部件托管（`HostSurfaceRegistration`，无安装记录、不进插件目录），路由 `/api/platform/shelf/…`；项目结果只经 `services.artifacts` 读；不写项目 Goal / Artifact；[macOS 桌面壳](../apps/desktop/adapters/tauri/src/main.rs)已接入轮盘和热键 | `slice` | Shelf 工作台切片；真人划选、Finder 拖放与系统文件选择器见 [BL-014](../specs/backlog/BL-014.md) | Module：@yijunw0212、@jingxusandra-gif |
-| `modules/characters` | 个人角色原件（去版本号、保存即生效，谁能改由统一权限服务 `asset:edit:character:<id>` 决定），项目成员、节覆盖、默认与模板采用回执；角色动作处理器与本人绑定、本机导入逻辑（角色不再是插件，Host 用它登记动作提供方，「设置 › 角色」是 Host 的设置节，界面在 `apps/workbench/src/characters/`） | 按本人及项目分区，表位于 `<Home>/home/home.db`（`CHARACTERS_HOME_TABLES`）。Artifact 持有另行发布的成果；Agent Host 启动一轮时读取当前内容并核对执行权限。任务与设置使用同一个角色抽屉 | `slice` | `specs/onboarding-coverage/role-service-design.md` | Module：@yijunw0212 |
+| `modules/characters` | 个人角色原件（去版本号、保存即生效，谁能改由统一权限服务 `asset:edit:character:<id>` 决定），项目成员、节覆盖、默认与模板采用回执；角色动作处理器与本人绑定、本机导入逻辑（角色不再是插件，Host 用它登记动作提供方，「设置 › 角色」是 Host 的设置节，界面在 `apps/workbench/src/characters/`） | 按本人及项目分区，表位于 `<Home>/home/home.db`（`CHARACTERS_HOME_TABLES`）；角色指令的正文由 `horizontal/prompts` 保存，与角色记录同一事务。Artifact 持有另行发布的成果；Agent Host 启动一轮时读取当前内容并核对执行权限。任务与设置使用同一个角色抽屉 | `slice` | `specs/onboarding-coverage/role-service-design.md` | Module：@yijunw0212 |
 | `modules/judgment-rules` | 判断规则（保存即生效）与一次判断记录 | 函数库、来源/去向/映射、场景绑定、判断落库；个人规则定义可选同步；TypeSafe 由 Host 注入 | `production` | `specs/archive/functions-system-capability/spec.md`；`specs/archive/functions-product-authoring/spec.md`；`specs/archive/functions-independent-authoring/spec.md`；事件去向动作范围 `specs/archive/function-scene-action-scope/spec.md` | Module：@yijunw0212 |
 | `modules/local-collab` | 共享身份、设备、项目访问、HTTP、SSE 与接续回执；聊天领域在 `src/im` | 右栏「讨论」页签的后端：本地宿主在 `/im` 挂载它的群聊（`apps/local-host/src/im-server.ts`），库是 Home 里的 `server/server.sqlite`；这是在用、还会迭代的功能（spec §1，2026-10-08「右栏『讨论』页签与 IM 代码」）。`apps/server` 是同一份实现的本地可部署启动器；所有业务读写调用现有 Action Host，不启动模型运行时。该决定要修的三处账目均已落地：库 `server/server.sqlite` 已登记进 Home 数据表（`docs/system/HOME-DATA.md` 3.4：必备份，`uninstall --purge-user-data` 清除 `server/`，普通卸载保留）；包的归类已改成业务包（`scripts/workspace-packages.mjs` 里记作 `module`，按 Module 规则检查，包括 `moduleRepositoryExports` 不许它的入口导出 Repository 或 Store）；宿主不再直接读它的表（`im-server.ts` 已于 W2-06 改走 `ContinuityService.projectOwner`） | `production` | `specs/archive/molis-work-im/spec.md` | Module：@yijunw0212 |
 | `modules/automation` | Trigger、Rule、Automation Run 与产生的 Action Request | 占位包已删除；未来功能 | `absent` | F2；未来独立功能 Spec | — |
@@ -133,6 +133,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `horizontal/kit` | 能力包：现算这个范围里的能力包（插件包、自带、你的角色），给每条盖来源与所属的包、读出包状态 | `gatherKit`；系统动作 `kit.catalog.list` 由 Host 装配；条目由各主人的上报动作给，自己不存任何东西 | `production` | `specs/capability-pack/contract-design.md` | 横向服务：@yijunw0212 |
 | `horizontal/knowledge` | 项目资料：项目里所有 Agent 共用的资料查找与读取（卡片、分节、按节读原文、逐行查找），经系统搜索找、向对象主人读，用调用者的授权 | `KnowledgeService`；系统动作 `knowledge.list/search/outline/read/grep/glob` 由 Host 与系统搜索同处装配；不保存正文；内置 Agent 在项目里默认持有（可在对外接入撤销） | `production` | `specs/archive/project-knowledge/spec.md` | 横向服务：@yijunw0212 |
 | `horizontal/mainline` | 主线服务：拥有本人在每个项目里的事项、排列与装进关系；按各来源的声明现读事项线与后台任务 | `readWorkLine`、`gatherWorkEvents`、`readWaiting`、`placeTask`、`readBackgroundTasks`、`runBackgroundTaskCommand`；系统动作 `mainline.line.read`、`attention.waiting.read`、`mainline.place`、`background.tasks.read`、`background.tasks.command` 由 Host 装配为 `system.mainline`；事件、任务与对象的内容仍由各主人读取；Home 块 `<Home>/home/home.db`（`MAINLINE_HOME_TABLES`）只存轻量事项的名称、引用、分组与排列（含装进关系） | `slice` | `specs/work-mainline/contract-design.md`、`specs/work-line/contract-design.md` | 横向服务：@yijunw0212 |
+| `horizontal/prompts` | 提示词：平台、插件和本人写给模型的每一段文字的登记、本人改写与历史、取有效正文（指令与数据分开）、回复语言、用量 | `PromptRegister`、`openOwnPromptTexts`；Host 在 Agent 定义旁装配；Home 块 `<Home>/home/home.db`（`PROMPT_HOME_TABLES`）只存本人的改写、历史、用量与自写正文，随包的正文不入库；本人的改写可选同步 | `production` | [决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)；`docs/platform/PROLOGUE-AI.md` | 横向服务：@yijunw0212 |
 | `horizontal/search` | 系统搜索：经动作目录发现插件的搜索来源、维护可重建索引、按调用者权限聚合结果 | `SearchService`；系统动作 `search.query/open/status/rebuild` 由 Host 装配；索引持久化在 storage 适配；不读插件私有库，唯一例外是总览索引（第 106 批）以只读连接读分区库里插件申报的总览表 `molis_overview_rows`，不起插件、按读者裁决、平台盖分区与安装章 | `production` | `specs/archive/system-search/spec.md`、`specs/unified-partition-plugins/spec.md` §6.1 | 横向服务：@yijunw0212 |
 | `horizontal/memory` | 平台记忆：个人与项目记忆的开关与策略、确定性写入门、召回编排、候选、最近变动与撤销、界面信号计数 | `MemoryService`；系统动作 `memory.*` 由 Host 装配；正文、版本、删除与隔离在 Prologue Memory（经 Agent Host）；旁表与遗忘文件归本包的 `src/storage/`；不调用模型 | `production` | `specs/archive/memory-system/spec.md` | 横向服务：@yijunw0212 |
 | `horizontal/observation` | 采集层：把手动操作、动作调用、AI、工作流、定时与后台执行逐条记成工作记录，带证据快照、覆盖登记、历史查询、用途开关、保留／清理与评测样本留存；分清真实、模拟、历史导入与新变化 | 三条写入路（kernel 结算出口、服务 `ObservationSink`、系统动作 `observation.report`）与十二个读取／管理／留存动作（`records.query`、`evidence.get`、`evidence.list`、`coverage.get`、`settings.get/set`、`space.get`、`cleanup.preview/apply`、`holds.put/release/list`）；表在 Home 块 `<Home>/observation/observation.db`（`OBSERVATION_HOME_TABLES`，无版本，每批借用一次），证据加密存放；全局设置「工作记录」按需包消费公开动作 | `slice` | `specs/observation-collection/contract-design.md`；`specs/observation-collection/evaluation-path-design.md` | 横向服务：@yijunw0212 |
@@ -220,7 +221,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 助理和 Coding 都只读这一份目录（第 09 批）：Coding 旧的方法发现、安装和 Prologue 存储里的 `molis-coding-method` 已删，不迁移。
 
-技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。**注（2026-11-30 [决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)）**：提示词与角色指令正文将于第 127 批抽离为独立横向包 `horizontal/prompts`（系统自带技能包已按 `113-5` SLIM-09 并入 `plugins/content`），技能目录本身不变。
+技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。提示词与角色指令正文归独立横向包 `horizontal/prompts`（[决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)），系统自带技能包在 `plugins/content`；技能目录不在那里。
 
 ## 能力包
 
@@ -232,12 +233,12 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |
 | 后台任务总表怎样读：按类型发现项目里的任务提供方、逐个现问、核对每一行；命令执行前重读提供方、只认它仍给出的那一条 | `horizontal/mainline` | 不存任何东西，每次由 `background.tasks.read` 现读；任务的事实在各提供方 |
 | 能力包怎样拼：三种包（插件安装、Molis Work 自带、你的角色）、给条目盖来源与所属的包、算包的状态 | `horizontal/kit` | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
-| 技能、提示词、插件角色条目 | apps/local-host 的 Agent definitions（提示词将于第 127 批迁入 `horizontal/prompts`，见决定 74） | 上报动作读同一份登记 |
+| 技能、插件角色条目，提示词条目 | apps/local-host 的 Agent definitions；提示词在 `horizontal/prompts` | 上报动作读同一份登记 |
 | Character 条目 | `modules/characters` | 它自己的上报动作 |
 | 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，几个包声明同一个工具时各自列出；谁真能用由角色的工具名单决定 |
 | MCP 条目 | 项目 MCP：`horizontal/agent-host` 的 MCP 库；连接带的：连接器；对外的：对外接入 | 各自的上报动作 |
 | 包头（已安装、停用、已卸载、上次升级） | Plugin Runtime / Host 包存储 | 当前安装记录 |
-| 提示词改写的导出与导回 | apps/local-host 的 Agent definitions | 本人的改写；导出成 `molis.prompt-overrides` 文件，只给本人，逐条确认后写回同一份改写；本人可选同步该格式的改写 |
+| 提示词改写的导出与导回 | `horizontal/prompts`（文件与逐条确认由 apps/local-host 装配） | 本人的改写；导出成 `molis.prompt-overrides` 文件，只给本人，逐条确认后写回同一份改写；本人可选同步该格式的改写 |
 
 用户自己组的包、已卸载包的历史条目还没有做（[BL-kit-user-packs](../specs/backlog/BL-kit-user-packs.md)、[BL-kit-uninstalled-history](../specs/backlog/BL-kit-uninstalled-history.md)）。
 

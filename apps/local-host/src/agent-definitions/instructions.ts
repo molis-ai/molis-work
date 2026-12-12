@@ -1,65 +1,58 @@
-import { composeInstructedPrompt, isInstructedPrompt, modelPromptText, type InstructionPrompt, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { agentDefinitionsErrors, agentDefinitionsFor } from "./agent-definitions.js";
-import { modelRoundLocale } from "../reply-language.js";
-import { builtinRegistrations } from "./builtin-agents.js";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { HostTextRequestOptions } from "../host-complete-text.js";
+import { hostAssetEditPermission } from "../board-permission.js";
+import { modelRoundLocale, replyLanguage } from "../reply-language.js";
+import type { WebLocale } from "../web-locale.js";
+import { homeAgentDefinitions } from "./builtin-registrations.js";
 
-/** Resolve a named instruction in a Host-bound owner's namespace. */
-export function resolveInstructionPrompt(homeDirectory: string, ownerId: string, promptId: string, caller: string): string {
-  return agentDefinitionsFor(homeDirectory, builtinRegistrations).instruction(ownerId, promptId, caller, modelRoundLocale(homeDirectory)).body;
+/** The Home's prompt register, with what the system and the running plugins ship already in it. */
+export function homePrompts(homeDirectory: string): PromptRegister {
+  return homeAgentDefinitions(homeDirectory).prompts;
 }
 
-/** Freeze the selected body before an authorization wait; only an admitted draft records the use of that exact body. */
-export function prepareInstructionPrompt(home: string, owner: string, promptId: string, locale: string) {
-  let used: (() => void) | undefined;
-  const { body } = agentDefinitionsFor(home, builtinRegistrations).instruction(owner, promptId, owner, locale, record => { used = record; });
-  return { body, recordUse: () => used?.() };
-}
-
-/**
- * The text a model call sends: registered instructions as the person left them (their version, or the default),
- * then the call's data. Plain strings and unregistered prompts are refused instead of passing through silently.
- */
-export function resolveModelPrompt(homeDirectory: string | undefined, prompt: ModelPromptInput, caller: string,
-  options: { onDispatch?(record: () => void): void } = {}): string {
-  if (!isInstructedPrompt(prompt) || !prompt.instruction.owner_id.trim() || !prompt.instruction.prompt_id.trim()) {
-    throw agentDefinitionsErrors.invalid("模型调用必须使用已登记的指令 Prompt，不能直接传入裸字符串");
-  }
-  if (!homeDirectory) {
-    return modelPromptText(prompt);
-  }
-  const definitions = agentDefinitionsFor(homeDirectory, builtinRegistrations);
-  let used: (() => void) | undefined;
-  const read = definitions.instruction(prompt.instruction.owner_id, prompt.instruction.prompt_id, caller, modelRoundLocale(homeDirectory), record => {
-    used = record;
-  });
-  // The hook that calls this may be asked more than once (a retried dispatch): one prompt use, not one per dispatch attempt.
-  const record = () => used?.();
-  // A caller that dispatches a model call itself records the use then; every other caller reads the prompt for immediate use.
-  if (options.onDispatch) {
-    options.onDispatch(record);
-  } else {
-    record();
-  }
-  return composeInstructedPrompt(read.body, prompt.data);
-}
-
-/** Just the instruction's text as the person left it (their version, or the default), for callers that place it themselves. */
-export function registeredInstructionBody(homeDirectory: string | undefined, instruction: InstructionPrompt, caller: string): string {
-  if (!homeDirectory) return instruction.body;
-  return resolveInstructionPrompt(homeDirectory, instruction.owner_id, instruction.prompt_id, caller);
-}
-
-/** The declaration was selected from the exact activation by the caller, never accepted from request data. */
-export function declaredInstructionBody(home: string, instruction: InstructionPrompt, caller: string, locale: string,
-  deferUse?: (record: () => void) => void): string {
-  return agentDefinitionsFor(home, builtinRegistrations)
-    .instructionForDeclaration(instruction.owner_id, { ...instruction, kind: "instruction" }, caller, locale, deferUse).body;
+/** A caller as the register asks about them: who may change a prompt is the Home's permission service's answer (`asset:edit:prompt:<key>`). */
+export function promptEditor(caller: ActionCallContext, permissions: UnifiedPermissionService | undefined): PromptEditor {
+  const mayEdit = hostAssetEditPermission(permissions, "prompt");
+  return { actor_id: caller.actor_id, mayEdit: key => mayEdit(key, caller) };
 }
 
 /**
- * The revision of the person's own version of a registered instruction, or null while the default is in force. A read of the register:
- * it records no use, so it can be asked as often as a cached answer needs to know whether the person has changed the text since.
+ * One direct model call, resolved: the prompt as the person left it and the round's reply language as `system`, the call's data as `user`.
+ * Reading the text for comparison or a cache lookup never records a use.
  */
-export function registeredInstructionRevision(homeDirectory: string, instruction: InstructionPrompt): number | null {
-  return agentDefinitionsFor(homeDirectory, builtinRegistrations).prompt(`${instruction.owner_id}/${instruction.prompt_id}`).user?.revision ?? null;
+export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
+  const { owner_id, prompt_id, data, before, params, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
+  return homePrompts(homeDirectory).prepare({ owner_id, prompt_id, data, caller, language: replyLanguage(locale).name,
+    ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
+}
+
+/** The same for one of the Host's own prompts. */
+export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
+  return preparePrompt(homeDirectory, { owner_id: prompt.owner_id, prompt_id: prompt.prompt_id, data, caller, ...(locale ? { locale } : {}) });
+}
+
+/** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
+export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
+  return { ...options, system: prompt.system, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
+    options.signal?.throwIfAborted();
+    prompt.recordUse();
+  }) };
+}
+
+/**
+ * The revision of the person's own version of a platform prompt, or null while the default is in force. It records no use, so it can be
+ * asked as often as a cached answer needs to know whether the person has changed the text since.
+ */
+export function promptRevision(homeDirectory: string, prompt: OwnedPrompt): number | null {
+  return homePrompts(homeDirectory).inForce(prompt.owner_id, prompt.prompt_id).use.user_revision;
+}
+
+/** The text in force by its hash and the person's revision: what a cached answer keeps, so neither a new default nor an edit is missed. */
+export function promptFingerprint(homeDirectory: string, prompt: OwnedPrompt): string {
+  const { hash, user_revision } = homePrompts(homeDirectory).inForce(prompt.owner_id, prompt.prompt_id).use;
+  return `${hash}:${user_revision ?? "-"}`;
 }

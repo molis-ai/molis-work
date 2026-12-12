@@ -1,3 +1,4 @@
+import { feedPrompts } from "./prompts.js";
 import { FEED_PAGE_INPUTS } from "./page-input.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -21,6 +22,7 @@ export { FEED_PLUGIN_ID } from "./identity.js";
  * except `functions:manage` (RAC-1038).
  */
 export const feedManifest: PluginManifest = {
+  prompts: feedPrompts,
   plugin_uuid: FEED_PLUGIN_ID,
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },

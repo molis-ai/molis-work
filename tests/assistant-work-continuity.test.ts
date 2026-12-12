@@ -238,7 +238,7 @@ test("an object the person moved to another project is named where it went, not 
       const { data, role } = roundParts(body);
       assert.match(data, /被移走的对象还在它现在的地方：用户可以到那里继续，或把它放回这个项目。/);
       assert.doesNotMatch(data, /不要在这里重新创建/);
-      assert.match(role, /这项工作的对象已不存在或被移走时，先告诉用户它的现状；除非用户明确要求，不在这里重新创建，也不按旧内容改写。/);
+      assert.match(role, /If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked\./);
       assert.match(text, /「background」已被移到项目「Other project」。这项工作的范围读不到它现在的正文/);
       assert.doesNotMatch(text, /secret plan of the other project/, "a Home object of another project is not read from here");
       return reply(undefined, "它已移到 Other project。");

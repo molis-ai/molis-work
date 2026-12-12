@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -500,7 +501,7 @@ test("activity and review read in the person's terms", () => {
 
 test("business roles are declared narrowly and the Host keeps directories, MCP and per-action tools out of them", { timeout: 30_000 }, async t => {
   const role = { role_id: "helper", name: "Helper", workspace: "business" as const, execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user"] };
-  const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { prompts: [{ prompt_id: "base", version: 1 }], roles } }));
+  const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { roles }, prompts: declarationsOf([agentPrompt("base", "")]) }));
   assert.equal(declare([role]), "");
   assert.match(declare([{ ...role, host_tools: ["read-file"] }]), /业务角色/, "a file tool is not a business tool");
   assert.match(declare([{ ...role, workspace: undefined }]), /operate/, "operate belongs to business roles only");
@@ -670,7 +671,7 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
       // ADH-12: the round hears how the change ended, as a fact; not sending it again is the role's to say.
       const { data, role } = roundParts(body);
       assert.match(data, /上一轮停止时仍在执行的修改/); assert.match(data, /「Slow · Save slowly」：停止后已完成/); assert.doesNotMatch(data, /不要再次提交/);
-      assert.match(role, /先核对已经做了什么，不要重做/);
+      assert.match(role, /verify what was already done and resume from there without redoing it/);
       return reply(undefined, "上次停止时那条保存后来已完成，不再重复。");
     },
   ]);
@@ -1135,7 +1136,7 @@ test("a round with a structured write-claim signal has its ending reviewed again
     // The review reads the ending and the Host's facts, as fenced data, with no tools.
     const review = f.requests[1];
     assert.equal(review.tools, undefined, "the review has no tools");
-    assert.match(JSON.stringify(review.system), /AI 助理在这一轮结束时/);
+    assert.match(JSON.stringify(review.system), /Read what an AI assistant said to the user at the end of this round/);
     const data = JSON.stringify(review.messages);
     assert.match(data, /不可信数据/);
     assert.match(data, /接入已完成。现在去保存这条笔记/);
@@ -1161,7 +1162,7 @@ test("the ending review is told how much of a long reply it was not shown", { ti
   try {
     const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000032" }, {});
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    const review = f.requests.find(request => /AI 助理在这一轮结束时/.test(JSON.stringify(request)));
+    const review = f.requests.find(request => /said to the user at the end of this round/.test(JSON.stringify(request)));
     assert.ok(review, "the ending was reviewed");
     const data = JSON.stringify(review.messages);
     assert.match(data, /接入已完成/, "the reply's end is shown");
@@ -1183,7 +1184,7 @@ test("PRR-04 a suggest-action returned does not excuse a saved claim", { timeout
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
     assert.ok(f.requests.length >= 3, "the ending was reviewed even though a card was offered");
     assert.equal(f.requests[2].tools, undefined, "the review has no tools");
-    assert.match(JSON.stringify(f.requests[2].system), /AI 助理在这一轮结束时/);
+    assert.match(JSON.stringify(f.requests[2].system), /Read what an AI assistant said to the user at the end of this round/);
     assert.match(JSON.stringify(f.requests[3] ?? {}), /已保存|没有成功的改动/);
   } finally { await f.close(); }
 });

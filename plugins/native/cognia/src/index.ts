@@ -8,7 +8,7 @@ export * from "./ui.js";
 export * from "./styles.js";
 export * from "./client.js";
 export * from "./manifest.js";
-export { COGNIA_INSTRUCTIONS } from "./prompts.js";
+export { cogniaPrompts } from "./prompts.js";
 
 export * from "./actions.js";
 export { cogniaSync, cogniaCollection, cogniaSyncProjection } from './replication.js';

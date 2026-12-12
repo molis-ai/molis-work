@@ -1,7 +1,9 @@
 /**
  * The ExtensionHost process: platform code only, a router between the Host (Node's IPC channel) and one worker per plugin. It loads no
- * plugin code itself and holds nothing a plugin could use: no secrets (its environment is empty), no database, no network, no file it
- * may write (on macOS the whole process runs under Seatbelt; everywhere under Node's `--permission`, reading only the code roots).
+ * plugin code itself and holds nothing a plugin could use: no secrets (its environment is empty), no database, no file it may write (on
+ * macOS the whole process runs under Seatbelt; everywhere under Node's `--permission`, reading only the code roots), and no network but,
+ * in a tier granted `local:network`, the Host's forwarder (`network-forwarder.ts`). A worker in that tier is given its own proxy URL,
+ * carrying its own credential, as its only environment; every other worker's environment is empty.
  *
  * A plugin's worker starts when the Host first loads it, and ends when the Host unloads it or when it crashes; either way the Host is
  * told. A worker never names itself: every message from it is passed on under the plugin the main thread started it for.
@@ -19,13 +21,13 @@ const send = (message: FromExtensionHost) => { process.send?.(message); };
 const workers = new Map<string, Running>();
 const workerFile = new URL("./worker.js", import.meta.url);
 
-function load(plugin: string, entry: string, textProvider?: unknown): void {
+function load({ plugin, entry, textProvider, proxy }: Extract<ToExtensionHost, { t: "load" }>): void {
   if (workers.has(plugin)) return;
   const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
   const { port1, port2 } = new MessageChannel();
   const start: WorkerStart = { entry, signal, mailslot: port1, ...(textProvider === undefined ? {} : { textProvider }) };
-  // `env: {}`: the worker sees no variables, the same as the process.
-  const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env: {} });
+  const env = proxy === undefined ? {} : { HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
+  const worker = new Worker(workerFile, { workerData: start, transferList: [port1], env });
   workers.set(plugin, { worker, signal, mailslot: port2 });
   let failure: unknown;
   worker.on("message", (message: FromWorker) => send({ t: "from_worker", plugin, message }));
@@ -40,7 +42,7 @@ function load(plugin: string, entry: string, textProvider?: unknown): void {
 process.on("message", (message: ToExtensionHost) => {
   switch (message.t) {
     case "load":
-      load(message.plugin, message.entry, message.textProvider);
+      load(message);
       return;
     case "unload":
       void workers.get(message.plugin)?.worker.terminate();

@@ -26,6 +26,7 @@ import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub } from './extension-host/peer.js';
 import { BUILTIN_PLUGINS_DIRECTORY, type LocalAccessPolicy } from './extension-host/launch.js';
+import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { InstalledLocalAccess } from './installed-local-access.js';
@@ -72,6 +73,7 @@ interface Instance {
   contribution?: PluginContribution;
   restarting?: Promise<void>;
   releaseAccess?: () => void;
+  revokeNetwork?: () => Promise<void>;
   ending?: Promise<void>;
   stopped: boolean;
 }
@@ -115,29 +117,51 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   async function loadWorker(instance: Instance): Promise<PluginDefinition> {
-    if (instance.ending) await instance.ending;
+    if (instance.host || instance.ending) await endWorker(instance);
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     instance.ending = undefined;
-    instance.releaseAccess?.();
+    instance.host = undefined;
     let revoked = false;
     const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
       revoked = true;
-      instance.ending ??= instance.host?.unload(instance.key);
-      return instance.ending;
+      return endWorker(instance);
     });
     instance.releaseAccess = access?.release;
+    const assertGranted = () => { if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid); };
     const activeHost = await ports.host(access?.policy);
-    if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+    assertGranted();
     instance.host = activeHost;
-    return activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
+    const options = spec.passive ? { passive: true } : undefined;
+    const forwarder = access?.policy.network && activeHost.forwarder;
+    if (!forwarder) {
+      if (access?.policy.network && process.platform === 'darwin') {
+        throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable' });
+      }
+      return activeHost.load(instance.key, entry, about, options);
+    }
+
+    // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
+    const issued = forwarder.issue();
+    let token: string | undefined, revoking: Promise<void> | undefined;
+    const revoke = () => revoking ??= token === undefined
+      ? issued.then(value => forwarder.revoke(value), () => {})
+      : forwarder.revoke(token);
+    instance.revokeNetwork = revoke;
+    token = await issued;
+    assertGranted();
+    return activeHost.load(instance.key, entry, about, {
+      ...options, proxy: forwarderProxyUrl(token, forwarder.port),
+      // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
+      onEnd: () => { void revoke().catch(() => {}); },
+    });
   }
 
-  async function endWorker(instance: Instance): Promise<void> {
-    const release = instance.releaseAccess;
-    instance.ending ??= instance.host?.unload(instance.key);
-    await instance.ending;
-    release?.();
-    if (instance.releaseAccess === release) instance.releaseAccess = undefined;
+  function endWorker(instance: Instance): Promise<void> {
+    return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
+      instance.releaseAccess?.();
+      instance.releaseAccess = undefined;
+      instance.revokeNetwork = undefined;
+    });
   }
 
   function assertWorkerLive(instance: Instance): void {

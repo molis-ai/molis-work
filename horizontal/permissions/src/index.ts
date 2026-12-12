@@ -6,7 +6,7 @@ export { projectReviewPresentation, reviewRequirementCoverage } from "./coverage
 export { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, readApprovalOutcome, type ApprovalOutcome } from "./outcomes.js";
 export { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 export {
-  canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed,
+  canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, spaceSubjectKey,
   THIS_COMPUTER_SERVICES, type PermissionHost, type PersonalSpaceAssetMode,
 } from "./permission-evaluate.js";
 export { createPermissionService, type CopyGrantsOptions, type LocalPermissionService, type PermissionDatabase, type PermissionServiceOptions, type PermissionSyncOp } from "./permission-service.js";

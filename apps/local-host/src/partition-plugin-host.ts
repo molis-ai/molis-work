@@ -181,7 +181,7 @@ export function partitionChanged(home: string, partitionId: string, installId?: 
 export function partitionPluginMembershipChanged(home: string, pluginId: string, partitionId: string, enabled: boolean): void {
   const host = existingPartitionPluginHost(home);
   const entry = pluginReachDirectory(home).get(pluginId);
-  const manifest = entry ? entry.manifest : host?.fixtureManifest(pluginId);
+  const manifest = entry?.manifest ?? host?.fixtureManifest(pluginId);
   if (!manifest) return;
   const installId = entry?.record?.install_id ?? installIdentity(manifest);
   if (enabled) {
@@ -363,7 +363,9 @@ export class PartitionPluginHost {
   /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
     const declaration = pluginReachDirectory(this.home).get(pluginId);
-    return declaration ? declaration.manifest : this.fixtureManifest(pluginId);
+    // A fixture this Host admitted gets a Home runtime record once it starts, but no stored package: that record names no Manifest, so the
+    // admitted definition's own one is used. Production Hosts admit no fixtures (RAC-995), so an installed plugin never falls back.
+    return declaration?.manifest ?? this.fixtureManifest(pluginId);
   }
 
   /** R8, C-10: fixtures explicitly admitted by this Host have no Home installation before first start. */

@@ -1,5 +1,5 @@
 /**
- * How the ExtensionHost process starts: confined twice, so that plugin code in it can read its own code and nothing else, and can
+ * How the default ExtensionHost process starts: confined twice, so that plugin code in it can read its own code and nothing else, and can
  * neither write a file, open a connection, nor start a program (C-02, C-03, C-04, C-06).
  *
  * - Node's permission model, on every platform: `--permission` with reads allowed under the code roots only, workers allowed (one per
@@ -51,6 +51,8 @@ export interface LocalAccessPolicy {
 
 export interface ExtensionHostLaunchOptions {
   readonly localAccess?: LocalAccessPolicy;
+  /** The Home's already-listening network forwarder, the only outbound destination on macOS. */
+  readonly forwarderPort?: number;
   readonly home?: string;
   /** Linked projects whose existing credential files need Linux mount masks. */
   readonly workspaceRoots?: readonly string[];
@@ -206,6 +208,7 @@ export function seatbeltProfile(paths: {
   readonly libraries: readonly string[];
   readonly roots: readonly string[];
   readonly localAccess?: LocalAccessPolicy;
+  readonly forwarderPort?: number;
   readonly protectedPaths?: readonly string[];
 }): string {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
@@ -246,15 +249,14 @@ export function seatbeltProfile(paths: {
         "(allow file-read-metadata)",
         "(deny file-write*)",
       ].join("\n");
-  const networkRules = paths.localAccess?.network
-    ? [
-        // macOS Seatbelt SBPL `(remote ip ...)` only accepts `*` or `localhost` (rejects IPv4 literals like 169.254.169.254);
-        // so outbound stays open here. Sockets the plugin opens itself do not pass the Host's C-04 checks: a known gap that
-        // batch 129-4 closes by giving the granted worker only a Host forwarder (decision 94).
-        "(allow network-outbound)",
-        "(deny network-inbound)",
-      ].join("\n")
-    : "(deny network*)";
+  let networkRules = "(deny network*)";
+  if (paths.localAccess?.network) {
+    const port = paths.forwarderPort;
+    if (port === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { kind: "unavailable" });
+    }
+    networkRules += `\n(allow network-outbound (remote ip "localhost:${port}"))\n(deny network-inbound)`;
+  }
   return `(version 1)
 (deny default)
 (allow process-exec (literal ${JSON.stringify(paths.node)}))
@@ -274,6 +276,7 @@ export function confinedNodeArgs(roots: readonly string[], directory = EXTENSION
     : roots.map(root => `--allow-fs-read=${root}`);
   return [
     "--permission", ...fsArgs, "--allow-worker", "--disable-warning=SecurityWarning",
+    ...(localAccess?.network ? ["--use-env-proxy"] : []),
     "--disable-proto=throw", "--no-addons", join(directory, "extension-host.js"),
   ];
 }
@@ -411,7 +414,7 @@ export async function extensionHostLaunch(
     const protectedPaths = localAccess?.files ? protectedLocalRoots(installationRoot) : undefined;
     return {
       command: "/usr/bin/sandbox-exec",
-      args: ["-p", seatbeltProfile({ node, libraries, roots, ...(localAccess ? { localAccess } : {}), ...(protectedPaths ? { protectedPaths } : {}) }), node, ...nodeArgs],
+      args: ["-p", seatbeltProfile({ node, libraries, roots, localAccess, protectedPaths, forwarderPort: options.forwarderPort }), node, ...nodeArgs],
       cwd,
     };
   }

@@ -9685,7 +9685,13 @@
     "common.appearance.font-sample": "Work Aa 123",
     "common.error.secret-entry-unreadable": "Your saved credential couldn’t be read. Re-enter it in Settings to continue.",
     "workbench.material.subtitles-truncated": "Only the first {count} subtitle segments were read.",
-    "workbench.material.gallery-truncated": "Only the first {count} images were read.",
+    "workbench.material.gallery-truncated": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Only the first {count} image was read.",
+        "other": "Only the first {count} images were read."
+      }
+    },
     "workbench.material.gallery-size-limit": "Image downloads reached the {size} MB limit.",
     "workbench.material.gallery-image-failed": "Image {index}: {reason}",
     "workbench.material.extract-failed": "Couldn’t read this image",

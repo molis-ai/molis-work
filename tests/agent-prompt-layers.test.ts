@@ -4,7 +4,7 @@ import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { readLocalizedMarkdown } from "@molis-ai/molis-work-plugin-sdk";
+import { readPackagedPrompts } from "@molis-ai/molis-work-plugin-sdk";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -266,8 +266,14 @@ test("身份面是只读的：渲染出来不含任何控件", () => {
   assert.match(html, /data-editable="false"/);
 });
 
-test("a shipped prompt keeps the whole localised body", () => {
-  const text = "正文".repeat(10_001);
-  const prompt = readLocalizedMarkdown(new URL("./", import.meta.url), "sample", ["ja"], file => file.pathname.endsWith(".ja.md") ? text : "default");
-  assert.equal(prompt.body_by_locale?.ja, text);
+test("a packaged prompt keeps one complete body independent of the display language", () => {
+  const text = "正文".repeat(10_001) + "日本語の末文";
+  const manifest = { prompts: declarationsOf([agentPrompt("sample", text)]) };
+  const packed = readPackagedPrompts(manifest, new Map([
+    ["prompts/sample.md", Buffer.from(text)],
+    ["prompts/sample.ja.md", Buffer.from("This file must never replace the original.")],
+  ]));
+  assert.deepEqual(packed.problems, []);
+  assert.deepEqual([...packed.paths], ["prompts/sample.md"]);
+  assert.equal(packed.bodies.sample, text);
 });

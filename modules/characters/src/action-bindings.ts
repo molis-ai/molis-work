@@ -25,9 +25,7 @@ const ownerAvailability = (actorId: string) => (caller: ActionCallContext): Acti
  * and hands them on (a handler that waits again checks again), and a launch keeps them up to the start of the native Agent.
  * `handlersFor` builds the handlers for one call, so what they write through (the 成果库) checks that call's caller too.
  */
-export function bindCharactersActions(actorId: string,
-  handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard, effect: EffectClass) => CharactersActionHandlers,
-  kitManageLabel: (locale?: string) => string): ActionHandlerBinding[] {
+export function bindCharactersActions(actorId: string, handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard, effect: EffectClass) => CharactersActionHandlers): ActionHandlerBinding[] {
   const availability = ownerAvailability(actorId);
   const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding =>
     bindActionHandler(definition, async (input, caller) => {
@@ -65,7 +63,7 @@ export function bindCharactersActions(actorId: string,
     own(a.sourceFile, (h, input) => h.sourceFile(input)),
     own(a.execution, (h, input) => h.execution(input)),
     own(a.usages, (h, input) => h.usages(input)),
-    own(a.kitReport, (h, _input, _guard, caller) => h.kitReport(kitManageLabel(caller.locale))),
+    own(a.kitReport, (h, _input, _guard, caller) => h.kitReport(caller.locale)),
     own(a.launch, (h, input, guard) => h.launch(input, { beforeStart: guard.beforeWrite, assert_current: guard.current })),
   ];
 }

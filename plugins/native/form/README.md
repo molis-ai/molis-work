@@ -1,12 +1,12 @@
 # Forms 问卷入口
 
-个人空间同步：`replica(context)` 通过共同引擎同步问卷、稳定题号、答卷和提交时题目快照、提交幂等 ID。以整份问卷为冲突单元；两端同时修改不自动合并答卷。待恢复发布会阻止同步覆盖，固定成果引用等待对应版本。仅显式启用的本机联调可用，单份聚合上限 512 KiB，超限报错不截断。回归：`tests/plugin-aggregate-replication.test.ts`。
+个人空间同步：`syncProjection` 通过共同引擎同步问卷、稳定题号、答卷和提交时题目快照、提交幂等 ID。以整份问卷为冲突单元；两端同时修改不自动合并答卷。固定版本由平台另存和同步。仅显式启用的本机联调可用，单份聚合上限 512 KiB，超限报错不截断。回归：`tests/plugin-aggregate-replication.test.ts`。
 
 本机问卷：建题、预览填写、看结果。数据在每个分区自己的 `libraries/<plugin_uuid>.db`，由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例。
 
 包名：`@molis-ai/molis-work-plugin-form`。
 
-插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、本地加题、AI 生成题目、标记已发布、停止收集、提交与导入答卷、读取与导出结果、导出填写页、存成成果等能力。插件经 Plugin Runtime 运行，每个项目一个实例（`src/plugin.ts` 的 `createFormPlugin`，宿主在 `apps/local-host/src/project-plugins.ts` 的监督器条目里启动它，问卷库是条目声明的 `form` 库）；页面走 Manifest 声明的路由（项目下的 `/api/plugins/<plugin_uuid>/forms…`，每条只把请求转成同名动作，带内容的路由读到 1 MB），MCP 只经授权的动作工具，项目、调用者及权限由 Host 注入。
+插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、本地加题、AI 生成题目、开始收集、停止收集、提交与导入答卷、读取与导出结果、导出填写页、存成成果等能力。插件经 Plugin Runtime 运行，每个项目一个实例（`src/plugin.ts` 的 `createFormPlugin`，宿主在 `apps/local-host/src/project-plugins.ts` 的监督器条目里启动它，问卷库是条目声明的 `form` 库）；页面走 Manifest 声明的路由（项目下的 `/api/plugins/<plugin_uuid>/forms…`，每条只把请求转成同名动作，带内容的路由读到 1 MB），MCP 只经授权的动作工具，项目、调用者及权限由 Host 注入。
 
 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/form-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `FORM_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `FormPage` 对象里（`page.ts`），按钮是 `commands.ts` 里按顺序匹配的命令表；请求只经工作台的 `molisWorkRequest`（`request.ts`）。客户端宿主从公共 `UiPluginClientHost` 取实际使用的能力，插件路由由 `host.pluginRoute` 按 Manifest 身份与当前项目提供；请求的全局声明通过 Plugin SDK 的类型导入取得。
 
@@ -14,7 +14,13 @@
 
 “按题目加题”只做本地追加；“AI 生成题目”（`form.questions.draft`）显式使用系统文字模型和连接，另需 `model:invoke`：要求说得不够时先返回 `needs_input` 和几道选择题（宿主把它画成共享问卷卡），回答按问过的题检查后再拟题；回答后模型若再追问，照常显示，前面的回答一并带上；模型按调用带的结构（`FORM_DRAFT_REPLY_SCHEMA`）交回结果，插件不解析自由文本；拟出的题能用的照收，选择题不到两个选项的按文本题保留、缺标题的用「问题 n」待补，整批不丢；答案不合结构时原文整段作为一道文本题保留待改；问过的题只存在插件进程里（至多 32 组、一天）。缺模型禁用 AI，保留本地操作。模型等待期间问卷被编辑、删除，或调用取消、连接撤销时不追加过期结果。
 
-“标记已发布”只保存本机状态和稳定 `share_id`，不产生外网填写链接。“存成 Artifact”保存问卷内容，不包含答卷；固定下来的版本归本机的人，固定它的行为者记在 `created_by`。问卷的固定引用与成果在同一事务提交。失败后可编辑问卷，再固定最新内容。问卷移走又移回后，下一次固定接着项目成果库里已有的最高版号。
+“开始收集答卷”（`form.publish`）只改变本机收集状态，保留稳定的 `share_id`，不生成外网链接。
+
+## 固定与跨分区发布
+
+Manifest 的 `push.kinds` 声明 `form`。`form.promote` 和 `form.artifacts.pin` 通过 `services.fixedVersions.fix` 保存题目，返回 `artifact.version_uuid`。`promote` 另返回显示用的 `ordinal`。目录和单项读取从平台取得最新固定版号。固定不改变原问卷的编辑版本、更新时间和收集状态。只增减答卷或改变收集状态时，再次固定复用最新未撤回的一版。移动问卷连同答卷和固定版本，版号接续。
+
+`formContent` 只保留标题、说明以及依次排列的题目和选项，排除来源、题号、选项编号、收集状态、分享标识和答卷。`readFixedForm` 核对一整份可读内容，供预览、比较和另存使用。另存从平台读取固定版本，`FormStore.copyDraft` 在一次事务里生成新问卷、题号和选项编号，保存请求回执。副本是空答卷的独立草稿。重试返回原副本，保留后续编辑。相同请求换用另一版本会报 `form.request_conflict`。
 
 只有收集中（`published`）的问卷接受提交和答卷文件导入：草稿和已停止收集（`closed`）的问卷只收本人的试填和本人导入的答卷文件，助理、MCP、流程、插件的提交与导入被拒绝，规则见下面的不变量。
 
@@ -41,13 +47,9 @@
   - 答卷来源由调用方的 audience 决定：只有本机界面（user）的填写页和试填可以用输入里的 `source` 自称 `fill` 或 `preview`；助理、MCP、流程、插件的答卷记为各自的来源，输入的 `source` 对它们无效。导入答卷文件（`form.answers.import`）没有 `source` 可自称：导入进来的答卷来源恒为 `file`（答卷出自对方的文件），不论谁导入；调用方的 audience 只决定问卷不在收集中时能不能导入。
   - 只有收集中（`published`）的问卷接受提交和答卷文件导入。草稿和已停止收集的问卷只收本人的两样东西：试填（本机界面的 `preview`），以及本人导入的答卷文件（页面在停止收集后仍提供导入）。填写页（`fill`）的提交，和助理、MCP、流程、插件来源的提交与导入，以 `form.closed`（HTTP 409）拒绝，不写任何答卷，重新开始收集后恢复；导入是整次调用被拒，在读任何一个文件之前，已导入过的文件也一样。判断是 `FormStore.submit` 与 `FormStore.importAnswers` 事务里的同一个 `assertTakesAnswers`，入口不各写一份；动作层把这个拒绝作为 `ActionError` 交出，MCP 客户端才读得到代码和原因（其他错误对 MCP 只显示为「能力执行失败」）。
   - 流程交来的标题和题目列表原样收下，不截取。
-  - 固定事务在更新根行、登记成果及最终提交时复查原调用授权（S-18）。提交前取消、撤权或提供方变化会回滚问卷引用、成果、事件及复制记录（`tests/creative-promote-authority.test.ts`）。
+  - 固定和另存都由宿主复查原调用授权（S-18）。提交前取消、撤权或提供方变化时回滚固定记录或副本，失败不刷新（`tests/creative-promote-authority.test.ts`、`tests/form-fixed-versions.test.ts`）。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了问卷与收到的全部回答，连同复制回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/form-actions.test.ts tests/form-fillpage-answer-length.test.ts tests/form-runtime-routes.test.ts tests/form-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/form-actions.test.ts tests/form-fixed-versions.test.ts tests/form-fillpage-answer-length.test.ts tests/form-runtime-routes.test.ts tests/form-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
 - 答卷边界、离线文件与 Form → Dataset 的定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（CSV 沿既有合同把回答中的换行显示为分号，源答卷保留换行）。
 - 客户端（`src/browser/`）或它的打包改动加跑：`node scripts/run-tests.mjs tests/form-actions.e2e.test.ts tests/personal-plugins-review-fixes.test.ts`，再 `pnpm workspace:build` 后 `node scripts/gates/page-assets.mjs --base origin/main`（路由与页面载荷基线见 `tooling/gates/page-asset-budgets.json`）。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
-
-公开 `openFormStore(home).copy(context)` 兑现完整保存图的 owner 复制端口，与 `replica()` 的个人同步准入分开。方向、账号/项目范围和最终授权由可信调用上下文固定；源本地读取不记录同步变化，目标新标识稳定重试，不覆盖已编辑副本。跨 owner 只声明具体依赖，只有已选择图中的内部引用由 owner 重映射；不执行源任务或沿正文猜 ID。整项目多选编排尚未完成。
-
-同一集合目录也提供 `openFormCopyOwner`：源读取使用现有库的只读连接，缺文件返回未发现且不创建；错版、错误空间和链接拒绝。目标只向当前个人空间导入；关闭接口后旧句柄拒绝。项目复制预览不得用会初始化库的普通写连接代替它。

@@ -2,24 +2,27 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterDefaultSelection, CharacterRoleAvailability, CharacterRoleCatalog, CharacterRoleContent, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
-import { escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
 import { messageOf, pageRequest, partsOf, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
+
+const ROLE_REASON = {
+  disabled: "workbench.assistant-choosers.role-reason-disabled",
+  original_disabled: "workbench.assistant-choosers.role-reason-original_disabled",
+} as const;
 
 type Ref = PersonalCharacterRef | ProjectCharacterMemberRef;
 type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability };
 type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean };
 type Mode = "task" | "project" | "personal";
 const say = (key: string, values?: Record<string, string>): string => globalThis.t.text(key, values);
-const label = (key: string): string => say("workbench.assistant-choosers." + key);
-const roleText = (key: string, values?: Record<string, string>): string => say("workbench.roles." + key, values);
 const keyOf = (ref: Ref): string => ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
 const toolSet: ReadonlySet<string> = new Set(BUSINESS_HOST_TOOLS);
 function reason(row: Row): string {
-  if (!row.availability.available) return label("role-reason-" + row.availability.reason);
+  if (!row.availability.available) return say(ROLE_REASON[row.availability.reason]);
   const missing = row.host_tools?.filter(tool => !toolSet.has(tool));
-  return missing?.length ? say("workbench.kit.unsupported-run") + " · " + missing.join(", ") : "";
+  return missing?.length ? globalThis.t.text("workbench.characters.unsupported-tools", { tools: listArg(missing) }) : "";
 }
 
 function rowsOf(catalog: CharacterRoleCatalog, layer: "project" | "personal"): Row[] {
@@ -90,47 +93,47 @@ class TaskRolePicker {
   }
 
   private paintSource(hint: Element, value: string, selected?: Row): void {
-    const assistant = roleText("assistant");
-    hint.textContent = selected ? roleText("layer-task") + " · " + selected.title : value === "assistant" ? assistant : "";
+    const assistant = say("workbench.roles.assistant");
+    hint.textContent = selected ? say("workbench.roles.layer-task") + " · " + selected.title : value === "assistant" ? assistant : "";
     if (value !== "inherit") return;
     const catalog = this.catalog!;
     const resolved = catalog.effective;
     const stopped = resolved.kind === "assistant" && resolved.source === "assistant" && resolved.stopped_project_default;
     const ended = stopped && catalog.members.find(member => member.role.current.member_id === stopped.member_id);
-    if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: roleText("default-off-title", { name: ended.title }) }); return; }
+    if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: ended.title }) }); return; }
     const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
-    const source = resolved.source === "project" ? label("project-default") : resolved.source === "personal" ? label("my-default") : assistant;
+    const source = resolved.source === "project" ? say("workbench.assistant-choosers.project-default") : resolved.source === "personal" ? say("workbench.assistant-choosers.my-default") : assistant;
     hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row)].filter(Boolean).join(" · ");
   }
 
   private render(value?: string): void {
     const catalog = this.catalog, task = this.mode === "task";
     const current = value ?? (this.mode === "task" ? this.taskValue : catalog ? storedDefault(catalog, this.mode) : "");
-    const title = task ? say("workbench.assistant-dock.which-character-carries") : label(this.mode === "project" ? "project-default" : "my-default");
+    const title = task ? say("workbench.assistant-dock.which-character-carries") : say(this.mode === "project" ? "workbench.assistant-choosers.project-default" : "workbench.assistant-choosers.my-default");
     const button = (act: string, text: string, primary = false) => renderButton({ size: "sm", label: text, variant: primary ? "primary" : "secondary", attrs: { "data-task-role-act": act } });
     const option = (id: string, text: string, unavailable = false) => `<option value="${esc(id)}"${id === current ? " selected" : ""}${unavailable ? " disabled" : ""}>${esc(text)}</option>`;
     const rows = this.rows();
     const options = rows.map(row => {
       const id = keyOf(row.ref), why = reason(row);
-      const tag = id === storedDefault(catalog!, "project") ? label("project-default") : id === storedDefault(catalog!, "personal") ? label("my-default") : "";
+      const tag = id === storedDefault(catalog!, "project") ? say("workbench.assistant-choosers.project-default") : id === storedDefault(catalog!, "personal") ? say("workbench.assistant-choosers.my-default") : "";
       return option(id, [row.title, tag, why].filter(Boolean).join(" · "), Boolean(why));
     }).join("");
     const missing = !current || current.includes(":") && !rows.some(row => keyOf(row.ref) === current);
-    const inherit = roleText(task ? "default-new" : this.mode === "project" ? "use-mine-again" : "assistant");
+    const inherit = say(task ? "workbench.roles.default-new" : this.mode === "project" ? "workbench.roles.use-mine-again" : "workbench.roles.assistant");
     this.dialog.innerHTML = `<div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2 id="task-role-picker-title">${esc(title)}</h2></header>
       <div class="mw-form__body">
-        ${!catalog ? `<p class="mw-loading">${esc(say("workbench.characters.loading"))}</p>` : `${task ? '<div class="roles-hint" data-task-role-source></div>' : `<p class="roles-hint">${esc(roleText(this.mode === "project" ? "default-new" : "my-default-hint"))}</p>`}
+        ${!catalog ? `<p class="mw-loading">${esc(say("workbench.characters.loading"))}</p>` : `${task ? '<div class="roles-hint" data-task-role-source></div>' : `<p class="roles-hint">${esc(say(this.mode === "project" ? "workbench.roles.default-new" : "workbench.roles.my-default-hint"))}</p>`}
           <select class="mw-select" aria-labelledby="task-role-picker-title" data-task-role-select>
             ${missing ? option(current, say("workbench.assistant-dock.which-character-carries"), true) : ""}
             ${!task || this.input.new_work ? option("inherit", inherit) : ""}
-            ${task || this.mode === "project" ? option("assistant", roleText("assistant")) : ""}${options}</select>
-          ${task ? `<div class="roles-inline">${button("edit", roleText("adjust"))}${button("new", roleText("new-role"))}
-            ${this.scope === "project" ? button("project", label("project-default")) : ""}${button("personal", label("my-default"))}</div>` : ""}
+            ${task || this.mode === "project" ? option("assistant", say("workbench.roles.assistant")) : ""}${options}</select>
+          ${task ? `<div class="roles-inline">${button("edit", say("workbench.roles.adjust"))}${button("new", say("workbench.roles.new-role"))}
+            ${this.scope === "project" ? button("project", say("workbench.assistant-choosers.project-default")) : ""}${button("personal", say("workbench.assistant-choosers.my-default"))}</div>` : ""}
         `}<p class="roles-hint" data-task-role-notice role="status"></p>
       </div>
       <footer class="mw-form__footer">${button(task ? "close" : "back", say(task ? "common.control.close" : "common.control.back"))}
-        ${catalog ? button("apply", task ? roleText("layer-task-only") : say("common.control.save"), true) : ""}</footer>
+        ${catalog ? button("apply", task ? say("workbench.roles.layer-task-only") : say("common.control.save"), true) : ""}</footer>
     </div>`;
     const update = () => {
       const select = this.select(), row = rows.find(one => keyOf(one.ref) === select?.value);
@@ -184,8 +187,8 @@ class TaskRolePicker {
             : { layer: "project", selection: row?.ref.kind === "project" ? row.ref : value === "assistant" ? { kind: "assistant" } : null };
           const saved = await this.request<Pick<CharacterRoleCatalog, "defaults" | "effective">>("POST", "/roles/defaults", selection);
           this.catalog = { ...this.catalog, ...saved };
-          const notice = this.mode === "personal" ? "my-default-changed" : value === "inherit" ? "project-inherits" : "project-default-changed";
-          this.emit(); this.mode = "task"; this.render(); this.note(roleText(notice)); this.select()?.focus();
+          const notice = say(this.mode === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed");
+          this.emit(); this.mode = "task"; this.render(); this.note(notice); this.select()?.focus();
         }
       }
     } catch (error) { this.note(messageOf(error)); }

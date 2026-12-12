@@ -102,7 +102,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 - **预览**：每个产出类型有 `preview`，指向本 Manifest 里用 `defineArtifactPreviewAction` 定义的预览查询，并用 `bindArtifactPreview` 绑定处理器（Runtime 要求 Manifest 声明的动作都有处理器）。
 - **固定与比较**：对象可以当场固定成新一版的类型写 `pin`，指向 `defineArtifactPinAction` 定义的命令，且只对一种对象（`subject_kinds` 恰好一个）；写了 `pin` 就必须同时写 `compare`（`defineArtifactCompareAction` 的查询），成果库才能告诉人「原文已改」。
 - **固定版本由插件自己存**（第 111 批，[发布与引用设计稿](../../specs/unified-partition-plugins/publish-and-reference.md)）：`pin` 的处理器读出对象此刻的内容，交给 `services.fixedVersions.fix({ object_kind, object_id, artifact_type_id, schema_version, title, content })`。平台算摘要：内容和最新一版相同就答那一版（`created: false`）；不同就按新的版本编号先存正文、再在插件自己的库里记一行（平台自有的 `molis_fixed_versions` 表，插件自己的 SQL 读写不到），然后告诉成果库。不要往对象自己的行上写成果编号或版本号，固定也不改对象的修订号。返回给调用方的是版本编号 `{ version_uuid }`。
-- **读回固定版本**：预览、比较、另存的处理器拿到的成果库记录若是插件自存的（`content_kind: "reference"`），内容不在记录里；把 `services.fixedVersions.readJson` 作为最后一个参数传给 `bindArtifactPreview`、`bindArtifactCompare`、`bindArtifactContinue`，它们会读出内容再交给处理器。自己的版本列表、对比用 `list`、`latest`、`open`。
+- **读回固定版本**：预览、比较、另存的处理器拿到的成果库记录若是插件自存的（`content_kind: "reference"`），内容不在记录里；把 `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)` 作为最后一个参数传给 `bindArtifactPreview`、`bindArtifactCompare`、`bindArtifactContinue`，它们会读出内容再交给处理器。自己的版本列表、对比用 `list`、`latest`、`open`。
 - **引用一版一律用版本编号**：别处保存或传递某一版时只存 `ArtifactReference`（`{ version_uuid }`），链接写 `/artifacts/versions/<uuid>`；成果线编号和第几版只用于分组和显示。
 - **继续**：能从一版成果新建对象的插件，用动作的 `intake.accepts` 声明 `kind: "artifact"` 和具体 `artifact_types`，并兑现动作的业务写入。
 - **导入文件**：继续入口在该 `accepts` 条目的 `file` 中声明可读扩展名和已保存的正文要求。匹配结果决定哪些入口可见，执行时仍需动作授权。
@@ -209,9 +209,14 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `ui.icon` 可指向包内 SVG。插件图标和服务标识共用 [C-05 清洗规则](../system/SECURITY-INVARIANTS.md#c-05插件包内-svg-图标与服务标识)。颜色直接写在属性上，样式表和 `style` 属性会被移除。支持线性和径向渐变，`fill`、`stroke` 可写 `url(#id)`，渐变可用 `href="#id"` 继承同一文件中的渐变。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
 - `market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
-- 要把个人空间里的对象固定一版供项目引用，先在 `artifacts.produces` 声明成果类型。再按[发布声明示例](../../specs/unified-partition-plugins/spec.md#push-declaration)填写 `push.kinds`，每个 `kind` 只列一次。每项的 `pin_action`、`preview_action`、`continue_action` 依次填本插件用 `defineArtifactPinAction`、`defineArtifactPreviewAction`、`defineArtifactContinueAction` 声明的 `capability_id`。固定动作的 `subject_kinds` 必须包含该 `kind`。唯一可选字段是 `local_refs`，每项写 `path` 和 `on_push`（只有 `strip`：固定时由平台去掉这个字段，内容须是 JSON）。解析时拒绝未知字段。
+- 在个人空间固定一版供项目引用时，JSON 对象可以使用 [SDK 笔记示例](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。官方、创作台和外装插件都用 Manifest 的 `plugin_uuid` 标识主人。`definePublishedKind` 一次给出动作、`artifacts.produces` 和 `push.kinds` 中对应的声明。只把可带走的字段写进快照，凭据、投票等绑定留在本地。
+- 已有成果动作或二进制内容按[发布声明](../../specs/unified-partition-plugins/spec.md#push-declaration)填写。每个 `kind` 只列一次，固定、预览、另存分别引用本插件的 `pin_action`、`preview_action`、`continue_action`。固定动作的 `subject_kinds` 必须包含该类型。写动作声明 `scheduling: "concurrent"`，提交前调用 `caller.beforeEffect`。同一另存请求重放返回已有对象，并保留后续编辑。
+- JSON 的 `local_refs` 按 `path` 声明局部字段。`on_push: "strip"` 去掉字段，`on_push: "remap"` 把 `{ kind, id }` 数组换为血缘编号。打开时只显示同时发布到该项目的关联，未发布或已撤回的位置为 `null`。原编号的对应关系留在主人库中。
 
-三个动作的处理器照常写，不用知道「发布」这件事：预览和「从这一版新建」用 `services.fixedVersions.readJson(版本编号)` 或 `open(版本编号)` 取正文，平台只在这一版发布到了当前项目时才给。固定和「从这一版新建」要写自己的库，动作须声明 `scheduling: "concurrent"`，写入时带上 `caller.beforeEffect`。「从这一版新建」收到的 `request_id` 相同时返回已经建好的那一份。插件在项目里停用后，已发布的内容仍按保存时的样子打开，只是不能另存。
+预览和另存用 `services.fixedVersions.readJson(版本编号, 成果类型编号)` 或 `open(版本编号)` 取正文。比较当前快照用 `services.fixedVersions.matchesJson(版本编号, 成果类型编号, 当前快照)`，局部引用的处理与固定时一致。项目只能读取发布给自己的版本。停用插件后可以查看已发布的内容，重新启用后才能另存。
+
+从项目预览另存时，传入打开结果中的 `version.version.asset_uuid` 作为 `version_uuid`。一次点击只生成一个 `request_id`，重试原样发送。省略版号表示另存第一次请求时项目所选的一版，本机重试仍沿用它。原件无需修订号。
+
 
 移动和复制用 `defineObjectExportAction` 读出记录，用 `defineObjectPutAction` 放入目标分区。两者的输入输出类型分别是 `molis.placement.export.{input,output}.v1` 和 `molis.placement.put.{input,output}.v1`。这两个动作都不写进 `push`。
 
@@ -757,3 +762,7 @@ Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `s
 ### Realtime editing
 
 Declare `realtime: { rooms: true }` to open SDK rooms from a team plugin view. The Host scopes the connection to its originating page, project, plugin and tenant. A plugin owns its operation format and decides how to present conflicts. Keep the view’s authored draft separate from received room content.
+
+For a writable team room pass the page host to `connectRealtimeRoom`. The SDK uses `host.drafts.room` to append each operation and its edits before sending, restore outstanding IDs before replay, and remove only the acknowledged ID. Supply a restore callback to rebuild the local projection. Pass only the realtime bridge to a read-only preview so it cannot drain a writer's queue. Closing a connection leaves unconfirmed operations in the authorized replica. Treat `REALTIME_DRAFT_FAILED` as unsaved.
+
+Only the editor knows which ranges came from a person's input. The third argument to `submit` receives the operation ID and returns changed ranges grouped by their original ID. Return empty ranges for deleted contributions. Never attribute a snapshot, remote replay, programmatic replacement or model output to the person. The Host binds the installation, account replica, project and room, and recovers only surviving human contributions into Shelf. The operation payload stays in the team replica.

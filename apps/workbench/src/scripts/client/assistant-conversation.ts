@@ -100,7 +100,7 @@ ${ASSISTANT_REVIEW_PART}
         for (const [index, field] of card.fields.entries()) {
           const choices = approved[field.key];
           const options = (field.options || []).filter(option => choices.includes(option.value));
-          rows[index].textContent = options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label).join(globalThis.t.text("common.list.separator"))
+          rows[index].textContent = globalThis.format.list.text(options.map(option => option.description && field.key === "adopt" ? option.label + " · " + option.description : option.label))
             || globalThis.t.text("workbench.automation-adoption.review-none");
         }
         node.firstElementChild.hidden = true; confirmation.hidden = false;
@@ -184,7 +184,8 @@ ${ASSISTANT_REVIEW_PART}
     if (open) { chip.type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
     const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
     chip.append(glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
-    if (MATERIAL_KIND[material.kind]) chip.title = globalThis.t.text(MATERIAL_KIND[material.kind]);
+    const kindLabel = sideContext.materialKindLabel(material.kind);
+    if (kindLabel) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };

@@ -23,95 +23,102 @@ export interface PermissionWords {
   readonly own?: true;
 }
 
-const W = "workbench.permission-words.";
-const entry = (icon: PermissionWords["icon"], tint: PermissionWords["tint"], name: string, more: Omit<PermissionWords, "icon" | "tint" | "name"> = {}): PermissionWords =>
-  ({ icon, tint, name: W + name, ...more, ...(more.meaning ? { meaning: W + more.meaning } : {}) });
+type Translate = (key: string, args?: Record<string, string>) => string;
+interface PermissionEntry extends PermissionWords {
+  label(readText: Translate): string;
+  describe(readText: Translate, permission: string): string;
+}
 
-/**
- * The table: an exact permission first, then its kind (the part before the first colon). Plain data, so the settings page's program carries
- * it as JSON (`PERMISSION_WORDS_SOURCE`).
- */
-export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, PermissionWords>>; readonly kinds: Readonly<Record<string, PermissionWords>>;
-  readonly reads: Readonly<Record<string, PermissionWords>>;
-  readonly platformKinds: readonly string[]; readonly platform: PermissionWords; readonly own: PermissionWords } = {
-  exact: {
-    "storage:private": entry("database", "blue", "keep-its-own-data", { meaning: "meaning-storage-private" }),
-    // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the name says so plainly.
-    "materials:fetch": entry("globe", "amber", "read-public-pages", { online: true, meaning: "meaning-materials-fetch" }),
-    "materials:read": entry("file", "blue", "read-document-text"),
-    "materials:fetch_local": entry("globe", "plain", "read-pages-on-this-computer"),
-    "materials:original": entry("file", "blue", "read-imported-files-again"),
-    "connections:origins": entry("link", "blue", "addresses-reached-with-your-account"),
-    "connections:use": entry("link", "blue", "use-connected-accounts", { meaning: "meaning-connections-use" }),
-    // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
-    "terminal:run": entry("terminal", "amber", "run-programs-on-your-computer", { meaning: "meaning-terminal-run" }),
-    // Any package may use Git (user decision 130): it is its own line, agreed once at install, kept as a lasting allow the person can take back.
-    "vcs:run": entry("git-branch", "amber", "use-git", { meaning: "meaning-vcs-run" }),
-    // The package's own code, not a platform service, touches this computer (spec §3.4).
-    "local:files": entry("folder", "amber", "use-files-on-your-computer"),
-    "local:network": entry("globe", "amber", "go-online-on-its-own", { online: true }),
-    "local-tools:read": entry("search", "plain", "see-installed-tools", { meaning: "meaning-local-tools-read" }),
-    "model:read": entry("sparkles", "accent", "see-your-models", { meaning: "meaning-model-read" }),
-    "model:invoke": entry("sparkles", "accent", "use-your-model", { meaning: "meaning-model-invoke" }),
-    "actions:delegate": entry("user", "amber", "act-as-you", { meaning: "meaning-actions-delegate" }),
-    "surface:browser": entry("globe", "blue", "open-sites-in-side-browser", { meaning: "meaning-surface-browser" }),
-    "agent:run": entry("sparkles", "accent", "have-ai-work-for-it"),
-    "notifications:write": entry("bell", "plain", "send-you-notifications"),
-    "plugins:read": entry("package", "plain", "see-installed-plugins"),
-    "directory:read": entry("folder", "blue", "read-folders-you-choose"),
-    "artifact:read": entry("file", "blue", "read-artifacts"),
-    "artifact:write": entry("file", "blue", "save-artifacts"),
-    "ui:register": entry("panel", "plain", "show-pages-and-panels"),
-    "workspace:read": entry("folder", "blue", "read-workspace-folders"),
-    "workspace:write": entry("folder", "amber", "write-workspace-folders"),
-    "attention:write": entry("bell", "plain", "add-attention-items"),
-    "context-ledger:write": entry("book", "plain", "record-context-notes"),
-    "memory:read": entry("book", "blue", "read-saved-memories"),
-    "scenes:use": entry("sparkles", "plain", "use-judgment-scenes"),
-    "projects:exist": entry("folder", "plain", "see-project-info"),
-  },
-  kinds: {
-    storage: entry("database", "blue", "keep-its-own-data"),
-    network: entry("globe", "amber", "reach-websites", { online: true, meaning: "meaning-network" }),
-    // The key itself is typed only in the connection card (S-57); the plugin uses it there, never reads it.
-    secret: entry("key", "amber", "use-keys-you-save", { meaning: "meaning-secret" }),
-    capabilities: entry("target", "green", "use-other-plugins"),
-    background: entry("clock", "plain", "work-in-background"),
-    connections: entry("link", "blue", "use-connected-accounts"),
-    model: entry("sparkles", "accent", "use-your-model"),
-    artifact: entry("file", "blue", "save-artifacts"),
-    workspace: entry("folder", "amber", "write-workspace-folders"),
-    sources: entry("link", "blue", "manage-sources"),
-    evidence: entry("file", "plain", "record-evidence"),
-    review: entry("check", "plain", "participate-in-reviews"),
-    ui: entry("panel", "plain", "show-pages-and-panels"),
-  },
-  // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
-  // reads as the platform's, never as the plugin's. A kind with its own entry above reads by that entry; a reserved prefix
-  // (`local:`, `sessions:`, `service:`…) is never a Manifest line (`isReservedCapability`), so it has no place here.
-  platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
-    "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
-    "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "review", "scenes", "search",
-    "secret", "skills", "sources", "storage", "surface", "terminal", "ui", "vcs", "workspace"],
-  // A kind's read (`<kind>:read`) in its own words, apart from the kind's stronger name, so agreeing to read never reads as agreeing to
-  // change.
-  reads: {
-    artifact: entry("file", "blue", "read-artifacts"),
-    workspace: entry("folder", "blue", "read-workspace-folders"),
-    sources: entry("link", "blue", "read-sources"),
-    evidence: entry("file", "plain", "read-evidence"),
-    review: entry("check", "plain", "read-reviews"),
-    memory: entry("book", "blue", "read-saved-memories"),
-  },
-  platform: entry("shield", "plain", "platform-permission", { meaning: "meaning-platform-permission" }),
-  own: entry("shield", "plain", "plugins-own-permission", { own: true }),
-};
+/** Keep both the keys and their readers together. The settings script embeds this same table builder. */
+function permissionTable(): { readonly exact: Readonly<Record<string, PermissionEntry>>; readonly kinds: Readonly<Record<string, PermissionEntry>>;
+  readonly reads: Readonly<Record<string, PermissionEntry>>;
+  readonly platformKinds: readonly string[]; readonly platform: PermissionEntry; readonly own: PermissionEntry } {
+  const entry = (icon: PermissionWords["icon"], tint: PermissionWords["tint"], name: string, meaning = "", flags: Pick<PermissionWords, "online" | "own"> = {}): PermissionEntry => ({
+    icon, tint, name, ...(meaning ? { meaning } : {}), ...flags,
+    label: readText => readText(name),
+    describe: (readText, permission) => meaning ? readText(meaning, { target: permissionTarget(permission), permission }) : "",
+  });
+  return {
+    exact: {
+      "storage:private": entry("database", "blue", "workbench.permission-words.keep-its-own-data", "workbench.permission-words.meaning-storage-private"),
+      // Agreeing lets it read any public web page, with no list of sites (user decision 2026-12-03): the name says so plainly.
+      "materials:fetch": entry("globe", "amber", "workbench.permission-words.read-public-pages", "workbench.permission-words.meaning-materials-fetch", { online: true }),
+      "materials:read": entry("file", "blue", "workbench.permission-words.read-document-text"),
+      "materials:fetch_local": entry("globe", "plain", "workbench.permission-words.read-pages-on-this-computer"),
+      "materials:original": entry("file", "blue", "workbench.permission-words.read-imported-files-again"),
+      "connections:origins": entry("link", "blue", "workbench.permission-words.addresses-reached-with-your-account"),
+      "connections:use": entry("link", "blue", "workbench.permission-words.use-connected-accounts", "workbench.permission-words.meaning-connections-use"),
+      // Its own line, whoever built the package (总规范 §5.9 item 69): the program runs on this computer, started by the Host (C-06).
+      "terminal:run": entry("terminal", "amber", "workbench.permission-words.run-programs-on-your-computer", "workbench.permission-words.meaning-terminal-run"),
+      // Any package may use Git (user decision 130): it is its own line, agreed once at install, kept as a lasting allow the person can take back.
+      "vcs:run": entry("git-branch", "amber", "workbench.permission-words.use-git", "workbench.permission-words.meaning-vcs-run"),
+      // The package's own code, not a platform service, touches this computer (spec §3.4).
+      "local:files": entry("folder", "amber", "workbench.permission-words.use-files-on-your-computer"),
+      "local:network": entry("globe", "amber", "workbench.permission-words.go-online-on-its-own", "", { online: true }),
+      "local-tools:read": entry("search", "plain", "workbench.permission-words.see-installed-tools", "workbench.permission-words.meaning-local-tools-read"),
+      "model:read": entry("sparkles", "accent", "workbench.permission-words.see-your-models", "workbench.permission-words.meaning-model-read"),
+      "model:invoke": entry("sparkles", "accent", "workbench.permission-words.use-your-model", "workbench.permission-words.meaning-model-invoke"),
+      "actions:delegate": entry("user", "amber", "workbench.permission-words.act-as-you", "workbench.permission-words.meaning-actions-delegate"),
+      "surface:browser": entry("globe", "blue", "workbench.permission-words.open-sites-in-side-browser", "workbench.permission-words.meaning-surface-browser"),
+      "agent:run": entry("sparkles", "accent", "workbench.permission-words.have-ai-work-for-it"),
+      "notifications:write": entry("bell", "plain", "workbench.permission-words.send-you-notifications"),
+      "plugins:read": entry("package", "plain", "workbench.permission-words.see-installed-plugins"),
+      "directory:read": entry("folder", "blue", "workbench.permission-words.read-folders-you-choose"),
+      "artifact:read": entry("file", "blue", "workbench.permission-words.read-artifacts"),
+      "artifact:write": entry("file", "blue", "workbench.permission-words.save-artifacts"),
+      "ui:register": entry("panel", "plain", "workbench.permission-words.show-pages-and-panels"),
+      "workspace:read": entry("folder", "blue", "workbench.permission-words.read-workspace-folders"),
+      "workspace:write": entry("folder", "amber", "workbench.permission-words.write-workspace-folders"),
+      "attention:write": entry("bell", "plain", "workbench.permission-words.add-attention-items"),
+      "context-ledger:write": entry("book", "plain", "workbench.permission-words.record-context-notes"),
+      "memory:read": entry("book", "blue", "workbench.permission-words.read-saved-memories"),
+      "scenes:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-scenes"),
+      "projects:exist": entry("folder", "plain", "workbench.permission-words.see-project-info"),
+    },
+    kinds: {
+      storage: entry("database", "blue", "workbench.permission-words.keep-its-own-data"),
+      network: entry("globe", "amber", "workbench.permission-words.reach-websites", "workbench.permission-words.meaning-network", { online: true }),
+      // The key itself is typed only in the connection card (S-57); the plugin uses it there, never reads it.
+      secret: entry("key", "amber", "workbench.permission-words.use-keys-you-save", "workbench.permission-words.meaning-secret"),
+      capabilities: entry("target", "green", "workbench.permission-words.use-other-plugins"),
+      background: entry("clock", "plain", "workbench.permission-words.work-in-background"),
+      connections: entry("link", "blue", "workbench.permission-words.use-connected-accounts"),
+      model: entry("sparkles", "accent", "workbench.permission-words.use-your-model"),
+      artifact: entry("file", "blue", "workbench.permission-words.save-artifacts"),
+      workspace: entry("folder", "amber", "workbench.permission-words.write-workspace-folders"),
+      sources: entry("link", "blue", "workbench.permission-words.manage-sources"),
+      evidence: entry("file", "plain", "workbench.permission-words.record-evidence"),
+      review: entry("check", "plain", "workbench.permission-words.participate-in-reviews"),
+      ui: entry("panel", "plain", "workbench.permission-words.show-pages-and-panels"),
+    },
+    // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
+    // reads as the platform's, never as the plugin's. A kind with its own entry above reads by that entry; a reserved prefix
+    // (`local:`, `sessions:`, `service:`…) is never a Manifest line (`isReservedCapability`), so it has no place here.
+    platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
+      "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
+      "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "review", "scenes", "search",
+      "secret", "skills", "sources", "storage", "surface", "terminal", "ui", "vcs", "workspace"],
+    // A kind's read (`<kind>:read`) in its own words, apart from the kind's stronger name, so agreeing to read never reads as agreeing to
+    // change.
+    reads: {
+      artifact: entry("file", "blue", "workbench.permission-words.read-artifacts"),
+      workspace: entry("folder", "blue", "workbench.permission-words.read-workspace-folders"),
+      sources: entry("link", "blue", "workbench.permission-words.read-sources"),
+      evidence: entry("file", "plain", "workbench.permission-words.read-evidence"),
+      review: entry("check", "plain", "workbench.permission-words.read-reviews"),
+      memory: entry("book", "blue", "workbench.permission-words.read-saved-memories"),
+    },
+    platform: entry("shield", "plain", "workbench.permission-words.platform-permission", "workbench.permission-words.meaning-platform-permission"),
+    own: entry("shield", "plain", "workbench.permission-words.plugins-own-permission", "", { own: true }),
+  };
+}
+export const PERMISSION_WORDS = permissionTable();
 
 /**
  * One permission's words: its exact entry, else its kind's read words for a `<kind>:read`, else its kind's, else the platform's for a
  * platform kind, else the plugin's own. Self-contained, so the settings page's program inlines it.
  */
-export function permissionWords(table: typeof PERMISSION_WORDS, permission: string): PermissionWords {
+export function permissionWords(table: typeof PERMISSION_WORDS, permission: string): PermissionEntry {
   const at = permission.indexOf(":"), kind = at >= 0 ? permission.slice(0, at) : permission, read = at >= 0 && permission.slice(at + 1) === "read";
   return Object.hasOwn(table.exact, permission) ? table.exact[permission]! : read && Object.hasOwn(table.reads, kind) ? table.reads[kind]!
     : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]! : table.platformKinds.includes(kind) ? table.platform : table.own;
@@ -121,4 +128,4 @@ export function permissionWords(table: typeof PERMISSION_WORDS, permission: stri
 export const permissionTarget = (permission: string): string => { const at = permission.indexOf(":"); return at >= 0 ? permission.slice(at + 1) : ""; };
 
 /** The table and its lookups as the settings page's program declares them (`PERMISSION_WORDS`, `permissionWords`, `permissionTarget`). */
-export const PERMISSION_WORDS_SOURCE = `const PERMISSION_WORDS = ${JSON.stringify(PERMISSION_WORDS)};\nconst permissionWords = ${permissionWords.toString()};\nconst permissionTarget = ${permissionTarget.toString()};`;
+export const PERMISSION_WORDS_SOURCE = `const PERMISSION_WORDS = (${permissionTable.toString()})();\nconst permissionWords = ${permissionWords.toString()};\nconst permissionTarget = ${permissionTarget.toString()};`;

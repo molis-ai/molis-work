@@ -1,3 +1,4 @@
+import type { TitleInput } from "./realtime-words.js";
 import { createEditorPreviews } from "./editor-previews.js";
 import { editorToolDefinitions, editorToolGroups, editorSelectionScreen } from "./editor-tools.js";
 import { pagesKeymap } from "./editor-keyboard.js";
@@ -35,7 +36,7 @@ import { editorRoom } from "./realtime-room.js";
 import { peerCursorPlugin } from "./realtime-presence.js";
 export { readSharedPage } from "./realtime-join.js";
 export function confirmedForSave(handle: PagesEditorHandle) { return editorRoom(handle.view)?.confirm() ?? true; }
-export function publishTitle(handle: PagesEditorHandle, title: string) { editorRoom(handle.view)?.setTitle(title); }
+export function publishTitle(handle: PagesEditorHandle, title: string, input?: TitleInput) { editorRoom(handle.view)?.setTitle(title,input); }
 export { connectPageEditor } from "./realtime-room.js";
 export { mountComments } from "./comment-side-client.js";
 export { bindComments } from "./comment-editor-client.js";
@@ -62,12 +63,12 @@ export function toHTML(value: unknown): string {
   return wrap.innerHTML;
 }
 
-function calendarPlugin(translate: Translate | undefined) {
+function calendarPlugin() {
   return new Plugin({
     view(view) {
       const paint = (next: EditorView) => {
         next.dom.querySelectorAll(".pages-calendar").forEach((host) => {
-          renderCalendar(host as HTMLElement, next.state.doc, translate);
+          renderCalendar(host as HTMLElement, next.state.doc);
         });
       };
       paint(view);
@@ -76,7 +77,7 @@ function calendarPlugin(translate: Translate | undefined) {
   });
 }
 
-function renderCalendar(host: HTMLElement, doc: Node, translate: Translate | undefined): void {
+function renderCalendar(host: HTMLElement, doc: Node): void {
   if (!host.isConnected) return;
   const events: Array<{ title: string; at: string; day: number }> = [];
   const now = new Date();
@@ -108,7 +109,7 @@ function renderCalendar(host: HTMLElement, doc: Node, translate: Translate | und
   for (let day = 1; day <= days; day += 1) {
     const cell = document.createElement("span"), titles = events.filter((item) => item.day === day).map((item) => item.title);
     cell.classList.toggle("is-on", marks.has(day)); cell.classList.toggle("is-today", day === today);
-    cell.innerHTML = format.number(day); cell.title = titles.join(t(translate, "common.list.separator"));
+    cell.innerHTML = format.number(day); cell.title = format.list.text(titles);
     grid.append(cell);
   }
   host.replaceChildren(header, grid);
@@ -198,7 +199,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     codeHighlightPlugin(),
     hoverHandlePlugin(options.translate, (index) => openNote(view, index)),
     tocPlugin(options.translate),
-    calendarPlugin(options.translate),
+    calendarPlugin(),
     findPlugin(options.translate),
     keymap({ Escape: selectEnclosingBlock }),
     pagesFocusPlugin({ onFocus: options.onFocus }),
@@ -215,6 +216,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
   };
 
   const attributes = () => ({ role: "textbox", "aria-multiline": "true", "aria-label": t(options.translate, "pages.editor.document-body") });
+  let input: string | undefined;
   view = new EditorView(host, {
     attributes,
     state: EditorState.create({
@@ -226,9 +228,11 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       const session = editorRoom(view);
       if (tr.docChanged && session && !session.writable && !session.applying) return;
       const previous = view.state;
-      const next = previous.apply(tr);
+      const {state: next, transactions} = previous.applyTransaction(tr);
+      const typed = input;
+      if (tr.docChanged) input = undefined;
       view.updateState(next);
-      session?.updated(previous.doc, next.doc, !previous.selection.eq(next.selection));
+      session?.updated(previous.doc, next.doc, !previous.selection.eq(next.selection), transactions, typed);
       previews.update(view);
       options.onTools?.();
       if (tr.docChanged) options.onChange?.();
@@ -236,9 +240,19 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     handleTextInput: handlePagesTextInput,
     handleTripleClick: handlePagesTripleClick,
     handleClick: handlePagesClick,
-    handlePaste,
+    handlePaste(current, event) {
+      input = event.isTrusted ? event.clipboardData?.getData("text/plain") : undefined;
+      return handlePaste(current,event);
+    },
     handleDrop,
-    handleDOMEvents: { ...pagesDomEvents, blur: (current) => previews.blur(current, pop) },
+    handleDOMEvents: {
+      ...pagesDomEvents,
+      beforeinput(_view, event) {
+        input = event.isTrusted ? event.data ?? event.dataTransfer?.getData("text/plain") : undefined;
+        return false;
+      },
+      blur(current) { input = undefined; return previews.blur(current,pop); },
+    },
   });
   popup.mounted(view);
 

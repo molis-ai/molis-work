@@ -4,7 +4,7 @@ import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalRelationLabel } from "./relation-presentation.js";
-import { HISTORY_TYPE_KEYS } from "./event-history-body.js";
+import { HISTORY_TYPE_KEYS, historyTypeLabel } from "./event-history-body.js";
 import { shownTitle } from "./event-title.js";
 
 const NEW_WORK_JOURNAL_PREFIXES = ["goal.event_config.", "goal.work_event.", "goal.event_state."] as const;
@@ -90,12 +90,12 @@ function workTypeLabel(item: GoalEventTimelineItem): string {
   if (item.kind === "report") return item.type_name || uiText.text("goals.history.type.report");
   if (item.kind === "configuration") return uiText.text("goals.history.type.configuration");
   const operation = item.system_operation ?? "";
-  return Object.hasOwn(HISTORY_TYPE_KEYS, operation) ? uiText.text(HISTORY_TYPE_KEYS[operation]!) : uiText.text("goals.history.type.system");
+  return Object.hasOwn(HISTORY_TYPE_KEYS, operation) ? historyTypeLabel(operation) : uiText.text("goals.history.type.system");
 }
 
 /** A journal record's sort in the reader's language: its type's words, or the general one. */
 function journalTypeLabel(type: string): string {
-  return isJournalTypeKey(type) ? uiText.text(HISTORY_TYPE_KEYS[type]!) : uiText.text("goals.history.type.record");
+  return isJournalTypeKey(type) ? historyTypeLabel(type) : uiText.text("goals.history.type.record");
 }
 
 const isJournalTypeKey = (type: string): boolean => type.includes(".") && Object.hasOwn(HISTORY_TYPE_KEYS, type);

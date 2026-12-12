@@ -1,3 +1,10 @@
+const ASK_WORD = {
+  approve: "workbench.work-line.asked-approve",
+  decide: "workbench.work-line.asked-decide",
+  failed: "workbench.work-line.asked-failed",
+  done: "workbench.work-line.asked-done",
+} as const;
+
 /**
  * What is known about an event (specs/work-line §2「这件事的信息」, §4.8; WLN-08, WLN-09, WLN-14): what the information column
  * shows under 信息 for the event the conversation is about, and what stays open in the side panel once it is parked there. One
@@ -165,7 +172,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
       // What it asks is named by its kind: something failed, changes to agree to, a choice to make — or that it is done.
       const tone = finished ? "done" : stands?.glyph === "bad" ? "failed" : hasChanges ? "approve" : "decide";
       if (askTitle) {
-        const askLabel = uiText.text(`workbench.work-line.asked-${tone}`);
+        const askLabel = uiText.text(ASK_WORD[tone]);
         if (ask.dataset.tone !== tone) ask.dataset.tone = tone;
         if (askTitle.textContent !== askLabel) askTitle.textContent = askLabel;
       }

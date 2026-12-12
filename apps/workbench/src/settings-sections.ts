@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
-import { listedSettingsSections } from "./platform-settings-registry.js";
+import { listedSettingsSections, settingsGroupLabel, settingsRowLabel } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 
 /**
@@ -26,11 +26,10 @@ interface GlobalSettingsSection {
 /** A host settings page's name in the person's language, for text that points at the page; undefined for an id that is no host page. */
 export function hostSettingsSectionLabel(id: string): string | undefined {
   const section = listedSettingsSections().find(entry => entry.id === id);
-  return section ? uiText.text(section.row.label) : undefined;
+  return section ? settingsRowLabel(section.id) : undefined;
 }
 
 /** Plugin pages past every host page share one group. */
-const PLUGIN_GROUP = "workbench.settings-sections.plugins";
 const HOST_ORDER_END = 100;
 
 function globalSettingsSections(
@@ -43,7 +42,7 @@ function globalSettingsSections(
   const coveredSectionIds = new Set([...hostSections.map(item => item.id), ...builtinPluginNav.map(item => item.section_id)]);
   const dynamicNav = dynamicPlugins.filter(item => !coveredPluginIds.has(item.plugin_id) && !coveredSectionIds.has(item.section_id));
   const placed = [
-    ...hostSections.map(({ id, row }) => ({ id, label: row.label, icon: row.icon, group: row.group, order: row.order, kind: "host" as const, addressQuery: "", addressHash: "" })),
+    ...hostSections.map(({ id, row }) => ({ id, label: settingsRowLabel(id), icon: row.icon, group: settingsGroupLabel(id), order: row.order, kind: "host" as const, addressQuery: "", addressHash: "" })),
     ...builtinPluginNav.map((item) => ({
       id: item.section_id,
       label: item.label,
@@ -65,11 +64,11 @@ function globalSettingsSections(
       addressHash: item.address?.hash ?? "",
     })),
   ].sort((left, right) => left.order - right.order);
-  let group = hostSections[0]!.row.group;
+  let group = settingsGroupLabel(hostSections[0]!.id);
   return placed.map((section) => {
     if (section.kind !== "plugin") group = section.group;
-    const own = section.kind === "plugin" ? (section.order < HOST_ORDER_END ? group : PLUGIN_GROUP) : section.group;
-    return { id: section.id, label: section.kind === "host" ? uiText.text(section.label) : section.label, icon: section.icon, group: uiText.text(own), kind: section.kind, addressQuery: section.addressQuery, addressHash: section.addressHash };
+    const own = section.kind === "plugin" ? (section.order < HOST_ORDER_END ? group : uiText.text("workbench.settings-sections.plugins")) : section.group;
+    return { id: section.id, label: section.label, icon: section.icon, group: own, kind: section.kind, addressQuery: section.addressQuery, addressHash: section.addressHash };
   });
 }
 

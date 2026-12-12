@@ -262,7 +262,7 @@ test("ROLE-15: the kit catalog reads originals Home-wide and this project's memb
   service.roles.saveMember(PROJECT, member.current.member_id, { work_style: { instructions: "本项目。" } });
   const handlers = createCharactersActionHandlers({ actorId: "actor-a", open: () => ({ service, close: () => {} }), mayEdit: () => true,
     imports: { runs: async () => [] } as never }, { projectId: PROJECT });
-  const report = await handlers.kitReport("Characters");
+  const report = await handlers.kitReport();
   const byId = new Map(report.entries.map(entry => [entry.entry_id, entry]));
   const original = byId.get(mine.character_id)!, inProject = byId.get(`member:${member.current.member_id}`)!;
   const mineRef = { kind: "personal", character_id: mine.character_id };

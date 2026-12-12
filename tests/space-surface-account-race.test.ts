@@ -36,7 +36,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
     const readOnly = mode==='read-only';
     return Response.json({teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
-      abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
+      abilities:{createProject:true,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
   }) as typeof fetch);
   try {
     await f.login('alice');
@@ -149,7 +149,7 @@ test('T7 a revoked room immediately verifies current authority even during an ol
   });
   const fixtureFetch=fetch;
   const active={teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
-    abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+    abilities:{createProject:false,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
   const started=Promise.withResolvers<void>(), stale=Promise.withResolvers<Response>();
   let next:'active'|'previous read'|'revoked'='active', rechecked=0;
   t.mock.method(globalThis,'fetch',(async(input,init)=>{

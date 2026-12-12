@@ -1,3 +1,4 @@
+import { listArg, say, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -9,12 +10,8 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 type Document = AgentReviewRequest["document"];
 type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
-const separator = { owner: "workbench", key: "common.list.separator" } as const;
 /** The shared quoting punctuation, in the page's language: it is part of the sentence, never a spliced code character. */
 const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "common.punctuation.quoted", args: [{ name: "value", kind: "text", text: value }] });
-/** Several values as one list, joined with the shared list separator (a `、` is not put into the code). */
-const listed = (values: readonly string[]): ReviewWords => values.flatMap((value, index) => index ? [separator, value] : [value]);
-
 /** The original review words and data, also carried by the work line's task decision. */
 export function describeReview(document: Document): RawReview {
   switch (document.kind) {
@@ -33,14 +30,20 @@ export function describeReview(document: Document): RawReview {
   }
 }
 
-const caption = (key: string) => [reviewText("field." + key)];
-const plain = (key: string, value: ReviewWords): AssistantReviewField => ({ label: caption(key), value });
-const code = (key: string, value: string, format: "sh" | "json"): AssistantReviewField => ({ label: caption(key), value, format });
+const REWIND_KEYS = {
+  create: "workbench.assistant-review.field.rewind-create",
+  delete: "workbench.assistant-review.field.rewind-delete",
+  restore: "workbench.assistant-review.field.rewind-restore",
+} as const;
+
+type ReviewKey = Parameters<typeof reviewText>[0];
+const plain = (key: ReviewKey, value: ReviewWords): AssistantReviewField => ({ label: [reviewText(key)], value });
+const code = (key: ReviewKey, value: string, format: "sh" | "json"): AssistantReviewField => ({ label: [reviewText(key)], value, format });
 
 function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["grants"]>): ReviewWords {
-  const requests: ReviewWords[] = grants.paths.map(grant => [reviewText(grant.access === "write" ? "grant-write" : "grant-read"), " ", grant.path]);
-  if (grants.network) requests.push([reviewText("grant-network")]);
-  return requests.flatMap((part, index) => index ? [separator, ...part] : part);
+  const requests = grants.paths.map(grant => uiText.text(grant.access === "write" ? "workbench.assistant-review.grant-write" : "workbench.assistant-review.grant-read", { path: grant.path }));
+  if (grants.network) requests.push(uiText.text("workbench.assistant-review.grant-network"));
+  return [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(requests) }) }];
 }
 
 function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
@@ -58,19 +61,22 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
         ...registered.fields.map(field => ({ label: [field.label], value: [field.value] })), ...fields,
       ] } : { summary: own?.summary ?? [raw.summary], fields };
     }
-    case "command": return { summary: [reviewText(document.background ? "run-background" : "run-command")],
-      fields: [code("command", raw.fields[0]!.value, "sh"), plain("directory", [document.cwd || "."]),
-        ...(document.escalate ? [plain("warning", [reviewText("requires-elevation")])] : []),
-        ...(document.grants ? [plain("extra-access", grantWords(document.grants))] : [])] };
+    case "command": return { summary: [reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")],
+      fields: [code("workbench.assistant-review.field.command", raw.fields[0]!.value, "sh"), plain("workbench.assistant-review.field.directory", [document.cwd || "."]),
+        ...(document.escalate ? [plain("workbench.assistant-review.field.warning", [reviewText("workbench.assistant-review.requires-elevation")])] : []),
+        ...(document.grants ? [plain("workbench.assistant-review.field.extra-access", grantWords(document.grants))] : [])] };
     case "text-edit": {
       const fields: AssistantReviewField[] = raw.fields.flatMap(field => field.format === "diff"
         ? [{ label: [field.label], value: field.value, format: field.format }] : []);
-      if (document.concurrent?.length) fields.push(plain("warning", [reviewText("overlap-warning"), " ", ...(own?.concurrent ?? listed(document.concurrent))]));
-      return { summary: [reviewText(document.exists ? "edit-file" : "create-file"), " ", document.target_path], fields };
+      if (document.concurrent?.length) {
+        const sessions = own?.concurrent?.map(word => typeof word === "string" ? word : say.text(word)) ?? document.concurrent;
+        fields.push(plain("workbench.assistant-review.field.warning", [{ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(sessions) }) }]));
+      }
+      return { summary: [reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"), " ", document.target_path], fields };
     }
-    case "mcp": return { summary: [raw.summary], fields: [code("arguments", document.arguments_json, "json")] };
-    case "rewind": return { summary: [reviewText("rewind-checkpoint")], fields: document.files.map(file => plain("rewind-" + file.change, [file.path])) };
-    default: return { summary: [reviewText("operation-needs-approval")], fields: [plain("content", [raw.fields[0]!.value])] };
+    case "mcp": return { summary: [raw.summary], fields: [code("workbench.assistant-review.field.arguments", document.arguments_json, "json")] };
+    case "rewind": return { summary: [reviewText("workbench.assistant-review.rewind-checkpoint")], fields: document.files.map(file => plain(REWIND_KEYS[file.change], [file.path])) };
+    default: return { summary: [reviewText("workbench.assistant-review.operation-needs-approval")], fields: [plain("workbench.assistant-review.field.content", [raw.fields[0]!.value])] };
   }
 }
 

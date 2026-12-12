@@ -90,7 +90,7 @@
 | L32 | `plugins/native/feed/src/contract/feed.ts:47` | 来源枚举缺 R8 注释（仅显示分组） |
 | L33 | `prologue-node-port.ts:96` | SDK 字节上限没在 §4 登记 |
 | L34 | `agent-host-start.ts:143`、`shelf/src/clipboard.ts:4` | 已登记的上限缺 R8 注释 |
-| L35 | `plugins/native/git/locales/*.json` | 本分支移除未使用的 `integration-base-too-large` 和 `integration-merge-too-large` 三语词条。保留实际的字符串容量拒绝及差异预览提示。 |
+| L35 | `plugins/native/git/locales/*.json` | [#3143](https://github.com/molis-ai/molis-work/pull/3143) 已移除未使用的 `integration-base-too-large` 和 `integration-merge-too-large` 三语词条。保留实际的字符串容量拒绝及差异预览提示。 |
 | L36 | `prologue-action-gateway.ts:204,713` | 给模型的纠错提示截断 schema 不标省略 |
 
 | L37 | `apps/local-host/src/artifact-display-words.ts:63-66` | 产出插件停用后，外装插件的成果类型名丢失 |

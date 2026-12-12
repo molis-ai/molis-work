@@ -20,7 +20,7 @@ export function summaryText(page: TodoPage): string {
     if (dueToday.length) parts.push(waitingDue ? uiText.text("todo.summary.due-today-waiting", { count: dueToday.length, waiting: waitingDue }) : uiText.text("todo.summary.due-today", { count: dueToday.length }));
     const rest = items.length - overdue - dueToday.length;
     if (rest > 0) parts.push(uiText.text("todo.summary.planned-or-doing", { count: rest }));
-    return parts.join(uiText.text("common.punctuation.semicolon"));
+    return globalThis.format.list.text(parts);
   }
   if (view === "waiting") {
     const due = items.filter((item) => item.waiting && item.waiting.follow_up_on && item.waiting.follow_up_on <= today).length;

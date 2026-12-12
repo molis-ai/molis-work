@@ -1,3 +1,4 @@
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -36,7 +37,7 @@ async function setup() {
   };
   const judgment = { capability_id: RULE.capability_id, provider: { provider_id: RULE.provider_id }, operation: "command", availability: { available: true }, action: {} };
   const ports = {
-    ...ownWorkflowsStores(run => run(store)), content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
+    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, invalidate: (target: InvalidateTarget) => { state.announced.push(target); }, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
     actions: () => ({
       discover: async () => [judgment, { capability_id: UNDO.capability_id, provider: { provider_id: UNDO.provider_id }, operation: "command", availability: { available: true }, action: {} }],
       check: async () => {},

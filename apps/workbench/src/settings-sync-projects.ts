@@ -9,11 +9,11 @@ export const SYNC_PROJECT_RECYCLE_SCRIPT=String.raw`
         if(!root.isConnected)return;
         if(!response.items.length)body.append(node('p','settings-muted',readText("workbench.settings-sync-projects.no-projects")));
         const renderRow=(row,item)=>{
-          const action=item.recycled?"workbench.settings-sync-projects.restore-project":"workbench.settings-sync-projects.move-trash",operationId=crypto.randomUUID(),problem=node('p','settings-form-error');
+          const operationId=crypto.randomUUID(),problem=node('p','settings-form-error');
           problem.setAttribute('role','alert');problem.hidden=true;
           row.replaceChildren(node('h3','',item.display_name),node('p','settings-muted',readText(item.recycled?"workbench.settings-sync-projects.recycled":"workbench.settings-sync-projects.ok")),
             node('p','settings-muted',readText(item.recycled?"workbench.settings-sync-projects.restoring-does-not-start-tasks-terminals":"workbench.settings-sync-projects.project-content-retained-deletion-will-propagate-after-synchroni")),
-            button(action,async()=>{
+            button(item.recycled?"workbench.settings-sync-projects.restore-project":"workbench.settings-sync-projects.move-trash",async()=>{
               problem.hidden=true;
               try{
                 if(state?.policy?.spaceId!==spaceId)throw new Error(readText("workbench.settings-sync-projects.synchronization-state-changed"));

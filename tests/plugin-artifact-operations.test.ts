@@ -377,7 +377,7 @@ test("a version another plugin keeps itself is no input yet: it is not offered, 
     const keeper = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10", version_uuid = randomUUID();
     rig.api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: keeper, binding_signature: keeper }, { versions: [{ version_uuid, object_kind: "doc", object_id: "doc-1", ordinal: 1,
       source_revision: "1", artifact_type_id: TYPE, schema_version: 1, title: "Kept", media_type: "application/json", sha256: "a".repeat(64), size: 10,
-      fixed_at: "2026-12-11T00:00:00.000Z", fixed_by: ACTOR, withdrawn_at: null }] });
+      fixed_at: "2026-12-11T00:00:00.000Z", fixed_by: ACTOR, withdrawn_at: null, local_refs_json: null }] });
     assert.equal(rig.api.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid })?.title, "Kept", "the library lists it");
     const ops = rig.operations();
     assert.deepEqual(ops.client.listConsumable(), []);

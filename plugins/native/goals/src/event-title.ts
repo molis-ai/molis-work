@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   GoalEventAcknowledgementReference, GoalEventConfigurationPayload, GoalEventHeading, GoalEventSystemPayload, GoalEventUnmetReason, GoalWorkEventRecord,
 } from "./contract/goals.js";
@@ -100,8 +100,8 @@ export function unmetReasonText(reason: GoalEventUnmetReason): string {
   const words = reason.words ?? "";
   switch (reason.code) {
     case "goals.event_closure.missing_agreement":
-      return uiText.text("goals.unmet.missing-agreement", { parts: (reason.missing ?? []).map((part) => part === "outcome"
-        ? uiText.text("goals.unmet.part.outcome") : uiText.text("goals.unmet.part.requirement")).join(uiText.text("common.list.separator")) });
+      return uiText.text("goals.unmet.missing-agreement", { parts: listArg((reason.missing ?? []).map((part) => part === "outcome"
+        ? uiText.text("goals.unmet.part.outcome") : uiText.text("goals.unmet.part.requirement"))) });
     case "goals.event_closure.missing_result": return uiText.text("goals.unmet.missing-result");
     case "goals.event_closure.requirement_rejected": return uiText.text("goals.unmet.requirement-rejected", { statement: words });
     case "goals.event_closure.human_decision_required": return uiText.text("goals.unmet.human-decision-required", { statement: words });

@@ -19,7 +19,7 @@ import { renderAppearanceNotice } from "./settings-appearance.js";
 import { scriptJson, pluginFrameDeclarations } from "./plugin-directory.js";
 
 
-function resolveToolbarLabel(label: string | TextRef, fallback: string, readText: WorkbenchRendererPorts["locale"]["readText"]): string {
+function resolveToolbarLabel(label: string | TextRef, fallback: string, locale: Pick<WorkbenchRendererPorts["locale"], "readText">): string {
   if (typeof label === "string") return label;
   if ("literal" in label && label.literal !== undefined) return label.literal;
   const keyed = label as Extract<TextRef, { readonly key: string }>;
@@ -36,7 +36,7 @@ function resolveToolbarLabel(label: string | TextRef, fallback: string, readText
     ]))
     : undefined;
   try {
-    const resolved = readText(keyed.key, args);
+    const resolved = locale.readText(keyed.key, args);
     return resolved && resolved !== UI_TEXT_UNAVAILABLE ? resolved : (keyed.fallback ?? fallback);
   } catch {
     return keyed.fallback ?? fallback;
@@ -63,7 +63,7 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
   const toolbarActions: DirectoryViewToolbarAction[] | undefined = openingView?.toolbar_actions?.length
     ? openingView.toolbar_actions.map(action => ({
       id: action.id,
-      label_text: resolveToolbarLabel(action.label_text, action.id, locale.readText),
+      label_text: resolveToolbarLabel(action.label_text, action.id, locale),
       ...(typeof action.icon === "string" ? { icon: action.icon } : {}),
       ...(action.action_id ? { action_id: action.action_id } : {}),
       ...(action.event ? { event: action.event } : {}),

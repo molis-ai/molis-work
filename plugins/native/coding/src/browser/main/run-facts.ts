@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
 import { el } from "../dom.js";
 import { phaseRing } from "./helpers.js";
@@ -12,26 +12,25 @@ type Fact = readonly [label: string, value: string, path?: boolean];
 /** What a round was set up with: each part it used is a line, and what it did not use is named once. */
 function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] } {
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
-  const joiner = readText("common.list.separator");
-  if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), f.subagent_workspaces.map(item => item.directory.canonical_path).join(readText("common.punctuation.semicolon")), true]);
+  if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
-  if (f.skills.length) values.push([readText("coding.facts.methods"), f.skills.map(skill => skill.name).join(joiner)]);
+  if (f.skills.length) values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.name))]);
   else unused.push(readText("coding.attach.method"));
-  if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), (f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id).join(joiner)]);
+  if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), format.list.text((f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id))]);
   else unused.push(readText("coding.attach.actions"));
-  if (f.mcp_tools?.length) values.push([readText("coding.facts.mcp"), f.mcp_tools.map(tool => (tool.server_label || tool.server) + " / " + tool.tool + " · " + readText("coding.facts.configuration", { version: tool.configuration_version }) + " · " + tool.version).join(joiner)]);
+  if (f.mcp_tools?.length) values.push([readText("coding.facts.mcp"), format.list.text(f.mcp_tools.map(tool => (tool.server_label || tool.server) + " / " + tool.tool + " · " + readText("coding.facts.configuration", { version: tool.configuration_version }) + " · " + tool.version))]);
   else unused.push("MCP");
-  if ((f.mcp_sources || []).length) values.push([uiText.text("coding.facts.mcp-sources"), (f.mcp_sources || []).map(source => (source.server_label || source.server) + " · " + uiText.text("coding.facts.configuration", { version: source.configuration_version })).join(joiner)]);
+  if ((f.mcp_sources || []).length) values.push([uiText.text("coding.facts.mcp-sources"), format.list.text((f.mcp_sources || []).map(source => (source.server_label || source.server) + " · " + uiText.text("coding.facts.configuration", { version: source.configuration_version })))]);
   else unused.push(uiText.text("coding.facts.mcp-source-kind"));
-  if (f.character) values.push([uiText.text("coding.facts.character"), f.character.title], [uiText.text("coding.facts.host-tools"), f.host_tools?.join(joiner) || uiText.text("coding.facts.no-host-tools")]);
+  if (f.character) values.push([uiText.text("coding.facts.character"), f.character.title], [uiText.text("coding.facts.host-tools"), format.list.text(f.host_tools ?? []) || uiText.text("coding.facts.no-host-tools")]);
   else unused.push(uiText.text("coding.attach.character"));
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
-  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), f.text_materials.map(material => {
+  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map(material => {
     if (material.source_version_uuid !== undefined) return material.title || uiText.text("coding.turn.material");
     const name = material.title || material.material_id;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
-  }).join(joiner)]);
+  }))]);
   else unused.push(uiText.text("coding.attach.material"));
   if (f.compaction) values.push([uiText.text("coding.facts.compaction"), uiText.text("coding.facts.compaction-value", { tokens: f.compaction.above_tokens, version: f.compaction.version })]);
   if (!run.usage.compaction && run.activity.some(item => item.name === "compaction")) values.push([uiText.text("coding.facts.usage-scope"), uiText.text("coding.facts.usage-scope-value")]);
@@ -57,7 +56,7 @@ function drawFacts(page: Page, result: HTMLElement, run: RunView, count: number,
     list.append(el("dt", label), el("dd", value, path ? "is-path" : ""));
   }
   fold.append(head, list);
-  if (facts.unused.length) fold.append(el("p", uiText.text("coding.facts.unused", { what: facts.unused.join(uiText.text("common.list.separator")) }), "coding-facts-unused"));
+  if (facts.unused.length) fold.append(el("p", uiText.text("coding.facts.unused", { what: listArg(facts.unused) }), "coding-facts-unused"));
   result.replaceChildren(fold);
 }
 

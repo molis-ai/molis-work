@@ -1,6 +1,6 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPromptCall, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isPromptCall, MATERIALS_NOTICE, promptCallData, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
@@ -30,6 +30,8 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
 export interface PluginModelDispatch {
   /** The admitted action's caller and the installation spending model usage, as resolved by the Runtime. */
   readonly origin: ActionCallContext;
+  /** Internal text the Runtime actually rendered into this request. A plugin cannot provide this list. */
+  readonly accompanying?: readonly OwnedPrompt[];
   readonly images?: readonly PluginModelImage[];
   readonly text_materials?: PluginModelRequest["text_materials"];
   /** Copied before the first wait; the caller cannot change this request's target while authority is checked. */
@@ -115,9 +117,13 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`动作 ${definition.capability_id} 要等模型，必须声明 scheduling: "concurrent"`);
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
-      const checked = checkRequest(manifest, prompt, request);
+      const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials };
+      const checked = checkRequest(manifest, input, request);
       // Copied before the first wait, as the rest of the request is.
-      const call: PromptCall = { prompt_id: prompt.prompt_id, data: prompt.data };
+      let data: string;
+      try { data = promptCallData(input); }
+      catch { throw pluginModelErrors.model_request_invalid("模型资料必须能写成 JSON"); }
+      const call: PromptCall = { prompt_id: input.prompt_id, data };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const signal = AbortSignal.any([scope.signal ?? caller.signal, request.signal].filter(item => item !== undefined)), onText = request.onText;
@@ -144,6 +150,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       validateCall();
       let receiving = true;
       const dispatch: PluginModelDispatch = { origin: { ...caller, plugin_install_id: gate.install_id }, signal,
+        ...(input.materials === undefined ? {} : { accompanying: [MATERIALS_NOTICE] }),
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
         ...(checked.text_materials?.length ? { text_materials: checked.text_materials } : {}),
         beforeDispatch: () => authority(caller),

@@ -1,8 +1,7 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelFailure, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfExecutionControl, ShelfMaterialPorts, ShelfModelSelection } from "../contract.js";
@@ -33,17 +32,17 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const optionId = resolvedChoiceId(input.recipe, input.option_id);
     // The shortcut still owns its whole legacy instruction until 119-3 retires it.
     const system = input.recipe === "shortcut" ? undefined : input.recipe === "combine" ? [SHELF_PREAMBLE, SHELF_COMBINE] : SHELF_PREAMBLE;
-    const data = fencedMaterials({ recipe: input.recipe, option: optionId,
-      ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage },
-      "SHELF_" + randomUUID().replaceAll("-", ""));
-    if (data.length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
+    const evidence = { recipe: input.recipe, option: optionId,
+      ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage };
+    const call = { prompt_id: shelfPromptId(input.recipe, optionId), data: "", materials: evidence };
+    if (promptCallData(call).length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
     // The extracted fields depend on the materials. Only the top-level object is fixed.
     const output = input.recipe === "extract_structure" && optionId === "json"
       ? { schema: { type: "object" }, name: "shelf_extract_structure" }
       : "text";
     let execution: BoundedInferenceReceipt | undefined;
     try {
-      const result = await model.complete({ prompt_id: shelfPromptId(input.recipe, optionId), data }, { ...(system ? { system } : {}), selection: input.selection,
+      const result = await model.complete(call, { ...(system ? { system } : {}), selection: input.selection,
         signal: control.signal, images, output });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).

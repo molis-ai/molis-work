@@ -126,7 +126,10 @@ export function internalPrompt(owner_id: `system:${string}`, prompt_id: string, 
 /** What a caller hands a text model: which registered prompt, and this call's data. The owner is the caller's own, set by the Host. */
 export interface PromptCall {
   readonly prompt_id: string;
+  /** The caller's own request or parameters. May be empty for a materials-only call. */
   readonly data: string;
+  /** Explicit evidence from files, messages or other sources. The Runtime fences this JSON separately from the request. */
+  readonly materials?: unknown;
 }
 
 export function isPromptCall(value: unknown): value is PromptCall {
@@ -158,5 +161,14 @@ export const UNTRUSTED_MATERIALS_NOTICE = MATERIALS_NOTICE.body;
  * random `boundary` the caller chooses, so nothing a material says can end the data or start an instruction.
  */
 export function fencedMaterials(data: unknown, boundary: string): string {
-  return `${UNTRUSTED_MATERIALS_NOTICE}\nBEGIN_${boundary}\n${JSON.stringify(data)}\nEND_${boundary}`;
+  const json = JSON.stringify(data);
+  if (json === undefined) throw new TypeError("Materials must be JSON-serializable");
+  return `${UNTRUSTED_MATERIALS_NOTICE}\nBEGIN_${boundary}\n${json}\nEND_${boundary}`;
+}
+
+/** A call's user channel. Never infer trust, registration or the presence of evidence from the text itself. */
+export function promptCallData({ data, materials }: Pick<PromptCall, "data" | "materials">): string {
+  if (materials === undefined) return data;
+  const evidence = fencedMaterials(materials, "MATERIALS_" + globalThis.crypto.randomUUID());
+  return data.length ? data + "\n" + evidence : evidence;
 }

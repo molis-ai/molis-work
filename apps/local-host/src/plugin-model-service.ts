@@ -1,7 +1,7 @@
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -73,7 +73,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
       });
     },
     complete(owner, prompt, dispatch) {
-      const sent = resolved(home.directory, owner, prompt, dispatch.system, declared());
+      const sent = resolved(home.directory, owner, prompt, dispatch, declared());
       return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
         const team = teamPluginModelHome(home.directory);
         const injected = team ? undefined : home.completeText();
@@ -135,9 +135,9 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
 }
 
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, system: readonly string[] | undefined, declared: readonly PromptDefinition[]): PreparedPrompt {
+function resolved(home: string, owner: string, prompt: PromptCall, { system, accompanying }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, ...(system ? { before: system } : {}) });
+    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, accompanying, ...(system ? { before: system } : {}) });
   } catch (error) {
     if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
     throw error;

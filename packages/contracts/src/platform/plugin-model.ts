@@ -113,7 +113,8 @@ export interface PluginModelClient {
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /**
    * `prompt` names one of the plugin's own `instruction` prompts (the Manifest's `prompts`) and gives this call's data; an id the plugin
-   * does not declare is refused, and so is a plain string. The person's version of it is sent as the system prompt, the data as the user message.
+   * does not declare is refused, and so is a plain string. The person's version is sent as the system prompt.
+   * The user message contains `data` verbatim, followed by `materials` as fenced evidence when supplied.
    */
   complete(prompt: PromptCall, request?: PluginModelRequest): Promise<PluginModelResult>;
 }

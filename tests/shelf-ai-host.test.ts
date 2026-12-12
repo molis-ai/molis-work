@@ -1,3 +1,4 @@
+import { MATERIALS_NOTICE, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -131,6 +132,8 @@ test("every recipe reaches its registered instruction and uses its chosen file f
     const key = `${SHELF_PLUGIN_ID}/shelf.${recipe.replaceAll("_", "-")}.${option}`;
     const receipt = register.uses(key)[0]!;
     assert.ok(receipt.call_id);
+    assert.equal(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`)
+      .filter(use => use.call_id === receipt.call_id).length, 1, "the material boundary belongs to the request that actually used it");
     assert.equal(register.uses(preamble)[0]?.call_id, receipt.call_id, "shared and selected instructions have the same dispatch");
     if (recipe === "combine") {
       assert.equal(register.uses(combine)[0]?.call_id, receipt.call_id);
@@ -259,7 +262,7 @@ function fixtureModel(f: { requests: Request[] }, answer: (request?: PluginModel
   return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
     availability: () => ({ available: true }),
     async complete(prompt, request) {
-      f.requests.push({ model: "text", messages: [{ role: "user", content: prompt.data }] });
+      f.requests.push({ model: "text", messages: [{ role: "user", content: promptCallData(prompt) }] });
       return { ...answer(request), validateResult: () => {} };
     } };
 }

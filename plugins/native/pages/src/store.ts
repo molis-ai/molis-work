@@ -37,8 +37,7 @@ export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => 
   return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
 }
 
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
-type DocumentPatch = DeepReadonly<Omit<PagesUpdate, "id" | "markdown" | "body">> & Partial<Pick<PagesRecord, "body">>;
+type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 
 export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "documents"> {
   readonly documents: readonly Omit<NewDocument, "folder_id">[];

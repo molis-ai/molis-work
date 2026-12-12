@@ -1,6 +1,5 @@
 import { Fragment, Slice, type Node } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
-import type { PagesBody } from "./contract.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
 import { pagesErrors } from "./error.js";
 import { safePagesHref } from "./link.js";
@@ -28,7 +27,7 @@ export function documentEnd(body: unknown): number {
  * way the preview shows it; nothing here reads a model. Positions are the editor's, valid only for the version the
  * caller read, which the action compares before calling this. Refuses positions outside the document or that do not fit the mode.
  */
-export function landPagesText(body: unknown, write: PagesLanding): PagesBody {
+export function landPagesText(body: unknown, write: PagesLanding): unknown {
   let doc: Node;
   try { doc = pagesSchema.nodeFromJSON(body); } catch { throw pagesErrors.invalid("文档内容无法读取"); }
   const from = Math.min(write.anchor, write.head), to = Math.max(write.anchor, write.head);
@@ -44,5 +43,5 @@ export function landPagesText(body: unknown, write: PagesLanding): PagesBody {
   } catch {
     throw pagesErrors.invalid("这个位置放不进文字，请换一个位置");
   }
-  return { type: "doc", ...pagesNodeJSON(tr.doc) };
+  return pagesNodeJSON(tr.doc);
 }

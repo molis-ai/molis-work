@@ -239,7 +239,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
     return caller.project_id;
   };
-  const bindWithAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)),
       availability ? { availability } : undefined);
   const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
@@ -251,22 +251,22 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
   return [...createPagesCommentHandlers(ports), ...createPagesLandingHandlers(pagesLandingActions, ports),
     bindPresentationValuesHandler(pagesActions.presentation, (input) => ports.read(store => store.presentationValues(input))),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
-    bindWithAuthority(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
+    bind(pagesActions.fragmentOffers, (input) => ({ offers: preparePagesFragmentOffers(input, PAGES_SUBJECT_KIND, undefined, id => ports.read(store => {
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
     })) })),
-    bindWithAuthority(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
-    bindWithAuthority(pagesActions.subject, (input, caller) => ports.read(store => {
+    bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
+    bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: "pages", id: document.id } }, input, caller);
     })),
-    bindWithAuthority(pagesActions.folderSubject, (input, caller) => ports.read(store => {
+    bind(pagesActions.folderSubject, (input, caller) => ports.read(store => {
       const folder = store.getFolder(input.subject_id);
       return subjectContextPage({ subject: { kind: PAGES_FOLDER_KIND, id: folder.id }, revision: folder.updated_at, title: folder.title, content: folder.title }, input, caller);
     })),
-    bindWithAuthority(pagesActions.generationSubject, (input, caller) => ports.read(store => {
+    bind(pagesActions.generationSubject, (input, caller) => ports.read(store => {
       const record = store.generation(input.subject_id);
       if (!record) throw pagesErrors.not_found("找不到这次文稿生成记录");
       return subjectContextPage({ subject: { kind: PAGES_GENERATION_KIND, id: record.request_id }, revision: record.updated_at,
@@ -289,7 +289,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const title = content.title || artifact.title;
       return { media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` };
     }, ports.kept),
-    bindWithAuthority(pagesActions.fileContent, (input) => ports.read(store => {
+    bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
       catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
@@ -298,52 +298,52 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const title = pagesDisplayTitle(document);
       return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` });
     })),
-    bindWithAuthority(pagesActions.placementExport, (input, caller) => {
+    bind(pagesActions.placementExport, (input, caller) => {
       project(caller);
       return ports.read(store => store.exportRecord(input.subject.id));
     }),
-    bindWithAuthority(pagesActions.placementPut, (input, caller) => {
+    bind(pagesActions.placementPut, (input, caller) => {
       if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("这里只能放文档");
       return ports.write(caller, store => {
         const document = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: project(caller), revision: String(document.version) };
       });
     }),
-    bindWithAuthority(pagesActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
-    bindWithAuthority(pagesActions.list, input => ports.read(store => store.list(input))),
-    bindWithAuthority(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
-    bindWithAuthority(pagesActions.templates, input => {
+    bind(pagesActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bind(pagesActions.list, input => ports.read(store => store.list(input))),
+    bind(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
+    bind(pagesActions.templates, input => {
       const items = pagesTemplateSummaries().filter(row => input.cursor == null || row.id > input.cursor).sort((a, b) => a.id < b.id ? -1 : 1);
       const size = pageSize(input);
       return { items: items.slice(0, size), next_cursor: items.length > size ? items[size - 1]!.id : null };
     }),
-    bindWithAuthority(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.fixedOrdinals?.(input.id) ?? []))),
-    bindWithAuthority(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
-    bindWithAuthority(pagesActions.create, ({ request_id, ...rest }, caller) => ports.write(caller, store => createPagesDocument(store, written(rest, caller, true), request_id))),
-    bindWithAuthority(pagesActions.update, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.fixedOrdinals?.(input.id) ?? []))),
+    bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
+    bind(pagesActions.create, ({ request_id, ...rest }, caller) => ports.write(caller, store => createPagesDocument(store, written(rest, caller, true), request_id))),
+    bind(pagesActions.update, (input, caller) => ports.write(caller, store => {
       // The person's own editing (the Pages page, autosave) needs no taking back; what an agent or workflow changed does.
       if (caller.audience === "user") return { document: store.update(input.id, written(input, caller)), change_id: null };
       const before = store.get(input.id);
       const document = store.update(input.id, written(input, caller));
       return { document, change_id: before.version === document.version ? null : store.keepChange(before, document) };
     })),
-    bindWithAuthority(pagesActions.revert, (input, caller) => ports.write(caller, store => ({ document: store.revertChange(input.change_id) }))),
-    bindWithAuthority(pagesActions.delete, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.revert, (input, caller) => ports.write(caller, store => ({ document: store.revertChange(input.change_id) }))),
+    bind(pagesActions.delete, (input, caller) => ports.write(caller, store => {
       store.delete(input.id);
       return { ok: true };
     })),
-    bindWithAuthority(pagesActions.discard, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.discard, (input, caller) => ports.write(caller, store => {
       store.discard(input.id, input.creation_token);
       return { ok: true };
     })),
-    bindWithAuthority(pagesActions.createFolder, (input, caller) => ports.write(caller, store => ({ folder: store.createFolder(input) }))),
-    bindWithAuthority(pagesActions.updateFolder, (input, caller) => ports.write(caller, store => ({ folder: store.updateFolder(input.id, input) }))),
-    bindWithAuthority(pagesActions.deleteFolder, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.createFolder, (input, caller) => ports.write(caller, store => ({ folder: store.createFolder(input) }))),
+    bind(pagesActions.updateFolder, (input, caller) => ports.write(caller, store => ({ folder: store.updateFolder(input.id, input) }))),
+    bind(pagesActions.deleteFolder, (input, caller) => ports.write(caller, store => {
       store.deleteFolder(input.id);
       return { ok: true };
     })),
-    bindWithAuthority(pagesActions.previewImport, (input, caller) => prepareImport(input.files, caller)),
-    bindWithAuthority(pagesActions.import, async (input, caller) => {
+    bind(pagesActions.previewImport, (input, caller) => prepareImport(input.files, caller)),
+    bind(pagesActions.import, async (input, caller) => {
       const prepared = await prepareImport(input.files, caller);
       const byKey = new Set(prepared.documents.map(document => document.key));
       if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("选择的文档不在这批文件中，请重新预览");
@@ -368,22 +368,22 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const [first] = await ports.write(caller, store => store.importDocuments({ request_id: randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: "pages", id: first!.id, title: first!.title };
     }, ports.kept),
-    bindWithAuthority(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
+    bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
       .filter(document => linksToArtifactVersion(document.body, input.reference))
       .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: "pages", id: document.id } })) }))),
-    bindWithAuthority(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
-    bindWithAuthority(pagesActions.importDocuments, (input, caller) => ports.write(caller, store => ({ documents: store.importDocuments(input) }))),
-    bindWithAuthority(pagesOnboardingDocuments, (input, caller) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
+    bind(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
+    bind(pagesActions.importDocuments, (input, caller) => ports.write(caller, store => ({ documents: store.importDocuments(input) }))),
+    bind(pagesOnboardingDocuments, (input, caller) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
       importPart: async (request_id, request_hash, document) => (await ports.write(caller, store => store.importDocuments({ request_id, request_hash, documents: [document] })))[0]! })),
-    bindWithAuthority(pagesActions.generations, input => ports.read(store => store.generations(input))),
-    bindWithAuthority(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
-    bindWithAuthority(pagesActions.generate, (input, caller) => {
+    bind(pagesActions.generations, input => ports.read(store => store.generations(input))),
+    bind(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
+    bind(pagesActions.generate, (input, caller) => {
       // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
       if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
       const record: PagesGenerationRecord = { ...input, project_id: project(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),
-    bindWithAuthority(pagesActions.ai, async (input, caller) => {
+    bind(pagesActions.ai, async (input, caller) => {
       ports.read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       const result = await runPagesAi(input, ports.complete ? async prompt => (await ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect })).text : undefined);
@@ -391,13 +391,13 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;
     }, () => ports.modelAvailability()),
-    bindWithAuthority(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
-    bindWithAuthority(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
-    bindWithAuthority(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
+    bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
+    bind(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
+    bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID, (id) => objectOrMissing(() => ports.read(store => store.get(id))),
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
       (payload, object) => sameArtifactFields(payload, object, ["title", "body"]), undefined, ports.kept),
-    bindWithAuthority(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
+    bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
   ];
 }
 

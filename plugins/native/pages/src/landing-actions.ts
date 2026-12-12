@@ -40,7 +40,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
         const end = documentEnd(before.body);
         landing = { ...input, anchor: end, head: end, ...(input.mode === "replace" ? { mode: "insert" as const } : {}) };
       }
-      const body = landPagesText(before.body, landing);
+      const body = landPagesText(before.body, landing) as PagesRecord["body"];
       const document = store.update(input.id, { body });
       return before.version === document.version ? { document } : { document, change_id: store.keepChange(before, document) };
     });

@@ -1,15 +1,16 @@
 import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
 const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
+  result_missing: "not_found",
   setting_invalid: "invalid",
 });
 
 /** Where the sample says its results come from. */
-const SAMPLE_SOURCE = "Tom's R&D notes";
+const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
 const resultMachine = defineStateMachine({
   ...manifest.state_machines[0],
   transitions: { save: { from: ["empty", "saved"], to: "saved" } },
@@ -34,7 +35,8 @@ export default definePlugin({
     // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
-      if (!result) throw new Error("Published result could not be read");
+      // A refusal a person may see names its words; the message is English, for developers to debug.
+      if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
       return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
@@ -62,7 +64,7 @@ export default definePlugin({
         // The words are in locales/<language>.json; `t` takes the language from the page. A name may hold ' and &: `t` escapes it for HTML.
         const count = savedCount();
         return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { name: SAMPLE_SOURCE }) + "</p></section>";
+          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) }) + "</p></section>";
       },
     });
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });

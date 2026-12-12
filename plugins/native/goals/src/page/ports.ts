@@ -30,7 +30,6 @@ export interface GoalsPagePorts<TView> {
   /** The words of Goals itself (its Manifest dictionary), for what Goals draws. */
   goalsL: GoalsTranslate;
   currentLocale: () => string;
-  listJoin: (values: readonly string[]) => string;
   formatDate: (value: string | null | undefined) => string;
   renderList: (values: string[], empty: string) => string;
   prefixLocalLinks: (html: string, routePrefix: string) => string;

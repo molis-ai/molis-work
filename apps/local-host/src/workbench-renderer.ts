@@ -5,14 +5,14 @@ import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRe
   type OwnerUnavailableCard, type PluginDirectoryEntry, type UnavailablePluginStage, type WorkbenchRenderer, type WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installedStagePath } from "./installed-stage-identity.js";
-import { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref } from "./web-locale.js";
+import { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } from "./web-locale.js";
 
 /** Bind Workbench to this Host's request scope; Desktop supplies its own optional-shell behavior. */
 export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"]): WorkbenchRenderer {
   installHostUiText();
   installConnectorMarks(builtinConnectorMarks);
   return createWorkbenchRenderer({
-    locale: { readText, currentLocale, htmlLang, dateTimeLocale, listJoin, localeSwitchHref },
+    locale: { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref },
     desktop, accountRegistration, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
     catalogTextPacks(manifest) {
       const reader = registeredBuiltinText(manifest), locale = currentLocale();

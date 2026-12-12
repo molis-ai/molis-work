@@ -17,14 +17,16 @@ export function pagesClient(host: PagesHost) {
   const Editor = window.MolisWorkPagesEditor;
   if (host.side) {
     Editor.mountComments({ messages: host.messages, translate: uiText.text, projectId: host.projectId, pluginRoute: (path) => host.pluginRoute(path),
-      onRefresh: host.onRefresh, mountPluginClient: host.mountPluginClient });
+      onRefresh: host.onRefresh, mountPluginClient: host.mountPluginClient, drafts: host.drafts });
     return;
   }
   const page = createPage(host, Editor);
   if (!page) return;
+  if (host.realtime) page.els("[data-pages-team-control]").forEach(element => { element.hidden = false; });
   bindContext(page);
   bindLanding(page);
   page.lifetime = host.mountPluginClient?.(page.bench);
+  page.lifetime?.signal?.addEventListener("abort", () => page.closeRoom?.(), { once: true });
   bindDocument(page);
   bindImport(page);
   bindEvents(page);

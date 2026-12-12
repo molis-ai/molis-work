@@ -159,3 +159,11 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1" }],
   body: promptBody("assistant.work-title"),
 });
+
+/** A team member's own request, answered with the personal model that member chose (team AI, 「我在本机保存的 Key」). */
+export const TEAM_AI_REPLY = definePlatformPrompt({
+  owner_id: "system:team-ai", prompt_id: "team-ai.reply", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-team-ai-prompt.team-ai-reply.title" }, purpose: { key: "workbench.agent-team-ai-prompt.team-ai-reply.purpose" },
+  used_by: [{ key: "workbench.team-ai.title" }],
+  body: promptBody("team-ai.reply"),
+});

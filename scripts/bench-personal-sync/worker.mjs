@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
@@ -21,7 +21,10 @@ export async function openWorker(auth, origin, application, { signed = false, su
   const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
-  sql.exec(readFileSync('server/migrations/0001_sync.sql', 'utf8'));
+  const baselines = new URL('../../server/migrations/', import.meta.url);
+  for (const file of readdirSync(baselines).filter(file => file.endsWith('.sql')).sort()) {
+    sql.exec(readFileSync(new URL(file, baselines), 'utf8'));
+  }
   class Statement {
     constructor(query, args = []) { this.query = query; this.args = args; }
     bind(...args) { return new Statement(this.query, args); }
@@ -84,7 +87,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   class Ratelimit { async limit() { return { success: true }; } }
   class Fetcher {
     constructor(handler) { this.handler = handler; }
-    async fetch(request) { return this.handler(request); }
+    async fetch(request) { return this.handler(request, Response); }
   }
   class WorkerEntrypoint { constructor(env) { this.env = env; this.ctx = {}; } }
   const context = createContext({
@@ -93,7 +96,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     Date: clock, crypto: { DigestStream, subtle }, console, queueMicrotask, addEventListener() {}, fetch: auth,
   });
   const dist = new URL('../../apps/sync-worker/dist/', import.meta.url);
-  const module = new SourceTextModule(readFileSync(new URL('index.js', dist), 'utf8'), { context });
+  const module = new SourceTextModule(readFileSync(new URL('rust-worker.js', dist), 'utf8'), { context });
   const wasm = new WebAssembly.Module(readFileSync(new URL('index_bg.wasm', dist)));
   await module.link(specifier => {
     if (specifier === 'cloudflare:workers')
@@ -122,7 +125,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     const bytes = await response.arrayBuffer();
     entry.responseBytes = bytes.byteLength;
     entry.endMs = performance.now();
-    return new Response(bytes, { status: response.status, headers: response.headers });
+    return new Response([204, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
   };
   return { calls, sql, request, close: () => sql.close(), fetch: async (url, init) => {
     const response = await request(url, init);

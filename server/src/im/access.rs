@@ -1,7 +1,29 @@
 use crate::auth::{Credentials, User};
 use crate::error::{ApiResult, Failure, require};
+use crate::sync::{CATALOG, Team, team_space_id};
 use serde_json::Value;
+use wasm_bindgen::JsValue;
 use worker::*;
+
+pub(super) const READ: &str = "work.im.read";
+pub(super) const POST: &str = "work.im.post";
+pub(super) const MANAGE: &str = "work.im.share.manage";
+
+/// Existing discussions keep the scope they were created under, including after a share is withdrawn.
+pub(super) const PROJECT: &str = "SELECT title FROM im_project_shares
+    WHERE tenant_id=?1 AND project_id=?2 AND ?3 IS NULL
+    UNION ALL SELECT json_extract(e.value,'$.project.title') FROM sync_heads h
+    JOIN sync_events e ON e.revision=h.revision AND e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
+    WHERE h.space=?3 AND h.namespace=?4 AND h.key=?2 AND h.deleted_at IS NULL AND h.purged_at IS NULL";
+
+pub(super) fn project_args(tenant: &str, project: &str, space: Option<&str>) -> [JsValue; 4] {
+    [
+        tenant.into(),
+        project.into(),
+        space.map_or(JsValue::NULL, JsValue::from_str),
+        CATALOG.into(),
+    ]
+}
 
 /// Auth's answer for a tenant read: 200 with the row, or a refusal body. 404 is a refusal too.
 async fn auth_read(auth: &Credentials, path: &str) -> ApiResult<(u16, Value)> {
@@ -92,6 +114,7 @@ pub(super) struct Member {
     user: String,
     /// How many times Auth had refused this account's writes to the team, read before Auth was asked this time.
     denials: f64,
+    pub(super) catalog_space: Option<String>,
 }
 impl Member {
     /// Fails the write's own D1 transaction unless the account is still a member: Auth refusing it to any request
@@ -101,6 +124,21 @@ impl Member {
         Ok(db.prepare("INSERT INTO im_transaction_guards(access_denied) SELECT 1 WHERE coalesce((SELECT denials FROM im_member_denials WHERE tenant_id=? AND user_id=?),0)<>?")
             .bind(&[(&self.tenant).into(), (&self.user).into(), self.denials.into()])?)
     }
+}
+
+async fn denial_count(db: &D1Database, tenant: &str, user: &str) -> ApiResult<f64> {
+    Ok(db
+        .prepare("SELECT denials FROM im_member_denials WHERE tenant_id=? AND user_id=?")
+        .bind(&[tenant.into(), user.into()])?
+        .first::<f64>(Some("denials"))
+        .await?
+        .unwrap_or(0.0))
+}
+
+async fn record_denial(db: &D1Database, tenant: &str, user: &str) -> ApiResult<()> {
+    db.prepare("INSERT INTO im_member_denials(tenant_id,user_id,denials) VALUES(?,?,1) ON CONFLICT(tenant_id,user_id) DO UPDATE SET denials=denials+1")
+        .bind(&[tenant.into(),user.into()])?.run().await?;
+    Ok(())
 }
 
 /// Asks Auth whether `user` may read (or `write`) in the team. Every answer that does not allow writing is recorded,
@@ -120,41 +158,90 @@ pub async fn team(
         400,
         "INVALID_TENANT",
     )?;
-    let key = [tenant.into(), (&user.id).into()];
     // Read before asking Auth: a denial recorded at any point after this read is one this write has not outlived.
-    let denials = db
-        .prepare("SELECT denials FROM im_member_denials WHERE tenant_id=? AND user_id=?")
-        .bind(&key)?
-        .first::<f64>(Some("denials"))
-        .await?
-        .unwrap_or(0.0);
+    let denials = denial_count(db, tenant, &user.id).await?;
     let verdict = verdict(auth, tenant, write).await?;
     if verdict != Verdict::Write {
-        db.prepare("INSERT INTO im_member_denials(tenant_id,user_id,denials) VALUES(?,?,1) ON CONFLICT(tenant_id,user_id) DO UPDATE SET denials=denials+1")
-            .bind(&key)?
-            .run()
-            .await?;
+        record_denial(db, tenant, &user.id).await?;
     }
     match verdict {
-        Verdict::Write => {}
-        Verdict::ReadOnly if !write => {}
+        Verdict::Write => (),
+        Verdict::ReadOnly if !write => (),
         Verdict::Disabled => return Err(Failure(403, "TENANT_DISABLED")),
         _ => return Err(Failure(403, "FORBIDDEN")),
-    }
+    };
     Ok(Member {
         tenant: tenant.to_owned(),
         user: user.id.clone(),
         denials,
+        catalog_space: None,
     })
 }
 
-pub(super) fn project_guard(db: &D1Database, room: &str) -> ApiResult<D1PreparedStatement> {
-    Ok(db.prepare("INSERT INTO im_transaction_guards(access_denied) SELECT 1 WHERE NOT EXISTS (
-        SELECT 1 FROM im_rooms r JOIN im_project_shares a ON a.tenant_id=r.tenant_id AND a.project_id=r.project_id
-        WHERE r.id=?)").bind(&[room.into()])?)
+pub(super) async fn catalog_member(
+    env: &Env,
+    auth: &Credentials,
+    db: &D1Database,
+    user: &User,
+    tenant: &str,
+    capability: &str,
+) -> ApiResult<Member> {
+    let denials = denial_count(db, tenant, &user.id).await?;
+    let method = if capability == READ {
+        Method::Get
+    } else {
+        Method::Post
+    };
+    let access = Team::load(env, auth, tenant.to_owned(), method, "/v1/im/access").await;
+    let team = match access {
+        Ok(team) => team,
+        Err(error) => {
+            if matches!(error, Failure(403, _) | Failure(409, "TEAM_SYNC_READ_ONLY")) {
+                record_denial(db, tenant, &user.id).await?;
+            }
+            return Err(error);
+        }
+    };
+    let can_read = team.grant(READ);
+    let read_only = team.read_only() || !crate::write_mode::writable(env)?;
+    if can_read.is_err() || read_only || team.grant(POST).is_err() && capability == POST {
+        record_denial(db, tenant, &user.id).await?;
+    }
+    can_read?;
+    if capability != READ {
+        team.grant(capability)?;
+        crate::write_mode::require_write(env)?;
+        require(!read_only, 409, "TEAM_SYNC_READ_ONLY")?;
+    }
+    let catalog_space = team_space_id(auth, tenant)?;
+    Ok(Member {
+        tenant: tenant.to_owned(),
+        user: user.id.clone(),
+        denials,
+        catalog_space: Some(catalog_space),
+    })
+}
+
+pub(super) fn write_guards(
+    db: &D1Database,
+    room: &str,
+    project: &str,
+    member: &Member,
+) -> ApiResult<Vec<D1PreparedStatement>> {
+    let mut args = project_args(&member.tenant, project, member.catalog_space.as_deref()).to_vec();
+    args.push(room.into());
+    Ok(vec![
+        member.guard(db)?,
+        db.prepare(format!(
+            "INSERT INTO im_transaction_guards(access_denied) SELECT 1 WHERE NOT EXISTS (
+            SELECT 1 FROM im_rooms r WHERE r.id=?5 AND r.tenant_id=?1 AND r.project_id=?2
+            AND r.catalog_space IS ?3 AND r.archived_at IS NULL AND EXISTS ({PROJECT}))"
+        ))
+        .bind(&args)?,
+    ])
 }
 pub(super) fn transaction_error(err: worker::Error) -> Failure {
-    let detail = err.to_string();
+    let detail = crate::sync::d1_message(&err);
     if detail.contains("im_access_denied") {
         Failure(403, "FORBIDDEN")
     } else if detail.contains("im_invalid_reference") {

@@ -2,6 +2,7 @@ import type { UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui"
 import type { PagesHost } from "./browser/types.js";
 /** Browser-only ports and view state; Pages owns the corresponding HTTP records. */
 export interface CommentSideHost extends Pick<PagesHost, "onRefresh" | "mountPluginClient"> {
+  drafts?: PagesHost["drafts"];
   messages: UiPageMessages;
   translate(value: string): string;
   projectId: string | (() => string);

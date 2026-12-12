@@ -35,10 +35,11 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
       wakeAt = 0;
       clear();
     },
-    notifyLocalChange() {
-      if (!enabled || wakeAt) return;
+    notifyLocalChange(delayMs = 1500) {
+      const nextWake = Date.now() + delayMs;
+      if (!enabled || (wakeAt && wakeAt <= nextWake)) return;
       emptyRounds = 0;
-      wakeAt = Date.now() + 1500;
+      wakeAt = nextWake;
       clear();
       schedule();
     },

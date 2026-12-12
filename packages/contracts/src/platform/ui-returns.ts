@@ -8,6 +8,8 @@
  * Submit writes when editing, without a private debounce/queue: account preparation waits for calls already handed to this service.
  */
 export interface UiPageDrafts {
+  /** A team replica recovers only edits relative to the values initially shown. */
+  readonly teamRecovery?: true;
   read(key: string): Promise<string | null>;
   write(key: string, value: string | null): Promise<void>;
   /** Atomically replace only the exact previous value, across this installation’s pages. False leaves the current value untouched. */

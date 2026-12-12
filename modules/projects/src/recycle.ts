@@ -52,6 +52,10 @@ export class ProjectRecycle {
       state: createHash('sha256').update(JSON.stringify(facts)).digest('hex') };
   }
 
+  hasPortablePlugins(projectId: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM partition_enablement WHERE partition_id=? AND enabled=1 LIMIT 1').get(projectId);
+  }
+
   isRecycled(projectId: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1').get(projectId);
   }

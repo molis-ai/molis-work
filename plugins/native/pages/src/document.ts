@@ -71,7 +71,8 @@ export function pagesBodyChars(body: PagesBody): number {
     const { attrs: _attrs, ...rest } = block as Record<string, unknown>;
     identity += JSON.stringify(block).length - JSON.stringify(Object.keys(kept).length ? { ...rest, attrs: kept } : rest).length;
   }
-  return JSON.stringify(body).length - identity;
+  const { room_checkpoint: _checkpoint, ...content } = body;
+  return JSON.stringify(content).length - identity;
 }
 
 export function assertPagesBodySize(body: PagesBody): void {
@@ -85,7 +86,7 @@ export function parsePagesBody(value: unknown): PagesBody {
   if (typeof value !== "object" || Array.isArray(value)) {
     throw pagesErrors.invalid("正文须是文档对象");
   }
-  const raw = value as { type?: unknown; content?: unknown };
+  const raw = value as { type?: unknown; content?: unknown; room_checkpoint?: unknown };
   if (raw.type !== "doc") throw pagesErrors.invalid("正文须是文档对象");
   assertPagesBodySize(value as PagesBody);
   const content = raw.content === undefined
@@ -94,5 +95,6 @@ export function parsePagesBody(value: unknown): PagesBody {
       ? raw.content
       : (() => { throw pagesErrors.invalid("正文内容须是列表"); })();
   if (content) validateHeadingLevels(content);
-  return content === undefined ? { type: "doc" } : { type: "doc", content: withoutNestedIdentity(content) };
+  const checkpoint = typeof raw.room_checkpoint === "string" && raw.room_checkpoint.length <= 160 ? raw.room_checkpoint : undefined;
+  return { type: "doc", ...(content && { content: withoutNestedIdentity(content) }), ...(checkpoint && { room_checkpoint: checkpoint }) };
 }

@@ -19,16 +19,32 @@ function open(home:string,authorize:()=>void){
   const store=new LocalSqliteStorage(path,{fileMustExist:true});
   try{
     const space=ensureStorageSpace(home),bound=readDatabaseSpace(store.db);
-    if(space.kind!=='personal'||bound?.spaceId!==space.spaceId||bound.ownerUserId!==space.ownerUserId)throw new Error('项目资料库不属于当前个人空间');
-    assertOwnedCatalog(store,path);assertCurrentCatalog(store,path);initializeReplica(journal(store.db),false);initializeReplica(partitionEnablementJournal(store.db),false);
+    if(space.kind==='local'||bound?.spaceId!==space.spaceId||bound.kind!==space.kind||bound.ownerUserId!==space.ownerUserId
+      ||bound.teamId!==space.teamId||bound.issuer!==space.issuer||bound.applicationId!==space.applicationId)throw new Error('SPACE_OWNERSHIP_MISMATCH');
+    assertOwnedCatalog(store,path);assertCurrentCatalog(store,path);initializeReplica(journal(store.db),false);
+    if(space.kind==='personal')initializeReplica(partitionEnablementJournal(store.db),false);
     return {store,space,close: () => store.close()};
   }catch(error){store.close();throw error;}
 }
 const borrow = syncOwnerConnection<ReturnType<typeof open>>();
-export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,authorizeLifecycle?:(key:string,recycled:boolean)=>void):T{
+type CatalogChanged=(id:string,before:readonly string[],after:readonly string[])=>void;
+export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,
+  authorizeLifecycle?:(key:string,recycled:boolean)=>void,catalogChanged?:CatalogChanged):T{
   authorize();
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
-  try{return run(createSqliteReplica(journal(store.db),{...projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID]}),protection,conflictState:createSyncConflictState}));}finally{release();}
+  try{
+    const owner=projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID],team:space.kind==='team'});
+    const before=new Map<string,{value:string;members:readonly string[]}>();
+    const apply=(key:string,value:unknown)=>{
+      if(space.kind==='team'&&catalogChanged&&!before.has(key))before.set(key,{value:JSON.stringify(owner.read(key)),members:owner.readTeamMembership(key)});
+      owner.apply(key,value);
+    };
+    const result=run(createSqliteReplica(journal(store.db),{...owner,apply,protection,conflictState:createSyncConflictState}));
+    for(const [key,prior] of before){
+      if(prior.value!==JSON.stringify(owner.read(key)))catalogChanged?.(key,prior.members,owner.readTeamMembership(key));
+    }
+    return result;
+  }finally{release();}
 }
 export function projectCatalogHasProtectedData(home:string):boolean{
   const path=join(home,'projects','catalog.db');preflightProjectCatalog(path);
@@ -38,7 +54,10 @@ export function projectCatalogHasProtectedData(home:string):boolean{
 export function withPartitionEnablementReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,actorId:string,run:(replica:SqliteReplica)=>T):T{
   authorize();
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
-  try{return run(createSqliteReplica(partitionEnablementJournal(store.db),{...partitionEnablementOwner(store.db,{spaceId:space.spaceId,authorize,actorId}),protection,conflictState:createSyncConflictState}));}finally{release();}
+  try{
+    if(space.kind!=='personal'||space.ownerUserId!==actorId)throw new Error('SPACE_OWNERSHIP_MISMATCH');
+    return run(createSqliteReplica(partitionEnablementJournal(store.db),{...partitionEnablementOwner(store.db,{spaceId:space.spaceId,authorize,actorId}),protection,conflictState:createSyncConflictState}));
+  }finally{release();}
 }
 export function partitionEnablementHasProtectedData(home:string):boolean{
   const path=join(home,'projects','catalog.db');preflightProjectCatalog(path);

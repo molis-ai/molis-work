@@ -1,10 +1,205 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {basename,join} from 'node:path';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
-import {personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {once} from 'node:events';
+import {IncomingMessage,ServerResponse} from 'node:http';
+import {Socket} from 'node:net';
+import {setTimeout as delay} from 'node:timers/promises';
+import {WebSocketServer} from 'ws';
+import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
+import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
+import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
+import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
+import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-realtime.js';
+
+test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
+  const scopedLeases = new Map<string, PersonalAccountLease>();
+  const f = await accountRefreshFixture(t, (home, options) => {
+    if (options.cloudImLease) scopedLeases.set(home, options.cloudImLease);
+    return createSingleHomeTestWebServer(options);
+  });
+  const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const origin = 'https://sync.example.test', teamId = 'team-home-retirement';
+  process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+  let mode: 'unconfirmed' | 'active' | 'read-only' | 'revoked' = 'unconfirmed';
+  const fixtureFetch = fetch;
+  t.mock.method(globalThis, 'fetch', (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin !== origin) return fixtureFetch(input, init);
+    assert.equal(url.pathname, '/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
+    if (mode==='unconfirmed') return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
+    if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
+    const readOnly = mode==='read-only';
+    return Response.json({teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
+      abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const personal = personalStorageSpace(f.authOrigin,'work','alice'), team = teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory = join(f.home,'teams',personal.spaceId,team.spaceId);
+    const teamSelection = async () => {
+      const preparation = await f.prepare('switch');
+      return f.request('/api/personal/space?kind=team&teamId='+teamId+preparation,'POST');
+    };
+    assert.equal((await teamSelection()).status,503);
+    assert.equal(existsSync(directory),false,'an unconfirmed seat does not open a local team Home');
+    mode='active';
+    const selected = await teamSelection();
+    assert.equal(selected.status,200,await selected.clone().text());
+    assert.deepEqual(readStorageSpace(directory),team);
+    const token = () => readFileSync(join(directory,'config','web-control-token'),'utf8').trim();
+    const proof = () => ({'x-molis-work-control-token':token()});
+    const oldProof = proof(), oldLease = scopedLeases.get(directory)!;
+    const status = (headers = proof()) => f.request('/api/personal/status?page=account-refresh-page','GET',headers);
+    assert.equal((await (await status()).json()).teamSpace,true);
+    const definitions = agentDefinitionsFor(directory,builtinRegistrations);
+    const declarations = agentDeclarationsFor(directory);
+    assert.ok(definitions.prompts.views().length);
+    assert.deepEqual(declarations.all(),[]);
+
+    const created = await f.request('/api/settings/projects','POST',proof(),{display_name:'Writable team project'});
+    assert.equal(created.status,201,await created.clone().text());
+    const {project} = await created.json();
+    const projectDirectories = () => readdirSync(join(directory,'projects'), {withFileTypes:true})
+      .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    const before = projectDirectories();
+
+    mode='read-only';
+    // No intervening status request: the current Home still has its previous writable observation.
+    const readOnly = await f.request('/api/settings/projects','POST',proof(),{display_name:'Forbidden during read-only',user_confirmed:true});
+    assert.equal(readOnly.status,409);
+    assert.equal((await readOnly.json()).code,'TEAM_SYNC_READ_ONLY');
+    const renamePath = `/api/settings/projects/${encodeURIComponent(project.project_id)}/rename`;
+    const rename = await f.request(renamePath,'POST',proof(),{display_name:'Forbidden rename'});
+    assert.equal(rename.status,409);
+    assert.equal((await rename.json()).code,'TEAM_SYNC_READ_ONLY');
+    const listed = await f.request('/api/settings/projects','GET',proof());
+    assert.equal(listed.status,200);
+    assert.deepEqual((await listed.json()).projects.map((item: {display_name:string}) => item.display_name), ['Writable team project']);
+    assert.deepEqual(projectDirectories(),before,'a refused creation never stages or promotes project files');
+
+    assert.equal((await status()).status,200,'record the expired entitlement in the periodic surface state');
+    mode='active';
+    const writable = await f.request(renamePath,'POST',proof(),{display_name:'Writable after renewal'});
+    assert.equal(writable.status,200,await writable.clone().text());
+    assert.equal((await writable.json()).project.display_name,'Writable after renewal');
+    const renewedCreate = await f.request('/api/settings/projects','POST',proof(),{display_name:'Created after renewal'});
+    assert.equal(renewedCreate.status,201,await renewedCreate.clone().text());
+
+    mode='revoked';
+    assert.equal((await (await status()).json()).teamSpace,false);
+    assert.ok(oldLease.signal.aborted,'the old scoped session is retired even though Auth is still signed in');
+    assert.throws(oldLease.assertCurrent, {name:'AbortError'});
+    assert.equal(openedAgentDefinitions(directory),undefined);
+    assert.throws(()=>definitions.prompts.views(),/not open/u);
+    assert.throws(()=>declarations.all(),/not open/u);
+    assert.equal(existsSync(directory),false,"revocation removes the retired replica before regrant");
+    assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
+
+    mode='active';
+    assert.equal((await teamSelection()).status,200);
+    const newProof = proof();
+    assert.notDeepEqual(newProof,oldProof,'regrant uses a new scope credential');
+    assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
+    assert.equal((await f.request('/api/settings/projects','GET',newProof)).status,200);
+    const reopened = agentDefinitionsFor(directory,builtinRegistrations);
+    assert.notEqual(reopened,definitions);
+    assert.ok(reopened.prompts.views().length);
+    assert.notEqual(agentDeclarationsFor(directory),declarations);
+
+    assert.equal((await status(newProof)).status,200);
+    const start = await f.request('/api/personal/prepare?action=start&page=account-refresh-page&intent=logout','POST',newProof);
+    assert.equal(start.status,200);
+    const {id} = await start.json();
+    const ack = await f.request('/api/personal/prepare?action=ack&page=account-refresh-page&id='+id,'POST',newProof);
+    assert.equal((await ack.json()).ready,true);
+    const logout = await f.request('/api/personal/logout?page=account-refresh-page&preparation='+id,'POST',newProof);
+    assert.equal(logout.status,200);
+    const result = await logout.json();
+    assert.equal(result.signedOut,true);
+    assert.equal(result.remoteRevoked,true);
+    assert.ok(scopedLeases.get(directory)?.signal.aborted);
+    assert.equal(openedAgentDefinitions(directory),undefined);
+    assert.equal((await f.status()).identity,null);
+  } finally {
+    if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+    await f.close();
+  }
+});
+
+test('T7 a revoked room immediately verifies current authority even during an older team status read', {timeout:10000}, async t => {
+  const upstream = new WebSocketServer({host:'127.0.0.1',port:0});
+  await once(upstream,'listening');
+  const address=upstream.address();
+  assert.ok(address&&typeof address==='object');
+  const origin='http://127.0.0.1:'+address.port, teamId='team-room-revocation';
+  const previousOrigin=process.env.MOLIS_WORK_SYNC_ORIGIN, previousLocal=process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN=origin;
+  process.env.MOLIS_WORK_SYNC_LOCAL='1';
+  let room:PluginRealtimeRooms|undefined, owner:PersonalAccountLease|undefined;
+  const f=await accountRefreshFixture(t,(home,options)=>{
+    if(options.teamRealtime){room=options.teamRealtime;owner=options.cloudImLease;}
+    return accountProbeCore(home);
+  });
+  const fixtureFetch=fetch;
+  const active={teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
+    abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+  const started=Promise.withResolvers<void>(), stale=Promise.withResolvers<Response>();
+  let next:'active'|'previous read'|'revoked'='active', rechecked=0;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.origin!==origin)return fixtureFetch(input,init);
+    assert.equal(url.pathname,'/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'),teamId);
+    if(next==='previous read'){started.resolve();return stale.promise;}
+    if(next==='revoked'){rechecked++;return Response.json({error:'TEAM_MEMBERSHIP_REVOKED'},{status:403});}
+    return Response.json(active);
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const prepare=await f.prepare('switch');
+    const selected=await f.request('/api/personal/space?kind=team&teamId='+teamId+prepare,'POST');
+    assert.equal(selected.status,200,await selected.clone().text());
+    assert.ok(room&&owner);
+    const personal=personalStorageSpace(f.authOrigin,'work','alice'), team=teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory=join(f.home,'teams',personal.spaceId,team.spaceId);
+    const proof={'x-molis-work-control-token':readFileSync(join(directory,'config','web-control-token'),'utf8').trim()};
+    const opened=once(upstream,'connection',{signal:AbortSignal.timeout(3000)});
+    const response=new ServerResponse(new IncomingMessage(new Socket()));
+    const serving=room.open({origin_page:'page',project_id:'project',plugin_id:'plugin',signal:owner.signal,
+      assertCurrent:owner.assertCurrent,beforeEffect:async()=>owner!.assertCurrent()},'stream','doc',0,response);
+    const [socket]=await opened;
+    next='previous read';
+    const pending=f.request('/api/personal/status?page=account-refresh-page','GET',proof);
+    await started.promise;
+    next='revoked';
+    const retired=once(owner.signal,'abort',{signal:AbortSignal.timeout(3000)});
+    socket.send('{"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}');
+    socket.close(4403);
+    await serving;
+    assert.equal(rechecked,0,'the older in-flight authority read is still pending');
+    stale.resolve(Response.json(active));
+    await pending;
+    await retired;
+    assert.equal(rechecked,1,'the room triggered one fresh current-status request');
+    for(let retries=0;existsSync(directory)&&retries<50;retries++)await delay(20);
+    assert.equal(existsSync(directory),false,'the existing team revocation chain removed the replica');
+    assert.equal((await(await f.request('/api/personal/status')).json()).identity?.userId,'alice');
+  } finally {
+    stale.resolve(Response.json(active));
+    for(const socket of upstream.clients)socket.terminate();
+    upstream.close();
+    await f.close();
+    if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+    if(previousLocal===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previousLocal;
+  }
+});
 
 test('ASR-01/02/03/08 account handoff keeps the public listener and waits for every old resource',async t=>{
  let release!:()=>void,closed!:()=>void;const disposed=new Promise<void>(resolve=>{release=resolve;});const oldClosed=new Promise<void>(resolve=>{closed=resolve;});

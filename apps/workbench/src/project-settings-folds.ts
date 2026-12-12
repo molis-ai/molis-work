@@ -12,6 +12,7 @@ export interface ProjectSettingsFoldProject {
   data_class?: "user";
   database_path?: string;
   source?: "created";
+  can_delete?: boolean;
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }
 
@@ -126,14 +127,14 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         detail: `<small class="settings-form-error" role="alert" hidden></small>`, control: `<select id="project-runtime" aria-labelledby="project-runtime-label"></select>`,
       }) })}
       <section class="settings-section"><a class="mw-btn mw-btn--ghost" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${uiText("workbench.scene.title")}</a></section>
-      ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger() })}
+      ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project.can_delete) })}
       ${renderProjectDeleteDialog(project, primitives)}
     </section>`;
   }
 
-  function renderDanger(): string {
+  function renderDanger(canDelete = true): string {
     return `<section class="project-manager-danger">
-      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open>${uiText("workbench.project-settings-folds.delete-project")}</button>
+      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open${canDelete === false ? ' disabled' : ''}>${uiText("workbench.project-settings-folds.delete-project")}</button>
     </section>`;
   }
 
@@ -178,7 +179,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         ${renderFold("guidance", uiText.text("workbench.project-settings-folds.project-guidance"), options.guidance, open === "guidance")}
         ${renderFold("rules", uiText.text("workbench.project-settings-folds.work-rules"), options.rules, open === "rules")}
       </div>
-      ${renderDanger()}
+      ${renderDanger(project.can_delete)}
     </div>`;
     const dialog = options.includeDeleteDialog === false ? "" : renderProjectDeleteDialog(project, primitives);
     return `${stack}${dialog}`;

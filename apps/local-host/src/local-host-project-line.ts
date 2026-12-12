@@ -20,6 +20,8 @@ export interface RuntimeEntry<Runtime> {
   operationTail: Promise<void>;
   activeUses: number;
   queuedUses: number;
+  /** Live observations keep the runtime awake without occupying its call line or blocking an explicit close. */
+  activityObservers: number;
   /** When a call last entered or left the project (`Date.now()`): a project unused for long may be put to sleep (`sleepIfIdle`). */
   lastUsedAt: number;
   idleWaiters: Array<() => void>;
@@ -173,6 +175,23 @@ export class ProjectLine<Runtime> {
     return this.entries.get(reference.storage_key);
   }
 
+  /** Follow an already open runtime until the caller or the runtime closes. */
+  observeActivity(reference: LocalHostProjectReference, owner: AbortSignal): AbortSignal {
+    this.host.assertRunning();
+    const normalized = normalizeReference(reference), entry = this.entries.get(normalized.storage_key);
+    if (!entry || !this.isReady(entry)) throw hostErrors.project_closing("这个 Project 的 Local Host runtime 不可用");
+    assertSameIdentity(entry.reference, normalized);
+    const lifetime = AbortSignal.any([owner, entry.observing.signal]);
+    lifetime.throwIfAborted();
+    entry.activityObservers += 1;
+    this.used(entry);
+    lifetime.addEventListener("abort", () => {
+      entry.activityObservers -= 1;
+      this.used(entry);
+    }, { once: true });
+    return lifetime;
+  }
+
   /** The entry still serves its storage key and has not started closing. */
   isLive(entry: RuntimeEntry<Runtime>): boolean {
     return entry.state !== "closing" && this.entries.get(entry.reference.storage_key) === entry;
@@ -205,7 +224,7 @@ export class ProjectLine<Runtime> {
       runtime: Promise.resolve().then(() => this.runtimeFactory.open(normalized)),
       state: "opening",
       operationTail: Promise.resolve(),
-      activeUses: 0, queuedUses: 0, lastUsedAt: this.quiet.getStore() ? 0 : Date.now(),
+      activeUses: 0, queuedUses: 0, activityObservers: 0, lastUsedAt: this.quiet.getStore() ? 0 : Date.now(),
       idleWaiters: [], observing: new AbortController(),
       actionDisposers: new Set(),
     };
@@ -390,7 +409,8 @@ export class ProjectLine<Runtime> {
    */
   async sleepIfIdle(storageKey: string, idleMs: number, hasLiveWork: () => Promise<boolean>): Promise<boolean> {
     const entry = this.entries.get(storageKey);
-    const idle = () => !!entry && this.isReady(entry) && entry.activeUses === 0 && entry.queuedUses === 0 && Date.now() - entry.lastUsedAt >= idleMs;
+    const idle = () => !!entry && this.isReady(entry) && entry.activeUses === 0 && entry.queuedUses === 0
+      && entry.activityObservers === 0 && Date.now() - entry.lastUsedAt >= idleMs;
     if (!idle()) return false;
     const usedAt = entry!.lastUsedAt;
     if (await hasLiveWork() || !idle() || entry!.lastUsedAt !== usedAt) return false;

@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import type { ProjectRecord as MolisWorkProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
@@ -14,7 +15,7 @@ export class ManagedProjectFiles {
   constructor(private readonly projects: Pick<ProjectsModule, "query" | "lifecycle">,
     private readonly projectsDirectory: string,
     private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId">, private readonly commit: CatalogCommit) {}
-async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}): Promise<MolisWorkProjectRecord> {
+async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
     beforeEffect();
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (input.project_id) {
@@ -27,7 +28,7 @@ async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffe
       const existing = this.projects.query.listPartitions().find(p => p.project_id === record.project_id);
       if (existing) return existing;
       beforeEffect();
-      this.projects.lifecycle.register(record, synced ? "project.sync_prepared" : "project.created", actorId);
+      this.projects.lifecycle.register(record, synced ? "project.sync_prepared" : "project.created", actorId, author);
       return record;
     }, beforeEffect);
   }

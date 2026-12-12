@@ -421,6 +421,10 @@
     "./services/account": {
       "types": "./dist/services/account.d.ts",
       "import": "./dist/services/account.js"
+    },
+    "./platform/realtime": {
+      "types": "./dist/platform/realtime.d.ts",
+      "import": "./dist/platform/realtime.js"
     }
   },
   "files": [

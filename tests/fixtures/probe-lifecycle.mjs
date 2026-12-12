@@ -55,7 +55,9 @@ try {
 
   if (phase === "first") {
     out.before_enable = { discovered: await discovered(), route: (await request(`${routes}/notes`)).status };
-    out.enable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: PLUGIN_ID, expected_revision: await revision(projectId) })).status;
+    const enable = await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: PLUGIN_ID, expected_revision: await revision(projectId) });
+    if (enable.status !== 200) throw new Error(`Probe enable returned ${enable.status}: ${JSON.stringify(enable.body)}`);
+    out.enable = enable.status;
     out.installation = await installation();
     out.discovered = await discovered();
     const first = await request(`${routes}/notes`, "POST", { title: "first probe note" });

@@ -66,6 +66,7 @@ async function readLibrary(page: PagesPage, target?: InvalidateTarget, signal = 
     if ((subjects && !documentIds.has(local.id)) || (read && local.version > read.version)
       || (!read && before.get(local.id) !== local)) next.set(local.id, local);
   }
+  if (page.sharedPreview && !next.has(page.sharedPreview.id)) next.set(page.sharedPreview.id, page.sharedPreview);
   page.records = [...next.values()].sort(byDocument);
   page.folders = subjects ? [...page.folders.filter(folder => !folderIds.has(folder.id)), ...folders].sort(byName) : folders;
   renderList(page);

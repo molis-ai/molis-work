@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import type { ProjectsSqliteDatabase } from './sqlite.js';
 
 /*
  * A project's guidance between one person's devices (specs/plugin-equal-standing/contract-design.md §9): the platform's own collection,
@@ -22,7 +23,31 @@ INSERT OR IGNORE INTO project_guidance_replica_state(id,device) VALUES(1,lower(h
 CREATE TRIGGER project_guidance_entries_insert AFTER INSERT ON guidance_entries BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_guidance_entries_update AFTER UPDATE ON guidance_entries BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_guidance_revisions_insert AFTER INSERT ON guidance_revisions BEGIN ${mark("NEW")} END;
+CREATE TABLE IF NOT EXISTS team_guidance_drafts (
+  change_seq INTEGER PRIMARY KEY REFERENCES project_guidance_replica_changes(seq) ON DELETE CASCADE,
+  revision_id TEXT NOT NULL UNIQUE REFERENCES guidance_revisions(revision_id) ON DELETE CASCADE
+);
 `;
+
+/** Associate the local human's new immutable revision with the exact queued change in the same owner write transaction. */
+export function recordTeamGuidanceRevision(db:Pick<ProjectsSqliteDatabase,'prepare'>,revisionId:string,projectId:string,actorId:string):void {
+  if(actorId!==LOCAL_PERSON_ACTOR_ID)return;
+  const key=JSON.stringify([projectId,PROJECT_GUIDANCE_JOURNAL,projectId]);
+  const row=db.prepare('SELECT MAX(seq) AS seq FROM project_guidance_replica_changes WHERE key=?').get(key) as {seq:number|null};
+  if(row.seq===null)throw new ActionError('sync.invalid_event','TEAM_DRAFT_QUEUE_MISSING',{kind:'internal'});
+  db.prepare('INSERT INTO team_guidance_drafts(change_seq,revision_id) VALUES (?,?)').run(row.seq,revisionId);
+}
+
+/** A trusted retiring team Home reads only local guidance revisions still tied to its pending queue. */
+export function pendingTeamGuidanceRevisions(db:Pick<ProjectsSqliteDatabase,'prepare'>):readonly {
+  project_id:string;guidance_id:string;revision:number;content:string;previous:string|null;reason:string;
+}[] {
+  return db.prepare(`SELECT r.project_id,r.guidance_id,r.revision,r.content,base.content AS previous,r.reason
+    FROM team_guidance_drafts d JOIN project_guidance_replica_changes c ON c.seq=d.change_seq
+    JOIN guidance_revisions r ON r.revision_id=d.revision_id AND c.key=json_array(r.project_id,'project_guidance',r.project_id)
+    LEFT JOIN guidance_revisions base ON base.guidance_id=r.guidance_id AND base.project_id=r.project_id AND base.revision=r.revision-1
+    WHERE r.changed_by=? ORDER BY d.change_seq`).all(LOCAL_PERSON_ACTOR_ID) as ReturnType<typeof pendingTeamGuidanceRevisions>;
+}
 
 type GuidanceRow = ProjectReplicaRow & { project_id: string };
 const ENTRY_COLUMNS = ["guidance_id", "project_id", "position", "revision", "active", "kind", "content", "content_hash", "source_refs_json",
@@ -64,7 +89,10 @@ function rows(input: unknown, projectId: string, columns: readonly string[], val
 /** Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. */
 export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
   const key = JSON.stringify([projectId, PROJECT_GUIDANCE_JOURNAL, projectId]);
-  const scoped = (input: string) => { authorize(); if (input !== key) throw invalid(); };
+  const scoped = (input:string,value?:unknown) => {
+    authorize();
+    if(input!==key||value!=null&&(!isRecord(value)||value.space_id!==spaceId||value.project_id!==projectId))throw invalid();
+  };
   const read = () => ({
     space_id: spaceId, project_id: projectId,
     entries: db.prepare("SELECT * FROM guidance_entries WHERE project_id=? ORDER BY position, guidance_id").all(projectId),
@@ -96,6 +124,26 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       } catch (error) { if (error instanceof ActionError) throw error; throw collision(); }
     }
   }
+  function apply(candidate: string, input: unknown, replace: boolean) {
+    scoped(candidate);
+    if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
+      || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
+    const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
+      && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
+    const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
+      && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
+    if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
+      || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
+    if (replace) {
+      // The journal has retained both compared branches in this transaction. Replacing the chosen copy
+      // also replaces its revision history. The ordinary receive path still rejects revision collisions.
+      db.prepare("DELETE FROM guidance_revisions WHERE project_id=?").run(projectId);
+      db.prepare("DELETE FROM guidance_entries WHERE project_id=?").run(projectId);
+    }
+    mergeEntries(entries);
+    mergeRevisions(revisions);
+    authorize();
+  }
   return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL), {
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {
@@ -103,19 +151,7 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       const facts = read();
       return facts.entries.length || facts.revisions.length ? facts : null;
     },
-    apply(candidate, input) {
-      scoped(candidate);
-      if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
-        || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
-      const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
-        && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
-      const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
-        && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
-      if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
-        || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
-      mergeEntries(entries);
-      mergeRevisions(revisions);
-      authorize();
-    },
+    apply: (candidate, input) => apply(candidate, input, false),
+    replace: (candidate, input) => apply(candidate, input, true),
   });
 }

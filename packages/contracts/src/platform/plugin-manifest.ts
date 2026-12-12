@@ -180,6 +180,8 @@ export interface PluginFileHandlerDeclaration {
 }
 
 export interface PluginManifest {
+  /** Opt in to host-scoped team collaboration rooms. */
+  realtime?: { readonly rooms: true };
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The plugin's one identity (batch 113 W1-c): a UUID minted when it was made; a built-in plugin holds a fixed one. */

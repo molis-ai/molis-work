@@ -39,30 +39,52 @@ pub(super) async fn search(db: &D1Database, room: &str, url: &Url) -> ApiResult<
     Ok(json!({"messages":page,"nextBeforeSequence":next}))
 }
 
-/// The room, if its project is shared, and the account Auth admitted to its team. Writes pass the member's guard and
-/// `access::project_guard` into their own transaction, so both still hold when they commit.
+/// Use the persisted owner of the room. An explicit share can never turn into a catalog room.
 pub(super) async fn authorized(
+    env: &Env,
     auth: &Credentials,
     db: &D1Database,
     user: &User,
     id: &str,
-    write: bool,
+    capability: &str,
 ) -> ApiResult<(Value, access::Member)> {
-    let row=db.prepare(format!("SELECT {ROOM} FROM im_rooms r WHERE id=? AND EXISTS(SELECT 1 FROM im_project_shares a WHERE a.tenant_id=r.tenant_id AND a.project_id=r.project_id)"))
-        .bind(&[id.into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
-    let member = access::team(
-        auth,
-        db,
-        user,
-        row["tenantId"]
-            .as_str()
-            .ok_or(Failure(503, "INVALID_STORAGE"))?,
-        write,
-    )
-    .await?;
+    let row = db
+        .prepare(format!(
+            "SELECT {ROOM},catalog_space FROM im_rooms WHERE id=?"
+        ))
+        .bind(&[id.into()])?
+        .first::<Value>(None)
+        .await?
+        .ok_or(Failure(403, "FORBIDDEN"))?;
+    let tenant = row["tenantId"]
+        .as_str()
+        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+    let project = row["projectId"]
+        .as_str()
+        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+    let member = if row["catalog_space"].is_null() {
+        require(capability != access::MANAGE, 403, "FORBIDDEN")?;
+        access::team(auth, db, user, tenant, capability != access::READ).await?
+    } else {
+        access::catalog_member(env, auth, db, user, tenant, capability).await?
+    };
+    require(
+        row["catalog_space"].as_str() == member.catalog_space.as_deref(),
+        403,
+        "FORBIDDEN",
+    )?;
+    let args = access::project_args(tenant, project, member.catalog_space.as_deref());
+    let visible = db
+        .prepare(access::PROJECT)
+        .bind(&args)?
+        .first::<Value>(None)
+        .await?;
+    require(visible.is_some(), 403, "FORBIDDEN")?;
     Ok((row, member))
 }
+
 pub(super) async fn ensure(
+    env: &Env,
     auth: &Credentials,
     db: &D1Database,
     user: &User,
@@ -70,13 +92,60 @@ pub(super) async fn ensure(
 ) -> ApiResult<Response> {
     let tenant = string(v, "tenantId", 500)?;
     let project = string(v, "projectId", 500)?;
-    let member = access::team(auth, db, user, tenant, true).await?;
-    let args = [tenant.into(), project.into(), (&user.id).into()];
-    let set=db.batch(vec![
+    let owner = db
+        .prepare("SELECT catalog_space FROM im_rooms WHERE tenant_id=?1 AND project_id=?2")
+        .bind(&[tenant.into(), project.into()])?
+        .first::<Value>(None)
+        .await?;
+    let catalog = match &owner {
+        Some(row) => !row["catalog_space"].is_null(),
+        None => {
+            let shared = db
+                .prepare("SELECT 1 FROM im_project_shares WHERE tenant_id=? AND project_id=?")
+                .bind(&[tenant.into(), project.into()])?
+                .first::<Value>(None)
+                .await?;
+            let space = crate::sync::team_space_id(auth, tenant)?;
+            shared.is_none()
+                && db
+                    .prepare(access::PROJECT)
+                    .bind(&access::project_args(tenant, project, Some(&space)))?
+                    .first::<Value>(None)
+                    .await?
+                    .is_some()
+        }
+    };
+    let member = if catalog {
+        access::catalog_member(env, auth, db, user, tenant, access::READ).await?
+    } else {
+        write_mode::require_write(env)?;
+        access::team(auth, db, user, tenant, true).await?
+    };
+    let args = access::project_args(tenant, project, member.catalog_space.as_deref());
+    let read_sql = format!(
+        "SELECT {ROOM} FROM im_rooms WHERE tenant_id=?1 AND project_id=?2
+        AND catalog_space IS ?3 AND EXISTS ({})",
+        access::PROJECT
+    );
+    let read = || db.prepare(&read_sql).bind(&args);
+    let member = if catalog {
+        if let Some(room) = read()?.first::<Value>(None).await? {
+            return Ok(Response::from_json(&room)?);
+        }
+        // Opening a discussion can read an existing room. Allocating one is a write.
+        access::catalog_member(env, auth, db, user, tenant, access::POST).await?
+    } else {
+        member
+    };
+    let mut insert_args = args.to_vec();
+    insert_args.push(user.id.as_str().into());
+    let sets = db.batch(vec![
         member.guard(db)?,
-        db.prepare("INSERT INTO im_rooms(id,tenant_id,project_id,title,created_by,created_at,updated_at) SELECT lower(hex(randomblob(16))),?1,?2,title,?3,unixepoch(),unixepoch() FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2 ON CONFLICT(tenant_id,project_id) DO NOTHING").bind(&args)?,
-        db.prepare(format!("SELECT {ROOM} FROM im_rooms WHERE tenant_id=?1 AND project_id=?2 AND EXISTS(SELECT 1 FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2)")).bind(&args[..2])?
+        db.prepare(format!("INSERT INTO im_rooms(id,tenant_id,project_id,catalog_space,title,created_by,created_at,updated_at)
+            SELECT lower(hex(randomblob(16))),?1,?2,?3,title,?5,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
+            ON CONFLICT(tenant_id,project_id) DO NOTHING", access::PROJECT)).bind(&insert_args)?,
+        read()?,
     ]).await.map_err(access::transaction_error)?;
-    let room = rows(&set[2])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
+    let room = rows(&sets[2])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
     Ok(Response::from_json(&room)?)
 }

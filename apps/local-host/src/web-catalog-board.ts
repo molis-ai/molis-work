@@ -1,4 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import { developerMode } from "./developer-mode.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
@@ -52,7 +53,8 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
   // The 语言与文字 section (specs/font-and-skin-system/a-section-contract.md §8.2), drawn in the page's language. Switching reloads the board with `?lang=`.
   const environmentSection = (locale: WebLocale) => inLocale(locale, () => parts.renderEnvironmentSection(parts.renderEnvironmentSpecimen(locale), locale));
   const page = url.pathname === "/__ui/catalog"
-    ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, environmentSection(resolved), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage))
+    ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, environmentSection(resolved), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage,
+      id => builtinIntegrationDeclarations().connectionService(id)?.markUri))
     : url.pathname === "/__ui/catalog/bar"
       ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved))
       : url.pathname === "/__ui/catalog/navigation"

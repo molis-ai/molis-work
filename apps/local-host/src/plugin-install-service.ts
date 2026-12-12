@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "./ui-error-words.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
@@ -310,7 +311,9 @@ export class PluginInstallService {
     const auth_pins = installedAuthPins(manifest).map(({ service_id, method, addresses }) => {
       const prior = previousPins?.find(pin => pin.service_id === service_id && pin.method === method);
       const added = previousPins && addresses.filter(address => !prior?.addresses.includes(address));
-      return { title: serviceTitles.get(service_id) ?? service_id, method, addresses, ...(added?.length ? { added } : {}) };
+      const label = method === "stdio" ? readWorkbenchText("workbench.connector-methods.mcp-run-program")
+        : method === "loopback" ? readWorkbenchText("workbench.connector-methods.mcp-desktop") : method;
+      return { title: serviceTitles.get(service_id) ?? service_id, method: label, addresses, ...(added?.length ? { added } : {}) };
     });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;

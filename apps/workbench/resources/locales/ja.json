@@ -2718,6 +2718,8 @@
     "workbench.connector-methods.mcp-clients-link": "MCPクライアントとサーバーについて",
     "workbench.connector-methods.mcp-connected": "ここで認証してツールを検出し、明示的に呼び出せます。サービス側の利用条件と権限は引き続き適用されます。",
     "workbench.connector-methods.mcp-connected-with-note": "{note}ここで認証してツールを検出し、明示的に呼び出せます。サービス側の利用条件と権限は引き続き適用されます。",
+    "workbench.connector-methods.mcp-desktop": "この端末のデスクトップアプリの MCP に接続",
+    "workbench.connector-methods.mcp-run-program": "この端末で MCP プログラムを実行",
     "workbench.connector-methods.mcp-either": "OAuthまたはBearer",
     "workbench.connector-methods.mcp-no-auth": "認証不要",
     "workbench.connector-methods.model-api": "APIキーはモデルプロバイダごとに保存されます。プロバイダを選び、公式コンソールでキーを取得してください。",

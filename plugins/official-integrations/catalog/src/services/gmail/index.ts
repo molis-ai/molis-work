@@ -41,6 +41,7 @@ export const gmailIntegrationManifest = {
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
+    mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
     group_id: "mail",
     summary: { key: "gmail.connection.summary" },
@@ -51,6 +52,7 @@ export const gmailIntegrationManifest = {
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google" },
     auth: { methods: [{
       kind: "oauth", grant: "authorization_code", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
+      callback: { path: "/api/feed/connectors/gmail/oauth/callback", project: true },
       token_url: "https://oauth2.googleapis.com/token", scopes: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"], pkce: "S256",
       parameters: { access_type: "offline", prompt: "consent" },
       identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email", "identity:/name", "identity:/sub"] },
@@ -94,6 +96,3 @@ export function createGmailIntegrationPlugin(input: {
   });
   return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }
-
-/** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */
-export const GMAIL_OAUTH_CALLBACK_ALIAS = Object.freeze({ service: "gmail", path: "/api/feed/connectors/gmail/oauth/callback", project: true });

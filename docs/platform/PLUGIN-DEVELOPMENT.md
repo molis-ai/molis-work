@@ -200,7 +200,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里写 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（`services.due`）。
 - `person_settings.keys`：随本人走的设置，存在宿主 `<Home>/home/home.db`（`PERSON_SETTINGS_HOME_TABLES`，不再有独立 `person-settings.db`）；只有 `preference` 能标 `portable`，经个人配置同步集合 `person-settings` 出本机（`S-person-settings-private`）。
 - `file_handlers`：Opt-In 声明本插件可处理的文件扩展名/类型，由工作台文件拖放与导入入口统一发现并分发（不按插件名硬编码）。
-- `ui.icon`：Opt-In 声明随包自带的自定义插件图标 SVG，加载前强制经 `C-05` 净化（剥离脚本、事件属性与外链）。
+- `ui.icon` 可指向包内 SVG。插件图标和服务标识共用 [C-05 清洗规则](../system/SECURITY-INVARIANTS.md#c-05插件包内-svg-图标与服务标识)。颜色直接写在属性上，样式表和 `style` 属性会被移除。支持线性和径向渐变，`fill`、`stroke` 可写 `url(#id)`，渐变可用 `href="#id"` 继承同一文件中的渐变。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
 - `push.kinds`、`market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）：按需 Opt-In 声明，供跨分区推送、市场分类与依赖联动使用。
 
@@ -513,11 +513,18 @@ export default definePlugin({
 
 需要账号的来源声明 `connections:use` 和服务允许访问的精确公开 HTTPS 来源 `origins`，拉取时用 `control.account`。凭据由宿主在请求时附加。安装包不能占用随应用提供的插件或服务 ID，连接固定到原声明方。停用插件会关闭这些入口，已保存的连接与 Feed 来源保留。
 
+服务标识和接入方式都写在同一个 `connection_services[]` 条目里，由宿主读取。
+
+- `mark: { svg_path: "assets/brand.svg" }` 指向包内 SVG，沿用插件图标的路径、打包与清洗规则。设置页用独立的 `<img>` 展示。省略时显示服务类型图标或服务 ID 的前两个字符。
+- 在 `auth.methods` 的 OAuth 授权码方法中，已向服务商登记固定回调的应用可写 `callback: { path: "/api/settings/connectors/example-feed/oauth/callback" }`。把 `example-feed` 换成本服务的 `service_id`。安装包只能登记自己的这条路径，不能占用通用回调或加项目前缀。服务商要求主机名时可加 `host: "localhost"`，保留本机端口。未声明时使用通用回调。宿主按 state 取出这次授权，逐字核对实际返回地址（S-101）。
+- 桌面应用的本机 MCP 可写 `{ kind: "mcp", loopback: "http://127.0.0.1:3827/mcp" }`。地址固定，不能带凭据、查询或片段。同时声明远程 MCP 时，默认使用本机地址，显式选择 HTTPS 才用远端。
+- 本机程序写 `{ kind: "mcp", endpoint: "https://open.feishu.cn/", stdio: { package, entry, args, environment } }`，参见[完整声明](../../plugins/official-integrations/catalog/src/mcp-methods.ts)。`environment` 的值是字符串模板，可引用 `{client_id}`、`{client_secret}`、`{origin}`、`{access_token}`，也可用 `{ with_token, without_token }` 按是否有用户令牌选择模板。没有令牌时省略引用它的变量。安装包仅可复用宿主随附并锁定的完整启动配置，包括目标源站、入口、参数和环境变量。安装单单列要运行的程序和目标，用户确认后才可使用。宿主不下载程序。
+
 Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
 **远程 MCP 声明（决定 92①）**：服务的 `auth.methods` 可写 `{ kind: "mcp", endpoint, auth }`；`endpoint` 必须为无凭据 HTTPS，`auth` 为 `oauth|bearer|either|none`。可选 `registration: "manual"`（省略为 dynamic）、`endpoint_pattern: { source, flags }`（source 以 `^` 开头、`$` 结尾，flags 为 `u` 或 `iu`）与 `token_scheme: "Sentry-Bearer"`。SDK 验证形状，目录、setup、授权、发现、刷新、工具调用和 Agent 读取同份声明。外装连接器在安装单同时确认接入方式、固定公开 HTTPS 源站和宿主回调路径。MCP 除了服务端点的源站，发现与 OAuth 请求只能去 `oauth_origins` 明写的额外源站。OAuth 授权码声明须用 S256，凭据与令牌响应只留在 Host，插件通过既有账号句柄发请求。更改包声明须重新确认，卸载或断开连接清除凭据。只写 kind 的槽保持原义。
 
-部署客户端只给 Host 原始构建的同一插件 UUID、完整方法与原默认资源。已激活连接保存稳定来源 pin；pending、held 与单次请求另固定真实安装世代，任何等待后及 staged→final 凭据和连接提交前都核对原快照，最终同步检查到写入之间没有 await。held 释放核本次实际提交的 completion。同源重启的新操作可用，旧在途及 Agent 缓存不能借 disable/enable 复活；缺来源 pin 的旧远程 MCP 连接须重新新增，不自动猜测或迁移。飞书/Lark stdio、Figma 本机例外留 BL-791；Figma 显式 HTTPS 保持原地址、oauth/manual 与无产品客户端自动选择条件。详见 [Integration 开发说明](../../skills/molis-plugin-dev/integrations.md)。
+部署客户端只给 Host 原始构建的同一插件 UUID、完整方法与原默认资源。已激活连接保存稳定来源 pin；pending、held 与单次请求另固定真实安装世代，任何等待后及 staged→final 凭据和连接提交前都核对原快照，最终同步检查到写入之间没有 await。held 释放核本次实际提交的 completion。同源重启的新操作可用，旧在途及 Agent 缓存不能借 disable/enable 复活；缺来源 pin 的旧远程 MCP 连接须重新新增，不自动猜测或迁移。飞书/Lark 的 stdio 和 Figma 的本机服务也核对原声明。显式选择 Figma HTTPS 时仍需手动注册 OAuth 应用。详见 [Integration 开发说明](../../skills/molis-plugin-dev/integrations.md)。
 
 安装管理当前合同为 `plugins.install.preview`、`plugins.installed.list`：范围/来源与当前权限是各自输出的一部分。两者只给本人，没有 MCP 工具；确认安装仍为 `plugins.install.confirm`。
 

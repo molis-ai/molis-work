@@ -25,11 +25,10 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
 import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
-import { builtinConnectorMarks } from "../apps/local-host/dist/builtin-drivers.js";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-request.js";
 import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
-import { installConnectorMarks } from "@molis-ai/molis-work-app-workbench";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -121,8 +120,8 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   );
   assert.equal(HOST_CONNECTOR_DIRECTORY.some((row) => row.availability === "placeholder"), false);
   for (const row of HOST_CONNECTOR_DIRECTORY) {
-    const icon = builtinConnectorMarks[row.connector_id];
-    if (icon) assert.ok(icon.includes("<svg"), row.connector_id);
+    const service = builtinIntegrationDeclarations().connectionService(row.connector_id);
+    if (service?.declaration.mark) assert.ok(service.markUri?.startsWith("data:image/svg+xml;charset=utf-8,"), row.connector_id);
     assert.equal(row.availability, "live", row.connector_id);
     assert.equal(row.capabilities.length, 2, row.connector_id);
     assert.ok(row.capabilities.every((item) => item.label.length > 0), row.connector_id);
@@ -140,8 +139,6 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
 });
 
 test("Connectors settings cards distinguish account states and never echo the secret", () => {
-  // The marks are the integration packages' own (`IntegrationDrivers.marks`); the Host installs them as it does here (44C-2).
-  installConnectorMarks(builtinConnectorMarks);
   const html = renderConnectorsSettings({
     connector_connections: [
       { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected", enabled: true },
@@ -189,7 +186,7 @@ test("Connectors settings cards distinguish account states and never echo the se
           { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },
-    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, method_options: declared?.method_options, card: declared?.card }; }),
+    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, mark_uri: builtinIntegrationDeclarations().connectionService(card.connector_id)?.markUri, method_options: declared?.method_options, card: declared?.card }; }),
   }, {
     readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
@@ -208,7 +205,7 @@ test("Connectors settings cards distinguish account states and never echo the se
   assert.match(html, /data-connector-item="wechat"/);
   assert.match(html, /data-connector-mark="github"/);
   assert.match(html, /data-connector-mark="wechat"/);
-  assert.match(html, /<img src="data:image\/svg\+xml,/);
+  assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,/);
   assert.match(html, /data-fulfillment="live"/);
   assert.match(html, /data-fulfillment="unfulfilled"/);
   assert.match(html, /Feed 拉未读通知/);

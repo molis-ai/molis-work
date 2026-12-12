@@ -2758,6 +2758,8 @@
     "workbench.connector-methods.mcp-clients-link": "了解 MCP 客户端与服务器",
     "workbench.connector-methods.mcp-connected": "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。",
     "workbench.connector-methods.mcp-connected-with-note": "{note} 在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。",
+    "workbench.connector-methods.mcp-desktop": "连接本机桌面应用的 MCP 服务",
+    "workbench.connector-methods.mcp-run-program": "在本机运行 MCP 程序",
     "workbench.connector-methods.mcp-either": "OAuth 或 Bearer",
     "workbench.connector-methods.mcp-no-auth": "无需鉴权",
     "workbench.connector-methods.model-api": "连接按模型供应商分别保存 API Key；选择供应商后在其官方后台取得密钥。",

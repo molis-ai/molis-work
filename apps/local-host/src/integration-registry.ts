@@ -6,6 +6,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
   connectorRequestServiceFrom,
+  declaredMcpMethod,
   type ConnectorRequestService,
   type IntegrationBinding,
   type IntegrationKind,
@@ -45,6 +46,8 @@ import type { IntegrationProviderFactory } from "./integration-providers.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";
+
+type IntegrationDefinition = IntegrationDriverDefinition & Pick<ShippedIntegrationRecord, "iconDataUris">;
 
 export interface OAuthServiceOwner {
   readonly plugin_id: string;
@@ -171,7 +174,7 @@ export class IntegrationRegistry {
   }
 
   /** Enable one integration driver (confined ExtensionHost or test fixture). Serialized so two cannot both claim the same id. */
-  enable(definition: IntegrationDriverDefinition): Promise<void> {
+  enable(definition: IntegrationDefinition): Promise<void> {
     const run = this.tail.then(() => this.enableOnce(definition));
     this.tail = run.catch(() => undefined);
     return run;
@@ -202,7 +205,7 @@ export class IntegrationRegistry {
    * Holds the ids of an installed code package and binds its sources to what that instance contributes.
    */
   attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
-    partitionId = "", granted: (permission: string) => boolean = () => false): Promise<boolean> {
+    partitionId = "", granted: (permission: string) => boolean = () => false, iconDataUris?: Readonly<Record<string, string>>): Promise<boolean> {
     const run = this.tail.then(() => {
       const parsed = parsePluginManifest(manifest);
       this.assertFree(parsed);
@@ -232,7 +235,7 @@ export class IntegrationRegistry {
         ensureContribution: async (partition?: string) => pick(partition),
       };
       if (held) this.declarations.release(parsed.plugin_uuid);
-      this.declarations.declare(parsed, source);
+      this.declarations.declare(parsed, source, iconDataUris);
       this.drivers.set(parsed.plugin_uuid, driver);
       return true;
     });
@@ -286,7 +289,7 @@ export class IntegrationRegistry {
 
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
     const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service.owner);
-    const method = service?.declaration.auth.methods.find((entry): entry is PluginMcpMethodDeclaration => entry.kind === "mcp" && "endpoint" in entry);
+    const method = service?.declaration.auth.methods.find(declaredMcpMethod);
     return owner && method ? { ...owner, method, state: "running" } : undefined;
   }
 
@@ -456,14 +459,14 @@ export class IntegrationRegistry {
     return bound;
   }
 
-  private async enableOnce(definition: IntegrationDriverDefinition): Promise<void> {
+  private async enableOnce(definition: IntegrationDefinition): Promise<void> {
     const manifest = parsePluginManifest(definition.manifest);
     if (this.declarations.has(manifest.plugin_uuid)) return;
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
     const enabled = await createEnabledDriver(definition, manifest, this.options.home);
-    this.declarations.declare(manifest, source);
+    this.declarations.declare(manifest, source, definition.iconDataUris);
     this.drivers.set(manifest.plugin_uuid, {
       enabled,
       currentContribution: () => enabled.currentContribution(),
@@ -575,28 +578,29 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
 
 export { shippedIntegrationManifests };
 
-function shippedConnectionText(entry: ShippedIntegrationRecord) {
+function shippedAssets(entry: ShippedIntegrationRecord) {
   return {
-    readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null),
+    iconDataUris: entry.iconDataUris,
+    connectionText: { readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null) },
   };
 }
 
-function shippedIntegrationDefinitions(home: string, override?: IntegrationProviderFactory, now?: () => Date): IntegrationDriverDefinition[] {
+function shippedIntegrationDefinitions(home: string, override?: IntegrationProviderFactory, now?: () => Date): IntegrationDefinition[] {
   const entries = readShippedIntegrations();
   if (override) {
-    const textByUuid = new Map(entries.map(entry => [entry.plugin_uuid, shippedConnectionText(entry)]));
+    const assets = new Map(entries.map(entry => [entry.plugin_uuid, shippedAssets(entry)]));
     return builtinIntegrationDrivers({
       provider: (integrationId: string) => (binding: IntegrationBinding) => override(integrationId, binding),
       now,
     }).map(definition => ({
       ...definition,
-      connectionText: textByUuid.get(definition.manifest.plugin_uuid) ?? definition.connectionText,
+      ...assets.get(definition.manifest.plugin_uuid),
     }));
   }
   const host = () => homeExtensionHost(home);
   return entries.map(entry => ({
     ...integrationCodeDefinition(entry.manifest, join(BUILTIN_PLUGINS_DIRECTORY, entry.plugin_uuid, "index.mjs"), { host }),
-    connectionText: shippedConnectionText(entry),
+    ...shippedAssets(entry),
   }));
 }
 
@@ -606,9 +610,9 @@ function builtinIntegrationDeclarationsStore(): IntegrationDeclarations {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
     for (const entry of readShippedIntegrations()) {
-      const source = builtinConnectorText(entry.manifest, shippedConnectionText(entry));
+      const source = builtinConnectorText(entry.manifest, shippedAssets(entry).connectionText);
       assertConnectorText(entry.manifest, source);
-      declarations.declare(entry.manifest, source);
+      declarations.declare(entry.manifest, source, entry.iconDataUris);
     }
     builtinDeclarations = declarations;
   }
@@ -621,7 +625,7 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
 }
 
 /** Keep successful enables in their original registry. Concurrent callers join one pass over the remaining drivers. */
-function homeRegistry(definitions: IntegrationDriverDefinition[], home?: string) {
+function homeRegistry(definitions: IntegrationDefinition[], home?: string) {
   const registry = new IntegrationRegistry({
     home, platform: HOST_CORE_CONNECTION_SERVICES,
     reserved: builtinIntegrationDeclarationsStore(),
@@ -631,7 +635,7 @@ function homeRegistry(definitions: IntegrationDriverDefinition[], home?: string)
   const load = () => {
     if (reading) return reading;
     reading = (async () => {
-      const failed: IntegrationDriverDefinition[] = [];
+      const failed: IntegrationDefinition[] = [];
       for (const definition of pending) {
         try { await registry.enable(definition); }
         catch (error) {

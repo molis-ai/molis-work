@@ -447,7 +447,7 @@ function integrationAttachments(home: string, partitionId: string, contribution:
           const now = recordFor(pluginId);
           return live() && now !== undefined && (permits ? permits(now, permission) : now.grants.includes(permission));
         };
-        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId, granted)) forget();
+        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged.localePacks, partitionId, granted, release.packaged.iconDataUris)) forget();
       } catch (error) {
         forget();
         throw error;

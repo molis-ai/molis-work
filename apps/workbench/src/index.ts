@@ -81,7 +81,6 @@ export {
 } from "./settings-address-params.js";
 export { renderMolisWorkCapabilitiesClientScript } from "./scripts/capabilities-client.js";
 export { writeCheckerFromFields, writeCheckerFieldsOf, writeCheckersAfter } from "./scripts/write-checkers.js";
-export { installConnectorMarks } from "./connector-marks.js";
 export { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 export { connectorSwitchLeft } from "./scripts/connector-replacement.js";
 export { renderMolisWorkKnowledgeClientScript } from "./settings-knowledge.js";

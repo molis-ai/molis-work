@@ -21,14 +21,8 @@ export interface IntegrationDrivers {
   readonly documents?: DocumentDriver;
   /** Public site readers supplied by a trusted host-driver bundle (C-10). */
   readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
-  /** The brand mark of a service, an SVG file's text: shown as an isolated image, on a light surface in either theme. */
-  readonly marks?: Readonly<Record<string, string>>;
   /** Official command-line clients, by service: the Host runs only their fixed commands. */
   readonly cli?: Readonly<Record<string, CliDriver>>;
-  /** The OAuth return addresses the services were registered under in their providers' consoles, kept byte for byte. */
-  readonly oauth_callback_aliases?: readonly OAuthCallbackAlias[];
-  /** MCP servers that run on this machine, by service. */
-  readonly local_mcp_servers?: Readonly<Record<string, LocalMcpServerDeclaration>>;
   /** A public-feed pull (`services.sourcePull` `public_feed`). */
   readonly public_feed?: () => PublicFeedDriver;
   /** Reads one source of a published research library at a pinned revision (`services.sourcePull.repository`). */
@@ -154,36 +148,6 @@ export interface CliApiBridge {
   args(url: URL): string[];
   /** The HTTP answer for what the client printed (`undefined` when it failed). */
   response(output: unknown): { status: number; body: unknown };
-}
-
-/** A registered OAuth return address; a project segment may lead it when `project`. A loopback name is the only `host` there is. */
-export interface OAuthCallbackAlias { readonly service: string; readonly path: string; readonly project: boolean; readonly host?: "localhost" }
-
-/** What a stdio server is started with: the connection's app credentials, the service origin, and a user token when it has one. */
-export interface LocalMcpLaunchInput { client_id: string; client_secret: string; origin: string; access_token?: string | null }
-export interface LocalMcpLaunch {
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  /** A fresh, empty directory made for this launch alone. */
-  cwd: string;
-  /** Removes `cwd`; call it once the child has been closed. Calling it again does nothing. */
-  cleanup(): void;
-}
-/** A stdio server the Host starts with its own Node: a package the Host depends on (so it is pinned), its entry, and the variables it needs. */
-export interface LocalMcpStdioDeclaration {
-  readonly package: string;
-  readonly entry: string;
-  readonly args: readonly string[];
-  environment(input: LocalMcpLaunchInput): Record<string, string>;
-}
-export interface LocalMcpServerDeclaration {
-  readonly endpoint: string;
-  /** Started by the Host as a child process for each use. */
-  readonly stdio?: LocalMcpStdioDeclaration;
-  /** Served by a local app at `endpoint` over plain HTTP on a loopback address; a requested https address uses the declared remote method. */
-  readonly loopback?: true;
-  readonly auth?: "none";
 }
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;

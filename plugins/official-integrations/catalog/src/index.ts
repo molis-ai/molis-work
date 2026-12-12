@@ -67,6 +67,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   return {
     service_id: connectorId,
+    ...(!spec.web_search ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
     title: connectorId === "wechat" || connectorId === "feishu" ? { key: connectorId + ".connection.title" } : spec.title,
     group_id: spec.group_id,
     summary: spec.summary,
@@ -74,7 +75,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     auth_kind: connectorId === "loom" ? "none" : connectorId === "notion" ? "oauth" : "token",
     // A connector with no token to paste (Loom) is reached through MCP only. A service that connects by OAuth declares its flow as data.
     auth: { methods: [...spec.token_label ? [{ kind: "token" as const, label: spec.token_label, placeholder: spec.token_placeholder }] : [],
-      ...oauth ? [oauth] : [], ...mcp ? [mcp] : !spec.token_label || connectorId === "feishu" || connectorId === "lark" ? [{ kind: "mcp" as const }] : []] },
+      ...oauth ? [oauth] : [], ...mcp ? [mcp] : []] },
     auth_help: spec.auth_help,
     capabilities: [
       { label: spec.inbound, fulfillment: feed || spec.web_search ? "live" : "unfulfilled" },
@@ -174,14 +175,13 @@ export function createCatalogIntegrationPlugin(input: {
 export { CATALOG_CONNECTORS, catalogConnectorIds, getCatalogSpec, isCatalogConnectorId } from "./catalog.js";
 export { setupLinksFor } from "./setup-links.js";
 export { officialMethodsFor, OFFICIAL_CONNECTOR_METHODS } from "./methods.js";
-export { CATALOG_OAUTH_CALLBACK_ALIASES, CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
+export { CATALOG_OAUTH_METHODS, catalogOAuthMethod } from "./oauth-methods.js";
 export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "./provider.js";
 export { CatalogLiveError } from "./http.js";
 export type { CatalogFetch } from "./types.js";
 export { readExternalDocument, externalDocumentErrors } from "./document-import.js";
 export type { CatalogWebResult } from "./types.js";
 export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
-export { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";
 
 // The services that came into the catalog's package (D5-07): GitHub, Gmail with its search scopes, and RSS.
 export * from "./services/github/index.js";

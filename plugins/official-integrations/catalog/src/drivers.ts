@@ -6,9 +6,6 @@ import { CATALOG_CONNECTORS } from "./catalog.js";
 import { CATALOG_CLI_DRIVERS } from "./cli-drivers.js";
 import { externalDocumentErrors, readExternalDocument, type ExternalDocumentSource } from "./document-import.js";
 import { createCatalogIntegrationPlugin } from "./index.js";
-import { CATALOG_MARKS } from "./marks.js";
-import { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";
-import { CATALOG_OAUTH_CALLBACK_ALIASES } from "./oauth-methods.js";
 import { catalogWhoami, createCatalogProvider } from "./provider.js";
 import type { CatalogConnectorSpec } from "./types.js";
 import { githubDrivers } from "./services/github/drivers.js";
@@ -50,8 +47,7 @@ const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ 
 
 /**
  * What the official integrations declare the Host does for their services (D3 A, D5-07: one package): their integrations, listed RSS,
- * GitHub, Gmail and then the catalog's own; their accounts and documents; their official CLIs and local MCP servers; their
- * OAuth return addresses; public-feed pulls, a published research library, and recent mail for onboarding.
+ * GitHub, Gmail and then the catalog's own; their accounts and documents; their official CLIs; public-feed pulls, a published research library, and recent mail for onboarding.
  */
 export const drivers: IntegrationDrivers = Object.freeze({
   integrations: ports => [
@@ -66,10 +62,7 @@ export const drivers: IntegrationDrivers = Object.freeze({
     read: ({ source, url }, ports) => readExternalDocument({ source: source as ExternalDocumentSource, url }, ports),
     refused: error => error instanceof ActionError && error.code === DOCUMENT_REFUSED,
   },
-  marks: disjoint<string>("mark", githubDrivers.marks, gmailDrivers.marks, CATALOG_MARKS, { lark: CATALOG_MARKS.feishu! }),
   cli: CATALOG_CLI_DRIVERS,
-  local_mcp_servers: CATALOG_LOCAL_MCP_SERVERS,
-  oauth_callback_aliases: [...gmailDrivers.oauth_callback_aliases, ...CATALOG_OAUTH_CALLBACK_ALIASES],
   public_feed: rssDrivers.public_feed,
   repository: githubDrivers.repository,
   mailbox: gmailDrivers.mailbox,

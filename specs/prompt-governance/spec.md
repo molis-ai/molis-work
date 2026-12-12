@@ -106,7 +106,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 ### 3.6 去重：基础正文 + 片段
 
-- 压缩、收尾核对：各一份平台基础正文，助理和 Coding 只各写自己的保留清单或字段段（注：按 2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)，`127-2` 先将两份压缩提示词合为单一英文平台基础正文＋角色侧重并与当时现役压缩适配器保持兼容，待 [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 替换 `prologue-compaction.ts` 时同 PR 原子切换为自然语言融合工作快照协议并删净 JSON 行号坐标协议）。
+- 压缩共用一份平台基础正文，助理和 Coding 只各写自己的保留清单或字段段（注：按 2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)，`127-2` 先将两份压缩提示词合为单一英文平台基础正文＋角色侧重并与当时现役压缩适配器保持兼容，待 [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 替换 `prologue-compaction.ts` 时同 PR 原子切换为自然语言融合工作快照协议并删净 JSON 行号坐标协议）。按[决定 84 R-03](../post-anticorruption-roadmap/reference/decisions.md#decision-84)，收尾核对 `ending-review` 留给 `62-4A` 退役。
 - Shelf：配方正文做成平台 Skill（见 3.14），公共前言只写一次；`combine.page` 和 `combine.full` 合成一条加篇幅参数。
 - 「项目资料用法」不再写在角色提示词里，做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。（原 `board-wait` 拆 Skill 条目已按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：113 已将全部任务板与等待规则收拢为 `agent-host` 唯一英文提示词，在本批登记为 `internal`；[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79) 新增的父子默认 `board-wait(all, settled)` 攒批与三类早醒规则同样并入该唯一 `internal` 提示词，不重复散落各角色。）
 - ~~Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段~~（已按[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：`Schedule` 收口为纯后台定时触发器，`125-4` 将整删 `schedule_conversation_turns`、`^IMPORTANT:` 与人用日程对话角色，本批不再为即将退役的 `schedule/src/reply.ts` 与 3 份角色提示词抽公共段或重迁）。
@@ -334,7 +334,7 @@ flowchart TB
 | P1 合同与包骨架 | 改 `model-prompts.ts`、`agent-definitions.ts` 合同（去版本、三类、单正文、`reply_language`、词条键）；建 `horizontal/prompts` 的登记、解析、哈希、`compose` 与模板参数 | 113 合入 |
 | P2 搬迁 | AgentDefinitions 的提示词部分与 Character 指令正文搬进新包；设置页、导入导出、同步改接新包；删旧表 | P1 |
 | P3 插件声明统一 | Manifest `prompts` 块与 `prompts/<id>.md`；删生成插件的 AST 读取；Shelf 改 `system:shelf` | P1 |
-| P4 英文化 | 84 对提示词合成一份英文正文；42 个系统技能转英文单份；回复语言改单模板，所有调用注入；角色内部名改英文 | P2、P3 |
+| P4 英文化 | 按现役登记和实际请求核对单份英文提示词、方法与系统技能。历史 84 对和 42 个技能用于对账。仅 `follow` 注入一次，`none` 不注入，职责用登记英文 | P2、P3 |
 | P5 补登记 | 3.7 全部条目；中文前缀逻辑；人设句；门禁扩面 | P1 |
 | P6 去重与不把关 | 3.5、3.6 | P4 |
 | P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；复核已于 `113-5` 删除的 `skill.ts` 硬挂载零残留；Character 接口就绪 | P4；与 114-1 衔接 |
@@ -361,7 +361,7 @@ flowchart TB
 | PRM-06 | 默认正文变了以后，已改写的提示词显示「默认有更新」，可对比、可恢复；改写后 Sessions 的建议缓存失效 |
 | PRM-07 | 提示词编辑、项目上手、Cognia 不再拒存或退回，只给提醒 |
 | PRM-08 | 平台代码不再拿译文前缀做逻辑判断；人设句不再出现中文名或机器 id（评审核对，不写源码正则测试） |
-| PRM-09 | 压缩、收尾核对各只有一份基础正文；Shelf 只有一份公共前言 |
+| PRM-09 | 压缩共用基础正文并保留角色侧重。Shelf 公共前言只注入一次，合并选项各自保留改写。收尾核对由 62-4A 退役 |
 | PRM-10 | 平台词典不写死插件名（交给别处继续除外，归 117-2），`apps/mcp`、`modules/local-collab/public` 与 SDK 的界面文案走词典，无新增二元语言分支；报错出口按编号 → 公共句 → 通用句；未引用的桌面词条由编译器拦，未引用词条与拼编号由翻译检查拦；按 §3.8 验收 |
 | PRM-11 | `AGENTS.md`、开发 Skill、开发手册是英文单份，与代码同批改完，没有过渡头注 |
 | PRM-12 | 官方、创作台生成和第三方插件用同一种方式声明提示词，设置页里看起来没有区别 |

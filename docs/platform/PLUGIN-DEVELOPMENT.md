@@ -420,7 +420,32 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 与 `agent.skills` 的区别：`agent.skills` 是插件自己的 Agent 用的方法；`methods` 给别的 Agent 用。
 - 装上以后进这个范围的技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.settings.set` 等），每项以唯一标识引用最新版正文（无多版本冻结；修改权由 `UnifiedPermissionService` 的 `asset:edit:skill:<id>` 控制）。默认关，本人在「设置 › 能力包」里选自动（助理、Coding 按适用条件自己选用，只把名称和说明放进每轮）或仅手动（只有本人点名那一轮用：助理里 `/`，Coding 里「选择方法」）。助理交活给 Coding 时，这一轮点名的技能随委派带过去。
 - 技能 `scripts/` 里的脚本今天不执行（[BL-skill-scripts-sandbox](../../specs/backlog/BL-skill-scripts-sandbox.md)）。
-- 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由用户确认。
+- 正文写步骤和边界，不要写死对象标识；需要改数据的步骤照常经 change-capability，由统一权限服务按实际操作决定授权或确认。
+
+<a id="skill-frontmatter"></a>
+### SKILL.md 文件头（127-2 与 70-10 的交接）
+
+以 [SDK 读取器](../../packages/plugin-sdk/src/skill-frontmatter.ts) 的 `skillDeclarationFromFrontmatter` 和 `skillFromFolder` 为准。文件头由两行 `---` 包围，每个字段占一行，列表写作 `[a, b]`。字段名用下划线。正文、引用和附件各只有一份。官方文件头里的模型文案和正文用英文，导入时保持作者原文。
+
+| 键 | 必选性与含义 |
+| --- | --- |
+| `name` | 必填。既是 `skill_id` 也是文件导入时的模型名，与技能目录同名。 |
+| `description` | 必填。告诉模型在什么情形下使用。 |
+| `applies_to` | 打包必填。适用于 `assistant`、已声明的场景或 `both`。仅在导入时可由用户选择补齐。原文已有则以原文为准。 |
+| `summary` | 可选。模型目录短说明，最长 300 个 UTF-16 单元。省略时从 description 生成目录摘要，原文保留。 |
+| `when_to_use` | 可选。适合的任务和触发条件。 |
+| `when_not_to_use` | 可选。不适用的情形。 |
+| `user_invocable` | 可选。布尔值，默认可由用户点名。 |
+| `argument_hint` | 可选。点名时提供哪些参数。 |
+| `native_only_reason` | 可选。只能在原环境运行的原因。 |
+| `tools` | 可选。使用的业务工具列表，缺省为空，不能获得额外权限。 |
+| `connector_categories` | 可选。方法所需的连接类别列表，缺省无要求。 |
+
+资源路径、字节数和摘要由打包器核对实际文件生成，`body` 由目录确定。不要另写一个文件头解析器。宿主读 Manifest，预览与表单共用 SDK 去文件头，原始方法正文完整保留。超过单次模型预算的材料分段取用。包体、单文件字节数与 UTF-8 检查照常执行。62-0 负责窗口 B 上游解析、内联和调用事件，接入时沿用这些键及行为。
+
+`skills.catalog.list` 默认给界面读当前语言的名称、用法和参数提示。`view: "model"` 取声明原文，保持同一安装、场景、开关和权限。插件在 `ui.locales` 提供 `<prefix>.skill.<skill_id>.name` 以及 `description`、`when-to-use`、`when-not-to-use`、`argument-hint`。请勿按语言打包方法正文。
+
+`agent.work_policies: true` 表示角色和委派角色使用宿主登记的五段可改写工作策略。宿主逐段解析，按完整主人和标识记录使用。插件无需复制它们，声明也不授予任务板或其他工具权限。
 
 ## 能力包：插件在里面怎样出现
 

@@ -200,7 +200,7 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
     const fenced = extractFencedMaterials(prompt);
     assert.ok(fenced);
     assert.equal(prompt, fenced.block);
-    assert.deepEqual(fenced.data, { text: source });
+    assert.deepEqual(fenced.data, { source: "text", text: source });
     return reply;
   });
   const { presentation: draft } = await f.bound.invoke(actions.create, {});

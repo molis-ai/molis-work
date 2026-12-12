@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -79,12 +80,18 @@ test("PPT sends the chosen text or document to the configured model and opens it
     const fenced = extractFencedMaterials(call.user);
     assert.ok(fenced);
     assert.equal(call.user, fenced.block);
-    assert.deepEqual(fenced.data, { text: usePage ? `# ${title}\n\n${markdown}` : pasted });
+    assert.deepEqual(fenced.data, { source: usePage ? "page" : "text", text: usePage ? `# ${title}\n\n${markdown}` : pasted });
     assert.ok(!boundaries.has(fenced.boundary));
     boundaries.add(fenced.boundary);
     const { tools } = JSON.parse(raw);
     assert.deepEqual(tools.map((item: { name: string }) => item.name), ["submit_answer"]);
     assert.deepEqual(new Set(tools[0].input_schema.required), new Set(["title", "slides"]));
-    assert.ok(!raw.includes("PRIVATE_DECK"));
+    assert.ok(!raw.includes("PRIVATE_DECK") && !raw.includes(document.id));
+    const calls = register.uses(key);
+    const notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === PPT_PLUGIN_ID);
+    assert.equal(calls.length, model!.requests.length);
+    assert.ok(calls[0]?.call_id);
+    assert.deepEqual(notices.map(row => row.call_id), calls.map(row => row.call_id));
+    assert.doesNotMatch(JSON.stringify([calls, notices]), /END_PPT_fake|週次報告|今週の実績|PRIVATE_DECK|fixture-local-model-key/u);
   }
 });

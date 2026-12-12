@@ -56,6 +56,20 @@ const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}`;
 // `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
 const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
 
+test("A5 C-10 a name that is no plugin's UUID cannot add a membership", async t => {
+  const home = await openTestHome(t), project = await home.createProject("One identity", [builtinPluginUuid("todo")]);
+  const judge = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
+  const available = async () => (await judge(callerIn(project.project_id), view("todo"))).available;
+  assert.equal(await available(), true);
+  await hide(home, project, builtinPluginUuid("todo"));
+  await assert.rejects(home.web.post(projectPlugins(project.project_id), {
+    plugin_id: "todo", expected_revision: await projectPluginRevision(home.web, project.project_id),
+  }), error => (error as { status: number }).status >= 400);
+  assert.equal(await available(), false);
+  await unhide(home, project, builtinPluginUuid("todo"));
+  assert.equal(await available(), true);
+});
+
 test("RAC-580 S-72 Shelf, a platform part, stays in reach whatever the project took out; the reach list holds no name of it", async t => {
   const home = await openTestHome(t, { catalogPolicy: false });
   const project = await home.createProject("Platform part", ["goals", "todo"].map(builtinPluginUuid));

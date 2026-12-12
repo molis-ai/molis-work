@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { openTestHome } from "./fixtures/test-home.js";
+import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
+import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
@@ -81,6 +85,62 @@ test("deleting the original leaves what was published, and a project's AI reads 
   const assistant = at(a, { audience: "agent", principal: { kind: "assistant" } });
   assert.match((await assistant.invoke(publishingActions.open, here)).file.data, /第一版正文/u);
   await assert.rejects(assistant.invoke(publishingActions.open, there), { code: "placement.reference_missing" });
-  await assert.rejects(assistant.invoke(publishingActions.publish, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, to_partition_ids: [a.project_id] }));
-  await assert.rejects(publish(a.project_id));
+  await assert.rejects(assistant.invoke(publishingActions.publish, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, to_partition_ids: [a.project_id] }), { code: "placement.publish_not_allowed" });
+  await assert.rejects(publish(a.project_id), { code: "pages.not_found" }, "there is nothing left to fix a new version of");
+});
+
+test("an installed package publishes the same way: large content whole, a new version, a copy, and a withdrawal", async t => {
+  const h = await openTestHome(t), project = await createPackageProject(h, "Notes");
+  await project.install(publishingBundle());
+  const space = await h.host.ensureWebCatalog(h.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: h.home }, async catalog => {
+    const personal = await catalog.ensurePersonalSpace();
+    catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: PACKAGE_PLUGIN_ID, actor_id: LOCAL_PERSON_ACTOR_ID });
+    return personal;
+  });
+  const personalRef = molisWorkHostProjectReference({ databasePath: space.database_path, projectId: PERSONAL_SPACE_PROJECT_ID });
+  const projectRef = await testProjectReference(h.host, h.home)(project.project_id);
+  const person = await h.host.localPersonContext(projectRef);
+  const permissions = [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...packageNotePermissions])];
+  const notes = (ref: typeof personalRef) => (capability_id: string, input: object) => h.host.actionClient(ref).invoke({ ...person, project_id: ref.project_id, permissions }, { capability_id, provider_id: PACKAGE_PLUGIN_ID }, input);
+  const me = bindActionClient(h.host.homeActionClient(), () => ({ ...person, project_id: null, permissions }));
+  const publish = () => me.invoke(publishingActions.publish, { subject: { kind: PACKAGE_NOTE_KIND, id: "note-1" }, to_partition_ids: [project.project_id] });
+
+  const long = "长".repeat(150_000) + "完";
+  await notes(personalRef)(packageNotes.save, { id: "note-1", text: long });
+  const first = await publish();
+  assert.deepEqual(first.targets.map(target => target.error_code), [null]);
+  const here = { project_id: project.project_id, reference_id: first.targets[0]!.reference_id! };
+  const opened = await me.invoke(publishingActions.open, here);
+  assert.deepEqual([opened.generic, opened.file.data === long], [false, true], "more than 256 KiB is read whole");
+  await notes(personalRef)(packageNotes.save, { id: "note-1", text: "第二版" });
+  const second = await publish();
+  assert.equal((await me.invoke(publishingActions.reference, here)).reference.state, "newer_available");
+  await me.invoke(publishingActions.choose, { ...here, version_uuid: second.publication.version.asset_uuid });
+  for (let again = 0; again < 2; again += 1) await me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-1" });
+  assert.deepEqual(await notes(projectRef)(packageNotes.list, {}), [{ id: "copy-1", text: "第二版" }]);
+
+  // Turned off in the project, what was published still opens, as it was kept.
+  await project.disable(PACKAGE_PLUGIN_ID);
+  const plain = await me.invoke(publishingActions.open, here);
+  assert.deepEqual([plain.generic, plain.file.data], [true, '{"text":"第二版"}']);
+  await assert.rejects(me.invoke(publishingActions.saveCopy, { ...here, request_id: "copy-2" }), { code: "placement.publish_plugin_off" });
+  await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid });
+  await assert.rejects(me.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
+  assert.equal((await me.invoke(publishingActions.open, { ...here, version_uuid: first.publication.version.asset_uuid })).file.data.length, JSON.stringify({ text: long }).length, "the other version stays");
+});
+
+test("what the Assistant publishes is told to the person, with the project by name", async t => {
+  const { home, host, a, me, subject } = await fixture(t);
+  const person = await host.localPersonContext(a), personal = { kind: "partition" as const, partitionId: PERSONAL_SPACE_PROJECT_ID };
+  const assistant = { ...person, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "agent" as const, principal: { kind: "assistant" as const }, beforeEffect: async () => {} };
+  const publish = () => host.placement!.publishing.publish(assistant, { subject, to_partition_ids: [a.project_id] });
+  await assert.rejects(publish(), { code: "placement.publish_not_allowed" });
+  await host.permissions!.service.patchToggle(person, { scope: personal, subjectKey: "assistant", capability: capability.spacePush(a.project_id), enabled: true });
+  const sent = await publish();
+  assert.deepEqual(sent.targets.map(target => target.error_code), [null]);
+  assert.equal((await me.invoke(publishingActions.references, { project_id: a.project_id })).references.length, 1);
+  const told = () => { const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME); try { return new AssistantStore(db).openNotices(LOCAL_PERSON_ACTOR_ID); } finally { db.close(); } };
+  for (let wait = 0; wait < 50 && !told().length; wait += 1) await new Promise(resolve => setTimeout(resolve, 20));
+  const [notice] = told();
+  assert.deepEqual(notice!.text, { owner: "workbench", key: "workbench.assistant-notice.published", args: [{ name: "title", kind: "text", text: "方案" }, { name: "project", kind: "text", text: "Project A" }] });
 });

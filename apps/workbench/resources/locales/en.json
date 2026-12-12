@@ -1738,6 +1738,7 @@
         "other": "{count} plugin notifications to check"
       }
     },
+    "workbench.assistant-notice.published": "The Assistant published “{title}” to “{project}”",
     "workbench.assistant-notice.reminder": "Reminder from {source} at {at}: {title}",
     "workbench.assistant-notice.reminder-interrupted": "Task interrupted in {source} at {at}: {title}",
     "workbench.assistant-notice.reminder-interrupted-missed": "Missed reminder from {source} at {at} — task interrupted: {title}",

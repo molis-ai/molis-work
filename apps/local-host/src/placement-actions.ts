@@ -48,6 +48,7 @@ export interface PlacementHost {
  */
 import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.js";
 import { carryKeptVersions } from "./kept-version-carry.js";
+import { raisePublishedNotices } from "./assistant/assistant-publishing-notices.js";
 import { hostLog } from "./host-log.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived } from "./publishing-record.js";
@@ -126,6 +127,8 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
         .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,
           detail: { version_uuid: publication.version.asset_uuid, projects: partitionIds.length } });
+      void servicePorts.spaces().then(spaces => raisePublishedNotices(ports.homeDirectory, { version_uuid: publication.version.asset_uuid, title: publication.version.snapshot.title },
+        spaces.filter(space => partitionIds.includes(space.project_id)))).catch((error: unknown) => hostLog.warn("placement", "published_notice_failed", error));
     } });
   // The same for a publishing cut short here, or one another of the person's devices recorded: one pass at a time, again after a while.
   const canPublish = () => !closed && hasPersonalLibrary(ports.homeDirectory);

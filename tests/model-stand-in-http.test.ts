@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
-import { composeInstructedPrompt, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { KNOWLEDGE_ORGANIZE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
+import { agentBodyIn, composeInstructedPrompt, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { openTestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -20,7 +21,8 @@ test("the model stand-in recognizes the Home's complete knowledge request, but c
   };
 
   // The actual Host/SDK uses one user text; Anthropic caching wraps it in one text block. The E2E also exercises the real organizer.
-  for (const content of [prompt, [{ type: "text", text: prompt, cache_control: { type: "ephemeral" } }]]) {
+  const english = composeInstructedPrompt(agentBodyIn(KNOWLEDGE_ORGANIZE, "en"), fencedMaterials(material, "fixture-nonce"));
+  for (const content of [prompt, english, [{ type: "text", text: prompt, cache_control: { type: "ephemeral" } }]]) {
     const result = await request([{ role: "user", content }]);
     assert.equal(result.status, 200);
     assert.equal(JSON.parse(result.body.choices![0]!.message.content).title, material.title);

@@ -1,5 +1,5 @@
-import { createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createActionDefinition, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // Goals' actions as Coding calls them (PG-111): by id and version, with the fields Coding reads. What a Goal is belongs to Goals;
 // `tests/goals-contract-ownership.test.ts` holds each handle here to the action Goals registers, so a change there shows up as a red test.
@@ -9,18 +9,19 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
  * declares for that (`goals:read`, `goals:write`). It is not Goals' contract: the Host resolves the registered action from the id and
  * version, and runs that action's own schema, audience and permission checks, so nothing here is checked in its place.
  */
-function consumed<Input, Output>(capability_id: string, operation: ActionShape): ActionDefinition<Input, Output> {
-  return createActionDefinition<Input, Output>(capability_id, operation, { title: capability_id, description: `Goals action ${capability_id}, called by Coding`,
-    audiences: ["plugin"], subject_kinds: ["goal"], input_schema: { type: "object" },
+const consumed = <O>() => <const S extends ActionSchema>(capability_id: string, operation: ActionShape, input_schema: S) =>
+  createActionDefinition<InferActionInput<S>, O>(capability_id, operation, { title: capability_id, description: `Goals action ${capability_id}, called by Coding`,
+    audiences: ["plugin"], subject_kinds: ["goal"], input_schema,
     permissions: [operation === "query" ? "goals:read" : "goals:write"] });
-}
 
+const text = { type: "string" } as const;
+const goal = object({ goal_id: text });
 export const GOALS_ACTIONS = {
-  list: consumed<{ limit: number; after_cursor?: string }, GoalDirectoryFacts>("goals.list", "query"),
-  contract: consumed<{ goal_id: string }, { goal: GoalFacts | null }>("goals.contract.read", "query"),
-  state: consumed<{ goal_id: string }, GoalStateFacts & { observed_event_cursor: number }>("goals.state.read", "query"),
-  progress: consumed<Record<string, unknown>, { event_id: string; replayed: boolean }>("goals.progress.record", "local_write"),
-  receipt: consumed<{ goal_id: string; idempotency_key: string }, { event_id: string; replayed: boolean } | null>("goals.progress.receipt", "query"),
+  list: consumed<GoalDirectoryFacts>()("goals.list", "query", object({ limit: { type: "number" }, after_cursor: text }, ["limit"])),
+  contract: consumed<{ goal: GoalFacts | null }>()("goals.contract.read", "query", goal),
+  state: consumed<GoalStateFacts & { observed_event_cursor: number }>()("goals.state.read", "query", goal),
+  progress: consumed<{ event_id: string; replayed: boolean }>()("goals.progress.record", "local_write", { type: "object" }),
+  receipt: consumed<{ event_id: string; replayed: boolean } | null>()("goals.progress.receipt", "query", object({ goal_id: text, idempotency_key: text })),
 };
 
 /** One page of the project's Goals: the ids and titles Coding shows, and where the next page starts. */

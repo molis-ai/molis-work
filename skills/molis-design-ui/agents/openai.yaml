@@ -1,0 +1,4 @@
+interface:
+  display_name: "Molis Work Interface Design"
+  short_description: "Design and test Molis Work screens and interactions"
+  default_prompt: "Use $molis-design-ui to improve the task flow, hierarchy and narrow-pane behavior on this Molis Work screen."

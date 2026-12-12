@@ -67,8 +67,8 @@
   .order-row{display:block}
   .order-open{grid-template-columns:auto 1fr;padding:12px 14px;width:100%}
   .order-title{grid-column:1/-1;grid-row:2}
-  .order-state{max-width:none}
-  .order-state small{display:inline;margin-right:8px}
+  .order-state{max-width:none;overflow-wrap:anywhere}
+  .order-state small{display:inline;margin-left:8px}
   .order-prs{justify-content:flex-start;padding:0 14px 12px}
   .order-prs a{padding:6px 9px}
 }
@@ -86,8 +86,9 @@
   .in-order #views button{flex:1;justify-content:center;padding:6px 3px}
   .in-order .search{width:100%;box-sizing:border-box}
 }
-.order-summary,.order-tip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);margin:10px 0}
+.order-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--muted);margin:10px 0}
 .order-summary a{color:var(--action)}
+.order-check{line-height:1.6;margin:10px 0;overflow-wrap:anywhere}
 .in-order .inner>h3:focus{outline:none}
 .order-links{margin:15px 0}
 .order-links>div{max-height:160px;overflow:auto}

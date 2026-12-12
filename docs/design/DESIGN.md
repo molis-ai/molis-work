@@ -1,0 +1,143 @@
+# Molis Work design guide
+
+**Find the work. Read what changed. Take the next step.** Aim for a quiet, modern workspace with the clarity of Coss or Orca. Let content set the pace. A long reading session, a fast decision and a careful edit each deserve a different layout.
+
+[Choose a layout](#composition) · [Choose components](#components) · [Color and depth](#appearance) · [Interaction and recovery](#interaction) · [Workbench and plugin flows](#surfaces) · [Verify a change](#verification)
+
+**What to keep.** Preserve agreed behavior, accessible interaction, permissions and the person's data. Confirm them against [product decisions](../../specs/post-anticorruption-roadmap/reference/decisions.md) and the relevant task. The [SDK](../../packages/plugin-sdk/src/ui.ts) defines component behavior and [design resources](../../packages/design-system/resources) supply the active theme and density.
+
+**What to adapt.** Choose the layout, hierarchy and level of detail for the work at hand. The catalog shows options. Compare alternatives by whether people can find the subject, understand its state and finish the task, including on a narrow screen or after a failure.
+
+## Composition
+
+### Start with the activity
+
+Decide what people came to see, what they need to change and where they should land afterwards. For a redesign, compare the same realistic content, state and viewport before changing the styling.
+
+| Activity | Starting point | When to change the layout |
+| --- | --- | --- |
+| Scan tasks | Lead with names, align dates and surface the next decision in place | For comparing several properties across records, use a real table with headers, sorting and selection as needed |
+| Follow progress | Let events, evidence and results read in sequence. Put actions beside the event that needs them | For comparing revisions, show the two versions or an inline diff |
+| Read or annotate | Give the text a comfortable measure. Move provenance and tools to the edges | Keep a list beside the article for frequent switching. On a narrow pane, move between list and article |
+| Change a preference | Show the current value. Toggle a simple choice directly. Reveal related choices and preview their effect nearby | Use a labeled form when several dependent values need validation or one save |
+| Write | Make the title or body directly editable. Keep materials close to the input | For structured records, give fields visible labels, units and errors in context |
+| Understand data | Show connections on a canvas, change over time on a line, comparisons on a common scale | A single total may only need a number and unit. Offer details for precise inspection |
+
+### One sheet, one lead, one continuous path
+
+1. **Group by proximity.** Leave more space between groups than within them. A single group heading often does the work of several boxes.
+2. **Pick a lead.** Give the current subject the strongest type. A reading surface may need no primary action at all.
+3. **Align what people compare.** A task list can share an axis for names and another for dates. Its state, name, key fact and time can sit on one line when they fit. Omit empty slots and keep the full title accessible.
+4. **Say each fact once.** Remove repeated labels and obvious defaults. Keep explanations close to the decision that needs them.
+5. **Give color a job.** Use emphasis where it changes what people do next. Keep healthy background activity quiet.
+6. **Reveal tools in context.** Keep essential actions discoverable. Make occasional actions available on hover, keyboard focus and touch.
+7. **Preserve position.** Open an object, change it and return to the same group, filters and scroll position. Make its new place clear if it moved.
+8. **Use depth sparingly.** Treat a file in a conversation or a decision with its own actions as a distinct object. Ordinary rows can sit directly on the page.
+
+With six tasks, for example, lead with 「确认周五的发布说明」. Show the change summary and 「确认发布」 on the one item awaiting a decision. Keep the other five easy to scan. After the action, show the outcome and let the person continue without finding the list again. If the next task compares three quotes, switch to an aligned table inside that detail. Keep the eventual recipient, chosen quote and send action together. The same flow can use a list, a table and a decision without making the whole page a form.
+
+When revisiting an existing page, keep its agreed interactions until the owning task changes them. A catalog example can inform a redesign without committing every other page to the same layout.
+
+The [composition examples](../../tooling/design-board/src/catalog-composition.ts) use a reference budget per screen of 4 framed boxes, 10 shadows, 12 buttons, 420 characters, 5 text colors and 4 type sizes. Compare the same content at the same width. A higher count invites a look at repetition. Keep the detail needed for a comparison or an informed decision. Counts alone never block a merge.
+
+## Components
+
+| Intention | Shared behavior and choice of control |
+| --- | --- |
+| Act | At most one `primary` per visual plane. [`renderButton`](../../packages/plugin-sdk/src/ui/button.ts) defaults to it, so choose variants explicitly. Use `ghost` for quiet tools, `secondary` for a clearly separate action, a real link for navigation, and a named danger action for destruction |
+| Switch or select | A short set of mutually exclusive views can use a segmented control. Use a switch for an independent on/off value. Show selection with text, a check or position. Let people clear filters and leave multi-select without losing focus |
+| Inspect or edit | Start from readable content. A single property can open in place. Longer edits can use a detail area. Keep the save scope clear and pair actions within that scope. A placeholder cannot replace a field label |
+| Identify state | Use the owner's [state](../../packages/contracts/src/platform/ui-state-rings.ts) with `renderStateRing` or `renderStatusMark` and an accessible name. Reserve tags for distinctions that affect scanning or action. Leave dates and sources as text. Never invent progress |
+| Open a temporary layer | Anchor a menu to its trigger. Keep the source visible for a contextual edit. Use a modal when the person must decide before returning. Keep a way out and restore focus |
+
+**Reuse behavior, compose freely.** Check the [SDK primitives](../../packages/plugin-sdk/src/ui) and [catalog](../../tooling/design-board/README.md) for the behavior first. Recompose them when the layout gets in the way. Extend a shared part when the missing behavior belongs there. A specialized editor, canvas or timeline can own its layout and gestures. Keep common controls, themes, keyboard access and focus consistent. These are design recommendations for third-party authors. A custom layout alone is never a reason to reject a plugin at install or runtime. Add reusable variants to the catalog. A single business layout can stay local. When a shared part gets in the way, describe the missing behavior and show a working alternative. Avoid forcing the task into an ill-fitting component.
+
+Use semantic buttons, links, labels and inputs with shared `mw-*` treatment. Use `mw-menu` for choices and themed date, color and range controls. A hidden native select or file input can hold the value. Keep native dialog semantics with product styling. Use host dialogs in place of `window.alert`, `window.confirm` and `window.prompt`. See the [craft requirements](../../specs/ui-craft-floor/spec.md).
+
+### Tables and cards
+
+- **Tables** work when people compare the same facts across items. Give names room, keep dates aligned and right-align tabular figures with their units. Show missing values distinctly from zero. Keep headers aligned with cells and let only the table scroll sideways. After an edit, check the value on reopening the same row. Counts must describe the visible scope.
+- **Cards** suit an independent object with its own context, such as an attachment, a source preview or an approval. Show what it is, why it matters now and the relevant action. Reveal details on demand without hiding consequences. Keep a single action path when a compact card opens a fuller version.
+- **Specialized tools** can keep their own structure. In a diff, show changes and context and make the selected scope match the write. In a canvas, preserve position and selection, label nodes by their purpose and keep a keyboard route to edit them. Pair a slider with precise input only for a genuinely continuous value. See [surface scenarios](../../specs/product-experience-polish/spec.md#surface-composition-acceptance) for task-specific checks.
+
+### Data charts
+
+Name the subject, period and unit. Let a finding lead when the data supports it. Start with one scale and one ink. Highlight a comparison, exception or current period with labels or marks as well as color. Match legend entries to their readings. Name the denominator for shares. Multiple answers may overlap, so use independent bars when they do. Label the reference and observed values for an exception. Keep gaps distinct from zero. A total alone cannot establish a trend. Offer readable values on focus and touch as well as hover, with a text summary. Check what the caller must add to the [chart renderers](../../packages/plugin-sdk/src/ui/charts.ts) for that particular interaction.
+
+## Appearance
+
+### Where an edge earns its place
+
+Remove a line and look again. If the groups still read clearly and the action is easy to find, keep the space. If people lose the input boundary, a row relationship, a layer edge or the keyboard focus, make it visible. A search field inside a toolbar should read as one control, even if several elements implement it.
+
+| Level | What to draw |
+| --- | --- |
+| Paper | Place content on `--paper` above `--page` and `--nav-bg`. Where dense rows need a divider, start a `--line` hairline on the text axis |
+| Well | Set a related group back with `--surface-soft` or `--rail`. A `.mw-well` needs no inner frame or shadow |
+| Current | Mark selection with `--nav-active`. Reserve `--amber` and `--amber-soft` for a decision, approval, question or urgent attention that needs the person. Keep it legible when the window loses focus |
+| Floating | Use shared elevation for temporary layers. Menus, dialogs and popovers use `--lift-3`. In dark themes `--edge-highlight` helps surfaces separate. Avoid stacked strokes, glow and colored shadows |
+
+**Shared control defaults.** `--action` marks the primary action. Shared secondary buttons and standard inputs keep their paper fill, 1px `--control-border` and subtle depth. Icon-only ghost tools can rest bare. A text ghost button retains a fine edge. A writing surface can use a caret and focus line. Hover changes tone without lifting the row.
+
+**Palette.** Use semantic roles across light and dark themes. The workbench defaults to `soft-workbench`. The catalog initially previews `pure-studio` and can follow the current workbench skin. Also check `warm-atelier` and `folio` for shared changes. Inspect values on the palette board, reference variables in CSS. Keep hardcoded colors, custom plugin identity colors and local dark overrides out of page CSS. Let the shared object renderer handle owner tiles and bands. `--accent` carries focus, links and ongoing work. Green signals completion, red an error or destructive action. Always provide another cue. Check normal text at 4.5:1 or better on its actual background, plus focus, selection and disabled legibility.
+
+**Type and shape.** Use the active font scheme and its body, control and title weights. Keep CJK body tracking at zero and `text-autospace: normal`. Use native Japanese stacks for `:lang(ja)` and `.mw-num` for aligned figures. Use shared Lucide action icons in the surrounding ink, with accessible names for icon buttons. Choose `--r-tag`, `--r-control`, `--r-row` and `--r-sheet` by role. Keep status tags compact with small corners. Let the active density size desktop controls. Let rows grow with their content.
+
+## Interaction
+
+**Keep the target steady.** Updates, counts and streaming text must leave the control under the pointer in place. Provide a keyboard route for drag actions. Preview file acceptance using the actual allowed formats. Warn before release when a mismatch is certain, defer unknown types until drop and report mixed results individually.
+
+**Protect the edit.** Update in place. Preserve selection, scroll, focus, in-progress input and drafts through refresh. Restore drafts after a language change or reload. Never flash another account's or project's content. Send chat and comments on Enter, insert a line on Shift+Enter and respect IME composition, including candidate confirmation. Keep the agreed ⌘/Ctrl+Enter shortcut for editing dialogs. Preserve the person's text in storage, transmission and display, with only optional outer trimming. Keep generated titles separate and editable.
+
+| State | Result people can see and act on |
+| --- | --- |
+| Empty, filtered, unavailable | Offer a real first action, a way to clear filters or a retry respectively. Explain missing access. Mark stale offline content |
+| Saving | Acknowledge the action immediately. Use [`molisBusy`](../../packages/design-system/src/browser/feedback.ts) on the affected action. It delays the spinner for short writes. Prevent duplicate submission, keep the rest usable and distinguish saved from saving |
+| Reversible change | Apply directly. Offer Undo when restoration is real, then verify it restores the original object |
+| Irreversible or external action | Show the target, destination and impact. Keep required confirmation, with Cancel on the left and the specific action on the right. Use danger treatment for destructive actions. Cancellation writes nothing. For file approval keep the [complete change review](../system/SECURITY-INVARIANTS.md) available |
+| Failure or partial success | Preserve the draft and any successful results. Identify what remains. Retry only unfinished work. Resolve uncertain external outcomes before resending |
+| Assistant activity | Identify the current object, relevant material and what the person can interrupt or decide. Distinguish accepted, running, waiting, generated and adopted. Recover from actual state after interruption, timeout or reopening. Keep usable results and a way to continue |
+
+### Motion
+
+Give each change one legible response. Let a menu open from its trigger, a selection slide to its new position and back navigation preserve direction. Interrupt a transition when the person changes course. Avoid replaying page entrances as text arrives. Use `transform` and `opacity` for movement and reveal with `--dur-hover`, `--dur-move`, `--dur-arrive` and `--ease-quint`. Reserve `--ease-spring` for small marks no larger than 32px on either axis. A trigger opening a layer stays still. Respect `prefers-reduced-motion` and keep the outcome visible without motion.
+
+### Focus and accessibility
+
+Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focus-stroke` clear of clipping and overlays. Support Escape for dismissal, contain focus in modal dialogs and return it to the trigger or a sensible neighbor. Reflect real state through appropriate names, `aria-pressed`, `aria-expanded`, `aria-busy` and `role="status"`. Explain a disabled action when the remedy is unclear.
+
+**Touch windows.** Coarse-pointer and touch viewports use a 44px target floor ([tests/touch-targets.e2e.test.ts](../../tests/touch-targets.e2e.test.ts)).
+
+In a touch window the Assistant's composer stays reachable and holds on the line from 320px. Secondary controls fold behind 更多 when the composer is narrower than 480px.
+
+**Exception: the desktop window's chrome.** In a fine-pointer window the titlebar, tabs and compact chrome keep desktop dimensions because touch sizing goes by the input, not by the width.
+
+### Copy
+
+Keep copy warm, restrained, precise, neutral and discreet about internal details. Distinguish stopping from undoing, disabling from deleting and an unknown outcome from failure. Keep raw diagnostic codes in diagnostics. Use the person's words for the object and a specific verb for the action. Prefer 「保存筛选」 or 「删除来源」 over 「确定」. If a failed edit is actually preserved, say 「还没保存。修改还在这里，可以重试。」 Remove duplicate headings and explanatory labels. Keep architecture terms out of everyday screens. Familiar developer terms such as Git and MCP belong on technical surfaces. See the [glossary](../system/GLOSSARY.md).
+
+Support Chinese, English and Japanese. Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence case, US spelling and “turn” in English, and natural です・ます in Japanese. Format numbers, dates and lists for the active locale. Keep the user's language intact. See [localization mechanics](../../skills/molis-plugin-dev/text-and-appearance.md).
+
+## Surfaces
+
+**Size each part where it lives.** A 600px plugin pane inside a wide desktop window can show one side of its list and detail while the host still shows a three-part work line. The pane reads its container. The host reads the window.
+
+**Give scrolling an owner.** The workbench shell stays in its window. Keep the title and tools reachable while the list, editor or document scrolls. Let intermediate containers shrink so the content can overflow. In an embedded preview on a longer page, hand scrolling back to the parent at the boundary. A modal keeps its background still. Test from inside the controls, preview and sidebar in both directions and reach the last action.
+
+| Surface | Product relationship to keep |
+| --- | --- |
+| Home and navigation | Let the person's layout lead back to their work. The top strip holds project and work selection, tabs, new tab, side panel and split controls. Tabs, panes, selected rows and content agree on the current object. Avoid duplicate navigation in split panes. Keep window controls and drag regions separate. See [product flows](../../specs/product-flow-governance/spec.md) |
+| Creation and editing | Respect [product-specific placements](../../PRODUCT.md#brand-commitments). Create a Goal or choose Frame content in a centered dialog. Edit relationships and handoffs against the right edge of settings. Keep spatial nodes as real objects on a canvas. These placements apply to those flows only |
+| Work line · 事项线 | Follow [the work line spec](../../specs/work-line/spec.md), section 16, for the window breakpoints. On wide screens the centered composer grows upward between the account and pending stack. On narrow screens, keep pending work reachable inside the composer. Keep steps, files and receipts attached to their event. Show pending decisions without taking focus. Keep the question, consequences, answer and follow-up together |
+| Settings | Standalone and overlay settings share [the same sections and rows](../../specs/screen-polish/p5-settings.md). Distinguish global and project scope, title each section outside a single shared group and reveal details where needed. Avoid a box for each row. Use `renderSettingsSection`, `renderSettingRow` and `renderObjectRow` for this pattern. Management views that browse objects can keep their list and detail relationship. Check [navigation](../../apps/workbench/src/settings-navigation.ts) for current categories |
+| List and detail | Use `focus` to work on one thing, `split` for frequent comparison. [`renderListDetailStage`](../../packages/plugin-sdk/src/ui/list-stage.ts) supplies the structure. Its [container rules](../../packages/design-system/src/styles/list-stage.ts) show one side when space runs out. Wire navigation, tab state, selection and return in the caller |
+| Feed | Keep list and reader connected. Let selection open an article. Reading and deciding where it goes are separate actions. Keep source settings and previews close to their source, disclose any real effects and preserve a way back on narrow screens |
+| Shelf | Keep the DropAgent interaction between materials, results and clipboard. Use the shared theme and controls. Keep file actions close to their target and preserve selection as content updates. See [Shelf integration](../../modules/shelf/SURFACE.md) |
+| Plugin Studio | Let people move between the conversation and the work. Separate samples, live builds, trials and installed data. Preserve record bindings through layout changes and edits through failure. Check [Studio capabilities](../../horizontal/plugin-studio/README.md) before using a historical prototype |
+
+## Verification
+
+1. **Match the deliverable.** For a major interaction, try a working high-fidelity slice with realistic content first. For a narrow fix, reproduce the affected state directly. Label simulated actions and fixture data. [Prototype kit](kit/README.md) · [Design explorations](README.md)
+2. **Check the owner.** Before changing a shared part, inspect `/__ui/catalog` in developer mode. Try `?chapter=composition`, `?chapter=language#palette` and `?chapter=shell#work-line`. [Design system](../../packages/design-system/README.md) owns shared styles. [Plugin views](../../skills/molis-plugin-dev/ui.md) use the SDK and host bridge. Production code must remain independent of catalog code. For changes spanning [batch 91](../../specs/post-anticorruption-roadmap/reference/batches/91.md) or [91B](../../specs/post-anticorruption-roadmap/reference/batches/91b.md), check the relevant task and the current implementation separately.
+3. **Exercise the path.** Find the object, act, cancel or fail, recover, leave and return. Check relevant locales, long text, empty states, light and dark themes, density, keyboard and touch. Test where the layout actually changes, including short windows when scrolling matters. Inspect all four skins for shared materials. Use an isolated test environment. Report engineering results, sample behavior, actual product observations and personal acceptance separately.
+4. **Update once.** Keep common design guidance here, examples on the [catalog](../../tooling/design-board/README.md), exact values in resources and business behavior in its spec. Skills describe how to find, implement and check these choices. For a blocking finding, identify the broken requirement or the step a person cannot complete. Record stylistic preferences as suggestions.

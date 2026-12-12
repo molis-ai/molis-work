@@ -17,9 +17,9 @@
 
 ---
 
-## 二、要解决的问题与与现有动效的分工
+## 二、要解决的问题与现有动效的分工
 
-现有 [craft-finish.ts](../../packages/design-system/src/styles/craft-finish.ts) 与 [motion-and-feedback.md](../../skills/molis-design-ui/motion-and-feedback.md) 已有 `molisCraft` 五大动作（`carry`、`land`、`turn`、`ask`、`celebrate`）和 `molisReflow`，但它们全部局限在**同一文档内或单点状态提示**，缺少跨越主工作区、二叉树分屏、`srcdoc` 插件 iframe、右侧栏、顶栏与底栏的空间因果连接。用户在把条目加入置物架、点对话产物去右侧栏阅览、跨插件搬运对象、中键后台开标签、或观察个人助理跨插件取用/写入数据时，只能靠一条短暂 Toast 去猜「东西去哪了 / 助理刚才动了哪里」。
+现有 [craft-finish.ts](../../packages/design-system/src/styles/craft-finish.ts) 与 [动效](../../docs/design/DESIGN.md#motion) 已有 `molisCraft` 五大动作（`carry`、`land`、`turn`、`ask`、`celebrate`）和 `molisReflow`，但它们全部局限在**同一文档内或单点状态提示**，缺少跨越主工作区、二叉树分屏、`srcdoc` 插件 iframe、右侧栏、顶栏与底栏的空间因果连接。用户在把条目加入置物架、点对话产物去右侧栏阅览、跨插件搬运对象、中键后台开标签、或观察个人助理跨插件取用/写入数据时，只能靠一条短暂 Toast 去猜「东西去哪了 / 助理刚才动了哪里」。
 
 `molisCraft.transfer` 补齐这一缺口，成为 `molisCraft` 的第 7 个标准原语：
 
@@ -244,7 +244,7 @@ export type UiTransferAnchor =
 | **STF-11** | **批量叠堆合并与并发上限**：多选批量操作或 `250ms` 内同源同目标高频事件自动合并为带叠影与 `+N` 徽标的单束飞行；全局同屏并发硬封顶 4 束，超额优雅降级为落点承接，连续快速操作零掉帧、零阻塞、零孤儿 DOM 节点。 |
 | **STF-12** | **无障碍、减动效与自动化零干扰**：`prefers-reduced-motion: reduce`、`html[data-craft-still]`、`navigator.webdriver === true` 下跳过飞行帧并即刻结算；飞跃层永久 `aria-hidden="true"` + `pointer-events: none`，不抢焦点、不影响键盘与 E2E 几何测量。 |
 | **STF-13** | **首屏体积与门禁守卫**：`pnpm page-assets:check`、`tests/soft-workbench-refinement.test.ts` 与 `tests/dom-events-contract.test.ts` 全部通过（已按[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-10 移除已退役的 `scripts/gates/first-screen.mjs` 引用）；新增客户端体积符合预算（不突破 `10 KB` 红线）。 |
-| **STF-14** | **文档、Skill 与示例同步**：同步更新 [DESIGN.md](../../DESIGN.md)、[motion-and-feedback.md](../../skills/molis-design-ui/motion-and-feedback.md)、[flows-and-plugins.md](../../skills/molis-design-ui/flows-and-plugins.md)、[UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、`skills/molis-plugin-dev/`、`examples/plugin-sample` 与 Plugin Studio `Advanced Settings` 软指引（若 `127-5` 已合入则按英文单份落盘）。 |
+| **STF-14** | **文档、Skill 与示例同步**：同步更新设计指南的[动效](../../docs/design/DESIGN.md#motion)与[跨页面交互](../../docs/design/DESIGN.md#surfaces)、[设计 Skill](../../skills/molis-design-ui/SKILL.md)、[UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、`skills/molis-plugin-dev/`、`examples/plugin-sample` 与 Plugin Studio `Advanced Settings` 软指引（若 `127-5` 已合入则按英文单份落盘）。 |
 | **STF-15** | **全场景隔离真页实操验收 `[人工]`**：在隔离 `MOLIS_WORK_HOME` 下，覆盖浅/深色、中/英/日三语、`1440px`/`680px`/`390px` 三断点，实测置物架收纳、对话→右侧栏、跨插件搬运、中键后台开标签、第三方/创作台 `srcdoc` 插件调用 `host.transfer` 与助理跨插件协作主路径并由用户本人签认。 |
 
 ---

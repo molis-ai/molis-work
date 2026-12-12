@@ -70,7 +70,10 @@ apply_tracks(roadmap,out)
 # Editorial copy is keyed by the canonical anchor, independent of progress.
 tools=Path(__file__).resolve().parent
 titles=json.loads((tools/'delivery-titles.json').read_text())
+goals=json.loads((tools/'batch-goals.json').read_text())
 for b in out:
+    if b['id'] in goals:
+        b['goal']=goals[b['id']]
     for item in b['items']:
         if item['anchor'] in titles:
             item['display']=titles[item['anchor']]

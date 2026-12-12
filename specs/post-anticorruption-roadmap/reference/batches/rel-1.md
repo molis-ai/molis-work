@@ -4,6 +4,8 @@
 
 <a id="rel-1"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 对外把安装包发给别人的 Mac 使用之前，有一批必须去苹果和外部平台后台办手续、等审核的事。这一批按**「快慢分流、绝不让长周期审核卡死 M1 首发」**的原则排清先后，工程能起草的材料（官网隐私政策、服务条款、审核说明）先备齐，办好的凭据只填进 [26-9](26.md#batch-26-item-9) 收拢的发行配置引用位置（GitHub Secrets、Cloudflare Worker `OAUTH_APP_*`），不改业务代码：
@@ -64,6 +66,8 @@
 本批硬边界：
 - 随包原生签名盘点严格对齐 44B、112-1、119-6［原 75-B］与 120-2（不含已删 better_sqlite3.node 与 jelly-whisper，仅含 Node、node-pty、molis-material、120-2 Swift 语音 helper、Computer Helper.app 及 audio-input/麦克风语音识别与 NSServices／App Intents 声明）。
 - 要我本人办的账号、法律主体与凭据填入，按清单一次性清晰列出，绝不替我登录账号或读取钥匙串／证书私钥。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

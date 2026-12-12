@@ -13,15 +13,15 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 状态环的 21 个家族由 contracts 的 UI 合同提供，SDK 消费同一份取值。页面读对象主人给的状态与家族。现行取值见 [`ui-state-rings.ts`](../../packages/contracts/src/platform/ui-state-rings.ts)。
 
-产品控件、色板、图标、字体的用法和文件表在 [`packages/design-system/README.md`](../../packages/design-system/README.md)。视觉规范是 [`DESIGN.md`](../../DESIGN.md) 的 Soft Workbench：雾蓝桌面上一张连续白色工作面，墨蓝主操作，雾蓝焦点与链接，字重 400/500/600，动效约 130/250/420ms。开发预览组件板是 `/__ui/catalog`（真实底栏标本在 `/__ui/catalog/bar`）。改共享控件、状态或微动效**要**对照这块板；达标标本**要**补进 Catalog。不准把系统下拉、系统色盘、系统确认框当产品控件。动效、图标色是切片内工作。过程说明见 [CLI 与开发](../cli-and-development.md#前端与控件板) 与 [ui-craft-floor](../../specs/ui-craft-floor/spec.md)。
+控件选型、颜色、交互和[验证步骤](../design/DESIGN.md#verification)统一见[设计指南](../design/DESIGN.md)。共享样式和资源的装配见[设计系统](../../packages/design-system/README.md)。开发标本在[组件板](../../tooling/design-board/README.md)。
 
-合同是 HTML Slot：部件由 Plugin SDK 公开，插件从 `@molis-ai/molis-work-plugin-sdk/ui` 导入 `render*` / `icon`（宿主一侧同样直接取它，design-system 不转出），产出 `mw-*` + `data-slot`。不迁 React，不另起 class 填充。颜色、圆角、高度和时长只取共享 token（值只在 `packages/design-system/resources/` 的基线文件里，`palette.ts` 把它们写成 CSS），不写 hex、不用 `!important` 或按插件覆盖去压前面的层。壳层选中走 `--nav-*`；墨蓝 `--action` 只给主操作和选中的选项；雾蓝 `--accent`（`--blue*` / `--focus` 的实际值）给焦点、链接和进行中；插件没有身份色。
+合同是 HTML Slot：部件由 Plugin SDK 公开，插件从 `@molis-ai/molis-work-plugin-sdk/ui` 导入 `render*` / `icon`（宿主一侧同样直接取它，design-system 不转出），产出 `mw-*` + `data-slot`。令牌值由 `packages/design-system/resources/` 提供，`palette.ts` 输出 CSS。
 
 ### 全局导航
 
 项目首页是每人一份的块排法（第 113 批首页第一刀）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（新装插件默认排到最后并显示，可在「调整」里隐藏）、本人写的文字块。顶部「调整」里排顺序、隐藏或显示、换行或卡片、定先显示几条、加文字，改了立即生效，有撤销与「恢复默认」；排法存在项目库、每人一行，经 `surfaces.home-layout.*` 读写，只同步到本人自己的设备。
 
-没有全局左侧栏。全局入口只有一处：窗口底部的常驻栏——左侧 Dock 菜单与 Dock（项目首页 + 用户选定常驻的插件），中间统一对话栏（Assistant 输入胶囊，前面是插件切换器，⌘K 搜索也从这里开），右侧 Shelf / 灵光、讨论和项目按钮。插件贡献的 `navigator` Slot id 不变，含义是「出现在插件切换器、可被放进 Dock 的入口」；`island` 是底栏右侧的个人常驻入口。插件自己的目录（`workbench.directory`）是工作面里的一列，不是第二套全局导航。
+全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。插件目录属于工作面内部。底栏与输入归属见下节。
 
 ### 底栏与统一输入（页面全局）
 
@@ -160,7 +160,7 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 ## 5. 界面文字、语言与外观
 
-插件与平台界面的文案写作准则（假定用户无 AI 背景、五条校准标尺：温和友好、克制不聒噪、精准、中性、克制信息暴露，中/英/日三语规范与黑话转译表）及 SDK 写法统一见 [界面文字、语言与外观](../../skills/molis-plugin-dev/text-and-appearance.md)，术语以 [GLOSSARY](../system/GLOSSARY.md) 为准；[字体、皮肤与语言设计稿](../../specs/font-and-skin-system/a-section-contract.md)第 5、8 节说明合同。
+界面用语见[设计指南](../design/DESIGN.md#copy)和[术语表](../system/GLOSSARY.md)。插件侧的 SDK 写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)。[字体、皮肤与语言设计稿](../../specs/font-and-skin-system/a-section-contract.md)第 5、8 节说明合同。
 
 **N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期/数字格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。
 

@@ -23,7 +23,7 @@
 1. **组件板一章一页。** `/__ui/catalog` 是总览，`?chapter=<id>` 一章一页，`?chapter=all` 全部，`?section=<id>` 打开标本所在的章；旧的 `#节` 地址自动跳到所在章。十一章：设计语言、组装、图标与状态、控件、反馈与浮层、列表与条目、动效与机制、展示逻辑、模式、平台场景、外壳。目录、计数与总览从渲染结果读出。
 2. **统一命名与用法条。** 节标题随语言显示，去掉英文双写、过期批次号与临时标签；每节标题下写类名（可点复制）、何时用、别这样。
 3. **补的通用件。** 列表—详情舞台、多选条、详情顶栏、暗淡行、三档宽度与四档版心、失焦退隐、列表重排与显示更多；差异对照；通知件（铃、通知行、免打扰）；数据图。长标题样例只省略文件名，行末的时间在手机和桌面宽度均须可见。键盘可以读全截断的事项名和通知文字，长占比名称可换行。
-4. **组装层设计语言。** `DESIGN.md`「Composition」：八条规则、四个高度、节奏、每屏预算、落地范围；设计手册新增 [`composition.md`](../../skills/molis-design-ui/composition.md)。可点定样在 [`docs/design/composition-language/`](../../docs/design/composition-language/README.md)。
+4. **组装层设计语言。** [页面组合](../../docs/design/DESIGN.md#composition)与[外观](../../docs/design/DESIGN.md#appearance)说明如何组织信息、区分层次和使用每屏预算。具体排法留在示例里。[设计 Skill](../../skills/molis-design-ui/SKILL.md)提供入口。可点定样在 [`docs/design/composition-language/`](../../docs/design/composition-language/README.md)。
 5. **组装零件（SDK + 设计系统）。** `renderPageHead`、`renderRails`（含主角行）、`renderAgentDot`、`renderWell`；样式 `COMPOSITION_STYLES`。
 6. **平的单色数据图。** `renderFigure`（一屏一个的大数字）、`renderColumnChart`、`renderSparkline`、`renderHeatGrid`，原有 `renderTrendChart`、`renderShareBar` 改成无框、单色；样式 `CHART_STYLES`。
 7. **组件板「组装」章。** 两种排法共用同样的六条待办，各显示当前窗口下的实测读数；另有四个高度、设置的拼法、每屏预算表。
@@ -55,9 +55,15 @@
 
 ## 这一轮没做，留给后面
 
-- **真页面按新语言重拼。** 逐页随各自批次做。重拼前，与新语言不同的旧规则对该页仍然有效（页名 24、设置行放在卡片里、行上的状态写成标签），见 `DESIGN.md`「Composition → Adoption」。
+- **真页面按新语言重拼。** 随各自批次处理。既有页面在改版前沿用原来的设计，新的排法由场景和对应产品决定约束。示例中的字号、设置分组与标签用法只说明当时的页面。
 - **板上还按旧拼法的标本。** 「数字与小趋势」的数字卡（`.mw-stat`）仍带框和徽标，与新语言不一致，下一轮改。
 - **单个控件的 12 条审计发现**（按压缩放 .97 与 .985 不一致、`molisBusy` 0 毫秒就置灰、徽标 999px 圆角与 6px 规则不符、写死的 130 / 250 毫秒等）没有改。
 - **已先行定样、产品接线仍归原批次的四样。** `.mw-stage-list-detail`、`.mw-selection-bar`、`[data-dimmed]`、`[data-window-active]` 这里只做了静态渲染与样式；拖拽调宽、`attachListDetailStage`、合同 `stage_layout` 与产品接线仍归 [`91-0c`](../post-anticorruption-roadmap/reference/batches/91.md#batch-91-item-0c) 与 [91B](../post-anticorruption-roadmap/reference/batches/91b.md)。
 - **定样稿的局限。** 「现在」的工作页与数据页是按常见拼法合成的对照，只有设置页抄自真页面；定样只有中文，没有窄屏版式。
 - **`docs/design/kit/`** 没有重新生成，新零件还不在原型底盘里。
+
+## 后续 · 统一设计指南与开发 Skill
+
+多处设计说明把示例排法写成通用要求，开发时容易把阅读和决策也做成填表。一骏要求核对第 91 批的范围后，把共用设计判断归到 [统一设计指南](../../docs/design/DESIGN.md)，放在现有设计目录。根目录保留入口。设计、插件开发和代码审查 Skill 按任务指向同一份正文，各自说明如何动手或验证。脱离仓库的插件作者仍可使用随包说明。
+
+以同样的待办、报价对比、事项线确认和窄窗编辑核对选型是否留有余地。组件板供试用，产品行为、令牌、SDK 和第 91 批接线仍由各自的规格与实现负责。这次只调整指南、导航、项目 Skill 和直接读取正文的测试路径。核对链接和 Skill 入口，构建后运行 `node scripts/run-tests.mjs tests/coss-control-language.test.ts tests/design-language.test.ts tests/npm-package.test.ts`，验证现有控件约定和插件指南的打包路径。

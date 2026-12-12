@@ -1,4 +1,6 @@
+import { studio } from "./board-skin.js";
 import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
+import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome, renderPersonalMenuItems, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderProjectMonogram, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
@@ -95,6 +97,7 @@ export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lan
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-workbench.css">
   ${appearanceHead(appearance)}
+  <style>${CATALOG_FRAME_SCROLL}</style>
 </head>
 <body class="immersive-workbench mw-bar-specimen-page">
   ${renderIconSprite()}
@@ -193,18 +196,6 @@ const SPECIMEN_SCRIPT = `
   });
 })();`;
 
-/**
- * The board scrolls inside `.mw-catalog`; without it being their containing block, the specimens' visually hidden labels
- * (`.mw-sr-only`, absolutely positioned) overflowed the page itself, so a jump from the index scrolled the whole page up by
- * the header's height and hid the header — with the page's own scrolling turned off, there was no way back. The index sticks
- * to the top of that scroll area and is taller than it once the sections outnumber the window, so it scrolls on its own,
- * held to the area's height (`cqh` of `.mw-catalog`, whose content box leaves out its 32px and 96px padding).
- */
-const BOARD_PAGE_STYLES = "body.mw-catalog-page .mw-catalog{position:relative;container-type:size}"
-  + ".mw-catalog-top h1 a{display:inline-flex;align-items:center;color:inherit;text-decoration:none}"
-  + "@media (max-width:760px),(pointer:coarse){.mw-catalog-top h1 a{min-height:44px}}"
-  + "body.mw-catalog-page .mw-catalog__index{top:16px;max-height:calc(100cqh + 64px);overflow-y:auto;overscroll-behavior:contain}";
-
 /** The board's address for a chapter's page, and for a section on it, in a language (`/__ui/catalog?chapter=<id>&lang=<tag>#<section>`). */
 function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", section?: string): string {
   const query = new URLSearchParams({ ...(chapter ? { chapter } : {}), lang });
@@ -230,6 +221,14 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
       { value: "light", label: t.text("workbench.context-onboarding.light"), attrs: { "data-theme-option": "light" } },
       { value: "dark", label: t.text("workbench.context-onboarding.dark"), attrs: { "data-theme-option": "dark" } },
       { value: "system", label: t.text("workbench.client-render.system"), current: true, attrs: { "data-theme-option": "system" } },
+    ],
+  });
+  const word = (key: string) => escapeHtml(boardSay(`workbench.catalog-board.studio.${key}`));
+  const colors = renderToggleGroup({
+    label: boardSay("workbench.catalog-board.studio.skin"),
+    items: [
+      { value: "studio", label: say("workbench.skin.pure-studio"), current: true, attrs: { "data-board-skin": "studio" } },
+      { value: "workbench", label: boardSay("workbench.catalog-board.studio.workbench"), attrs: { "data-board-skin": "workbench" } },
     ],
   });
   const directory = builtinPluginDirectory();
@@ -270,13 +269,22 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   ${renderInlinePageText([catalogInlinePageText(lang)])}${renderLanguageHead(lang)}
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}
-  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}.mw-catalog-top__tools{display:flex;flex-wrap:wrap;gap:8px}${BOARD_PAGE_STYLES}</style>
+  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
 </head>
-<body class="mw-catalog-page settings-page">
+<body class="mw-catalog-page settings-page" data-studio="${studio.scope}" data-ui-skin="${studio.scope}">
+  <script>try { if (sessionStorage.getItem("mw-board-skin") === "workbench") delete document.body.dataset.uiSkin; } catch {}</script>
   ${renderIconSprite()}
   <header class="mw-catalog-top">
-    <h1><a href="${catalogPageHref(lang)}">Molis Work ${t("workbench.primitive-catalog.component-board")}</a></h1>
-    <div class="mw-catalog-top__tools">${languages}${themes}</div>
+    <button type="button" data-catalog-browse aria-label="${word("open")}">${icon("sidebar")}</button>
+    <h1><a href="${catalogPageHref(lang)}">Molis <span>Work</span> <b>${t("workbench.primitive-catalog.component-board")}</b></a></h1>
+    <div class="mw-catalog-top__tools">
+      ${page !== "overview" ? `<button type="button" data-board-notes aria-pressed="false" aria-label="${word("annotate")}">${icon("tune")}<span>${word("annotate")}</span></button>` : ""}
+      <button type="button" data-catalog-search aria-label="${word("search")}" aria-keyshortcuts="Meta+K Control+K /">${icon("search")}<span>${word("search")}</span><kbd>⌘ K</kbd></button>
+      <button type="button" popovertarget="board-language" aria-label="${escapeHtml(say("workbench.primitive-catalog.language"))}">${icon("globe")}</button>
+      <div id="board-language" class="mw-board-options" popover>${languages}</div>
+      <button type="button" popovertarget="board-colors" aria-label="${escapeHtml(say("workbench.primitive-catalog.theme"))}">${icon("moon")}${icon("sun")}</button>
+      <div id="board-colors" class="mw-board-options" popover>${themes}<span>${word("skin")}</span>${colors}</div>
+    </div>
   </header>
   ${catalog}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}</script>

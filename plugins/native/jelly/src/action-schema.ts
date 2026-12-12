@@ -14,7 +14,7 @@ const reminder = nullable({ type: "integer", minimum: 0, maximum: 10_080 });
 const title = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const kind = { enum: ["task", "event"] } as const;
 const weekdays = { type: "array", items: { type: "integer", minimum: 1, maximum: 7 }, uniqueItems: true, minItems: 1 } as const;
-export const scope = { enum: ["onlyThis", "thisAndFuture", "all"], description: "重复日程改哪些：只这一次、这次和以后、整个系列" } as const;
+export const scope = { enum: ["onlyThis", "thisAndFuture", "all"], description: "Use onlyThis for the occurrence on original_date, thisAndFuture for that occurrence and later ones, or all for the entire series." } as const;
 
 const occurrenceFields = { title: text, kind, category_id: id, notes: text, start_date: date, end_date: date, start_time: minute, end_time: minute, reminder_minutes: reminder } as const;
 const entryFields = { id, ...occurrenceFields, time_zone: text, revision, created_at: text, updated_at: text } as const;

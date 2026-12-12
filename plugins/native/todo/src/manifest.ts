@@ -20,7 +20,7 @@ export const todoManifest: PluginManifest = {
   plugin_uuid: TODO_PLUGIN_ID,
   name: "待办",
   name_text: { key: "todo.directory.name" },
-  summary: "记下要做的事，分清今天、在等谁。", summary_text: { key: "todo.directory.summary" },
+  summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

@@ -1,6 +1,6 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { recordDigestUsage } from "./session-window.js";
-import { type CodingRound, saveRound, withRound } from "./rounds.js";
+import { type CodingRound, readRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -14,10 +14,10 @@ import { characterSelection, characterSkillSelection, saveCharacter, savedCharac
 import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
-import { WRITER_SPLIT_HEAD } from "./writer-split.js";
+import { codingData } from "./model-data.js";
 import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
-import { autoSkillMaterial, autoSkillsOf, withSkillTools } from "./skill-tools.js";
+import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
 import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
 import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
@@ -225,6 +225,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : filled(body.task, "coding.field.task", body.command_prompt === true);
   // What this round is asked, before the digest of earlier rounds or the files named with @ are put around it (rounds.ts).
   const request = body.reask !== undefined ? codingText("workbench.agent-question-card.ask-again") : task;
+  // Only the original request can name workspace paths. A receipt, file, or previous model reply cannot add @mentions.
+  const continuedTask = continued_from && readRound(context.services?.storage, continued_from)?.origin_task;
+  const originTask = continuedTask ?? (typeof body.origin_task === "string" ? body.origin_task : plan?.source.task ?? (body.reask !== undefined ? QUESTION_REASK.task : request));
   // An explicit continuation is not a replay of the plan; the guard against starting the same plan twice stays for fresh starts.
   if (plan && record.runtime_session_id && continueOf === undefined) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
@@ -243,9 +246,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
+  const control = codingActionControl(beforeWrite);
   let attached: readonly string[] = [];
-  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task,
-    path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path })));
+  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context, control), workspace.workspace_id, task,
+    path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path }, control),
+    continued_from ? continuedTask ?? "" : originTask, control.signal));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
   if (role === "writers") {
@@ -262,7 +267,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       subagent_workspaces.push({ worktree_id: child.worktree_id, directory: { canonical_path: child.canonical_path, realpath_verified: true as const } });
       return { ...assignment, directory: child.canonical_path, branch: child.branch, base_commit: child.base_commit };
     });
-    task += WRITER_SPLIT_HEAD + JSON.stringify(tasks, null, 2);
+    task += "\n\n" + codingData("writer_assignments", tasks);
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
   } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
@@ -283,18 +288,17 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
   const selectedMaterials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
-  const control = codingActionControl(beforeWrite);
-  // Read the Runtime's offered actions, automatic Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
+  // Read the Runtime's offered actions, Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
   // so read-only Git inspection does not contend with background knowledge organizing triggered by listing.
-  const [offered, auto, codeRevision] = await allSettledOrThrow([
+  const [offered, roundSkills, codeRevision] = await allSettledOrThrow([
     codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]),
-    body.auto_skills !== false ? autoSkillsOf(context.services?.actions, control) : Promise.resolve([]),
+    roundSkillsOf(context.services?.actions, chosenSkills, body.auto_skills !== false, control),
     roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
   ]);
   const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
   if (role === "planner" && (chosenMcpTools.length || selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
     && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingFailure("coding.server.plan-tools");
-  const action_tools = withSkillTools(selectedActions, offered, characterTools, auto.length > 0);
+  const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);
@@ -311,7 +315,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
   const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task}`, control);
   if (catalog) text_materials.push(catalog);
-  const skills = autoSkillMaterial(auto, action_tools, chosenSkills);
+  const skills = autoSkillMaterial(roundSkills.automatic, action_tools);
   if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
@@ -379,10 +383,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
-    // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.
-    const lastStart = (() => { try { return JSON.parse(context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as { origin_task?: unknown } | null; } catch { return null; } })();
-    const continued = body.continued_from !== undefined && typeof lastStart?.origin_task === "string";
-    const originTask = typeof body.origin_task === "string" ? body.origin_task : continued ? lastStart!.origin_task as string : plan ? plan.source.task : body.reask !== undefined ? QUESTION_REASK.task : request;
     const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
     const folders = attached.filter(path => path.endsWith("/")).length;
     saveRound(context.services!.storage!, run.ref, { request, origin_task: originTask, ...(line ? { continues: { line } } : {}),
@@ -414,7 +414,7 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite): Promise<{ started: true; run_id: string } | { started: false; reason: string }> => {
   const saved = (() => { try { return JSON.parse(a.context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as Record<string, unknown> | null; } catch { return null; } })();
   if (!saved) return { started: false, reason: codingText("coding.server.start-unknown") };
-  const body = continuedBody(saved, "服务重启前你问我的问题，我已经回答，回答附在后面。");
+  const body = continuedBody(saved, { event: "parked_question_answered" });
   const start = () => startRound(a, record, body, api, execution, beforeWrite);
   const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
   try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) {

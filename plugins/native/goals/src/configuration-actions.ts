@@ -33,16 +33,16 @@ const policy = goalPolicySchema;
 const relation = goalRelationSchema;
 export const goalsConfigurationActions = {
   relations: goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
-    "读取当前项目或指定目标的入向及出向关系，保留 proposed、active、inactive 状态和原方向；不会重新启用历史关系", "query",
+    "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
     object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })),
   relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
-    "按明确的起点、终点和类型建立关系，可附原因；默认 active，也可保存 proposed。拒绝重复、自关联、已丢弃目标及结构循环，重试保留原幂等键", "local_write",
+    "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links, trashed goals and cycles are rejected. Retry with the same key.", "local_write",
     addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
   relationDeactivate: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
-    "解除指定的 active 关系并保留原记录和历史；可附原因，重试返回原回执", "local_write",
+    "Deactivates an active goal relationship, with an optional reason, while preserving the record in history.", "local_write",
     deactivateRelationInput, object({ relation, replayed: boolean, observed_event_cursor: count }))), "home"),
   policyResolve: goalAction<{ policy: GoalPolicy; observed_event_cursor: number }>()("goals.policy.resolve", "读取目标生效规则",
-    "合并项目默认规则、上级最低要求与目标覆盖，返回指定目标当前生效的规则（是否需要人工确认）；只读，不改变规则历史", "query",
+    "Combines project defaults, parent minimums, and goal settings to show the effective review policy. Read-only.", "query",
     object({ goal_id: identifier }), object({ policy, observed_event_cursor: count })),
 } as const;
 export interface GoalsConfigurationActionPorts {

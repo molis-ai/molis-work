@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -208,7 +209,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
     assert.deepEqual(starts[0].budget, {max_turns:60});assert.equal(starts[0].task, "检查并修复边界");assert.equal(starts[0].role_id, "builder");
-    assert.match(starts[0].text_materials![0].text, /10000 分免运费/);assert.match(starts[0].text_materials![0].text, /不批准任何文件修改或命令/);
+    const pinned = requestData(starts[0].text_materials![0].text, "confirmed_plan");
+    assert.equal(pinned.grants_permissions, false);
+    assert.equal(pinned.steps_verified, false);
+    assert.ok(JSON.stringify(pinned.steps).includes("10000 分免运费"));
     assert.equal((await request()).body.draft, "未发送的独立要求");
     assert.equal((await start()).body.existing, true);assert.equal(starts.length, 1, "lost-response retry does not start a second Run");
     await server.release(store);store.close();store = new LocalProjectDatabase(dbPath);

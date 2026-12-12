@@ -68,56 +68,66 @@ const undoChange = { capability_id: "todo.changes.revert", input: { change_id: "
  * The offers query below computes its whole input from the selection without a model; it shows nothing on the bar by itself.
  */
 const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", verb: "记成待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
-  describe: "一件要推进的事：有人去做，可能有日期或在等谁；不是一个想法，也不是要留存的资料",
-  examples: ["下周三前把方案发给 Lee", "跟进报销进度", "约设计评审"], prepare: { capability_id: "todo.fragment.offers" } } as const;
+  describe: "Work for someone to do or follow up on, possibly with a date or a dependency on another person. Exclude ideas and material kept only for reference.",
+  examples: ["Send Lee the proposal by next Wednesday", "Follow up on reimbursement", "Schedule a design review"], prepare: { capability_id: "todo.fragment.offers" } } as const;
 
 /** Placement can carry a batch or a todo and can be replayed. Its writer supplies the affected subjects after commit. */
 function onCommit<I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> {
   return { ...definition, action: { ...definition.action, invalidates: [] } };
 }
 
+/** Contract helpers supply shared schemas and UI titles. Keep Todo’s model description independent of the display language. */
+function described<I, O>(definition: ActionDefinition<I, O>, description: string): ActionDefinition<I, O> {
+  return { ...definition, action: { ...definition.action, description } };
+}
+
 export const todoActions = {
-  list: define<TodoListResult>()("items.list", "列出待办", "按视图读取这里（个人空间或这个项目）的待办：today 今天要做、waiting 在等别人、unscheduled 没安排、upcoming 7 天内截止、all 全部进行中、closed 已完成或已取消、search 同时查进行中与已关闭。按 next_cursor 继续读取", "query",
+  list: define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
     object({ ...pageFields, view, query: text, archived: { type: "boolean" }, today: date }, []),
     object({ today: date, ...pageOutput(listed).properties, total: { type: "integer" }, counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
-  get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "读取一件待办的全部内容、提示标记、可翻页的修改记录，以及关联到它的其他待办", "query",
+  get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "Read a to-do’s details, reminder markers, linked to-dos, and a page of its change history.", "query",
     object({ id, ...pageFields }, ["id"]), object({ item, flags: array(flag), history: object({ ...pageOutput(change).properties, total: { type: "integer" } }), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
-  create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "记下一件要推进的事。日期只写原文或用户明确给出的，不猜；request_id 用于同一次请求的恢复，重试不会重复创建", "local_write",
+  create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "Create a to-do. Set dates only when explicitly given in the source or by the person. Reuse request_id when retrying the same request to avoid duplicates.", "local_write",
     createInput,
     object({ item, change_id: id, replayed: { type: "boolean" } }), { invalidates: [], result_subject: resultSubject, result_view: { summary: "已加入待办", title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
-  update: define<{ item: TodoItem; change_id: string | null }>()("items.update", "修改待办", "只改给出的字段，落在待办此刻的内容上；改错了可用 changes.revert 撤回。改已有内容时带上读到的 revision（read_revision）与当时的标题和备注（read_title、read_notes）。读过之后别处也改了时按行合并：只一边改的行取那一边；两边改的是同一处且改得不同，留你的，紧跟着放另一处改的那几行并在 notes_marks 标出；标题两边改得不同时留你的，另一处的放在 other_title，下次改标题时清掉。不带 read_notes 时以两边共有的行为准，别处删掉的行可能回来。不带 read_revision 视为有意整段替换，照写不合并。其他字段照给出的写", "local_write",
+  update: define<{ item: TodoItem; change_id: string | null }>()("items.update", "修改待办", "Update only the supplied fields. Include read_revision, read_title and read_notes from the original read. Concurrent notes merge by line. Conflicts keep your lines followed by the other edits, marked in notes_marks. A conflicting title goes in other_title until the next title edit. Omitting read_notes may restore deleted lines. Omitting read_revision intentionally replaces the supplied text without merging. Other fields take the supplied values. Undo with todo.changes.revert.", "local_write",
     updateInput, changed, { invalidates: [], result_subject: resultSubject, input_subject: readSubject, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
-  status: define<{ item: TodoItem; change_id: string | null }>()("items.status", "改待办状态", "改为待处理、进行中、等待他人、已完成或已取消。只在用户明确要求改状态时调用：“推进”“跟进”“帮我做”不等于改状态，需要时先提议、由用户决定；只在用户确认这件事做完时才标为已完成", "local_write",
+  status: define<{ item: TodoItem; change_id: string | null }>()("items.status", "改待办状态", "Set a to-do to open, doing, waiting, done or cancelled only when explicitly asked to change status. Requests to advance, follow up or do the work do not imply a status change. Propose a change if needed and let the person decide. Mark done only when the person confirms completion.", "local_write",
     object({ id, status }, ["id", "status"]), changed, { invalidates: [], result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
-  archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取回待办", "把已完成或已取消的待办收起，或取回；不改变状态", "local_write",
+  archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取回待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
     object({ id, archived: { type: "boolean" } }, ["id", "archived"]), changed, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
-  remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "永久删除一件待办及其修改记录，不能撤销", "destructive",
+  remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "Permanently deletes a to-do and its change history. This can’t be undone.", "destructive",
     object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics }),
-  batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量处理待办", "对选中的几件待办做同一处理（改状态、改计划或截止日期、推后几天、归档），全部成功或全部不改；只统计实际改动，有改动才返回可一起撤销的 batch_id", "local_write",
+  batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量处理待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: { ...array(id), minItems: 1, uniqueItems: true }, change: batchChange }, ["ids", "change"]),
     object({ items: array(item), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
-  revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "撤销一次修改或一整批修改；之后又被改过就拒绝。撤销新建会去掉那件待办", "local_write",
+  revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "Undoes a single or batch change if nothing newer modified the item. Undoing a new item removes it.", "local_write",
     revertInput, object({ items: array(item), removed_ids: array(id) }), { invalidates: [] }),
-  link: define<{ item: TodoItem; change_id: string }>()("items.link", "关联到待办", "给待办加上或去掉一项关联：Goal、材料、另一件待办（依赖、拆分、合并、相关）、成果（草稿或已完成的动作）、助理工作", "local_write",
+  link: define<{ item: TodoItem; change_id: string }>()("items.link", "关联到待办", "Add or remove a link to a goal, material, another to-do (dependency, split, merge or related work), an outcome (draft or completed action), or assistant work.", "local_write",
     linkChangeInput, object({ item, change_id: id }),
     { invalidates: [], result_subject: resultSubject, undo: undoChange }),
-  dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "到了时间的提醒", "列出已到提醒时间、还没点“知道了”、事情还没做完的待办，多早以前到时的都在。late 表示是在没人看时错过的", "query",
+  dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "到了时间的提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
     object(pageFields, []), pageOutput(object({ item, late: { type: "boolean" } }))),
-  acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "知道了", "这次提醒不再显示；不改变待办本身，也不改提醒时间", "local_write",
+  acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "知道了", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
     object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item }), { invalidates: [], result_subject: resultSubject }),
   /**
    * Where a todo lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a todo across (export
    * here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
    */
   // A todo, and an organizing batch (onboarding's drafts move with the new project, batch 108).
-  placementExport: defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
-  placementPut: onCommit(defineObjectPutAction("todo.placement.put", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),
-  placementRemove: onCommit(defineObjectRemoveAction("todo.placement.remove", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),
-  workEvents: todoWorkEventsAction,
+  placementExport: described(defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
+    "Read a to-do with its history or a review batch for transfer to another personal space or project."),
+  placementPut: described(onCommit(defineObjectPutAction("todo.placement.put", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),
+    "Place a transferred to-do or review batch here. A move preserves its identity and a copy creates a new one."),
+  placementRemove: described(onCommit(defineObjectRemoveAction("todo.placement.remove", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_WRITE)),
+    "Remove a to-do or review batch after a move only if its revision still matches the transferred version."),
+  workEvents: described(todoWorkEventsAction,
+    "Reads notable to-do activity and links for the current window to show on Home and in briefs, without running any actions."),
   searchEntries: todoSearchActions.entries,
   subject: todoSearchActions.subject,
   composerPick: todoSearchActions.pick,
-  fragmentOffers: defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
+  fragmentOffers: described(defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
+    "Prepares ready-to-run to-do actions from your selected snippet without creating anything yet."),
 };
 export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...todoPublication.actions];
 

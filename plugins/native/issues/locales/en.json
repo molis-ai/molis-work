@@ -171,8 +171,8 @@
     "issues.actions.create.title": "Create issue",
     "issues.actions.create.description": "Creates a personal issue keeping your original wording, typed as a bug, experience issue, or feature request.",
     "issues.actions.update.title": "Update issue",
-    "issues.actions.update.description": "Updates an issue’s title, description, type, or screenshots against its current version without overwriting newer edits.",
+    "issues.actions.update.description": "Update the supplied fields of the latest issue. Later edits to the same field replace earlier ones.",
     "issues.actions.delete.title": "Delete issue",
-    "issues.actions.delete.description": "Permanently deletes a personal issue against its current version."
+    "issues.actions.delete.description": "Permanently delete this issue, including any changes made since you opened it."
   }
 }

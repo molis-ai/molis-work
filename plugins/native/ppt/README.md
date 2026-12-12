@@ -6,7 +6,7 @@
 
 包名：`@molis-ai/molis-work-plugin-ppt`。
 
-插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、JSON 导出、PPTX 导出、按文字或 Pages 文档生成大纲、AI 整理大纲和存成成果等能力。项目 Host 经 Plugin Runtime 装配 `createPptPlugin`，数据库事务使用 Runtime 端口；Manifest 的 11 条 HTTP 路由经 SDK 转发同一动作客户端，MCP 只经授权的动作工具，可信项目、调用者和权限由 Host 注入。Pages 原文经 `services.actions.invokeQuery` 保留原调用者授权；每个发布阶段在实际写入前重新核对取消与授权。
+插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、JSON 导出、PPTX 导出、按文字或 Pages 文档生成大纲、AI 整理大纲和存成成果等能力。项目 Host 经 Plugin Runtime 装配 `createPptPlugin`，数据库事务使用 Runtime 端口；Manifest 的 11 条 HTTP 路由经 SDK 转发同一动作客户端，MCP 只经授权的动作工具，可信项目、调用者和权限由 Host 注入。Pages 原文经宿主动作目录的内容读取动作取得，使用原调用者的权限；每个发布阶段在实际写入前重新核对取消与授权。
 
 JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME 类型与完整 JSON；浏览器下载同一结果。`ppt.pptx` 导出 PowerPoint 文件（标题、要点、讲者备注与配色，不含图片与图表）。不生成 SVG。
 
@@ -36,6 +36,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 - 公开入口：`@molis-ai/molis-work-plugin-ppt`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-ppt/contract`（`src/contract.ts`）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `ppt.<原因>`，状态由错误种类决定，PPT 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
+  - `ppt.draft-outline` 是粘贴文字和读取文档共用的可编辑英文指令，宿主按当前界面语言指定回复语言。插件将来源类型和正文交到 `materials`。运行时在用户消息中为它们单独加围栏，并用同一个调用编号记录材料声明和大纲指令。选用文档时沿用 Markdown 大纲的标题规则，正文没有一级标题开头时把文档标题放在最前。默认的 12 页、每页 2–5 个要点、每个要点 40 字是写作要求，收到合规的结构化答案后不会按这些数字截断。
   - `ppt.outline_ai` 从宿主校验过的 `value` 读取演示稿标题，以及每页的标题、要点和讲者备注。收到 `json_invalid` 时，大纲弹窗显示模型完整原文，已有幻灯片保留。本地粘贴、Pages 和内容站导入仍按 Markdown 分页。
   - 演示稿标题、说明与每页标题、要点条数、要点长度、讲者备注不设人为长度或条数上限，也不在存储、`slidesFromMarkdown` 或个人同步校验里静默截断（决定 70 / C14）；仅 `.pptx` 导出文件名在 `src/pptx.ts` 按 80 个完整 Unicode 字符裁剪以保 POSIX 文件名安全。
   - 大纲可带调用者读到的版本（`read_version`，可选；不带时以调用开始时的版本为准）；从 Pages 等待原文或等待模型期间保留原调用的授权，返回后经共享动作控制复查执行资格。演示稿在读取之后被改过时，「替换」改为追加到现有页之后，两边都保留，不整体覆盖。只有标题、正文与备注都空的唯一初始页可被自动填充，只有标题的页按已有内容保留。
@@ -43,7 +44,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
   - 冲突保留当前输入，并阻止发布、导出和离开。
   - 固定版本和另存都在写入前复查原调用权限。提交前取消、撤权或提供方变化都会阻止写入。见 `tests/creative-promote-authority.test.ts`、`tests/ppt-fixed-versions.test.ts`。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了演示稿，连同复制回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/ppt-actions.test.ts tests/ppt-fixed-versions.test.ts tests/ppt-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/ppt-actions.test.ts tests/ppt-outline.e2e.test.ts tests/ppt-fixed-versions.test.ts tests/ppt-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts`
 - 大纲等待、标题页与弹窗定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（provider 停用由目录注册的 disposer 模拟，不代替真实 Host Catalog 停用）。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

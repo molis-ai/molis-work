@@ -91,7 +91,7 @@ export function showDraft(page: CogniaPage, draft: Draft): void {
 export function showDrafts(page: CogniaPage): void {
   const drafts = page.state.drafts;
   show(page, "cognia.action.drafts", "drafts", drafts.length
-    ? drafts.map((d) => button(`${d.title} · ${uiText.text(d.saved_id ? "cognia.draft.saved" : "cognia.draft.pending")}`, "draft", `data-id="${esc(d.id)}"`)).join("")
+    ? drafts.map((d) => button(`${d.title} · ${uiText.text(d.saved_id ? "cognia.draft.saved" : "cognia.draft.pending")}${d.uncited ? ` · ${uiText.text("cognia.draft.uncited")}` : ""}`, "draft", `data-id="${esc(d.id)}"`)).join("")
     : `<p>${tx(page, "cognia.draft.none")}</p>`, "cognia.dialog.close");
   page.submit.hidden = true;
 }

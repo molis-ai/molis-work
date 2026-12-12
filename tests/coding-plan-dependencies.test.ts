@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
+import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/coordination-prompts.js";
 import { freezeExecutionPlan } from "../horizontal/agent-host/dist/execution-plan.js";
 import { createConfirmedPlanBoards } from "../horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -37,8 +39,13 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
   // Plans written before steps could wait on others freeze exactly as they did, so earlier rounds still match them.
   const old = parseCodingPlan({ title: "旧计划", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙" }] });
   assert.equal(JSON.stringify(executionSteps(old)), JSON.stringify(old.steps.map((step, index) => ({ id: `step-${index + 1}`, ...step }))));
-  assert.doesNotMatch(planMaterial({ revision: 1, content: old, source: { session_id: "s", run_id: "r", task: "t", workspace_path: "/w" }, confirmed: { version_uuid: "4c73d25c-f4eb-5978-a905-828a9561e012" } }).text, /after/);
-  assert.match(planMaterial({ revision: 1, content: plan, source: { session_id: "s", run_id: "r", task: "t", workspace_path: "/w" }, confirmed: { version_uuid: "4c73d25c-f4eb-5978-a905-828a9561e012" } }).text, /\[\] 表示不等任何步骤/);
+  const sentSteps = (content: typeof plan) => {
+    const material = planMaterial({ revision: 1, content, source: { session_id: "s", run_id: "r", task: "t", workspace_path: "/w" },
+      confirmed: { version_uuid: "4c73d25c-f4eb-5978-a905-828a9561e012" } });
+    return requestData(material.text, "confirmed_plan").steps;
+  };
+  assert.deepEqual(sentSteps(old), old.steps);
+  assert.deepEqual(sentSteps(plan), plan.steps, "the request preserves independent, dependent and sequential steps");
   for (const after of [[2], [3], [0], [1, 1], [1.5], "1"]) {
     assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), /第 2 步的前置步骤只能是它之前的步骤编号/, JSON.stringify(after));
   }
@@ -74,7 +81,8 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     const last = () => JSON.stringify([...body.messages].reverse().find((message: { content: unknown }) => Array.isArray(message.content)) ?? "");
     // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
-    if (turn === 1) { assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail"); assert.match(system, /写明了步骤之间的依赖/); return response("", { name: "board-read", input: { board } }); }
+    if (turn === 1) { assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail"); const rules = CONFIRMED_PLAN.body.split("{{progress}}")[0]!.replace("{{board}}", board).replace("{{prefix}}", prefix);
+      assert.ok(system.includes(rules), "the registered dependency rules are bound to this board"); return response("", { name: "board-read", input: { board } }); }
     if (turn === 2) return open("step-3");
     if (turn === 3) { early = last(); sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return open("step-2"); }
     if (turn === 4) return report("step-2", "succeeded", "b 的测试通过");

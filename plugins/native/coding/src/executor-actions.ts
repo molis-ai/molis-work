@@ -13,14 +13,14 @@ function localized<I, O>(definition: ActionDefinition<I, O>, titleKey: string, d
  * only. They answer from the code Coding's page runs (`executor.ts`), so a session opened here is one the page shows, with the same settings.
  */
 const rawExecutorActions = defineWorkExecutorActions({
-  state: role("state", "Coding 执行方概况", "Coding 接手一项工作时可选的方式、当前工作目录与可用的 MCP 服务", ["artifact:read"]),
-  "session.open": role("session.open", "为工作新建编码会话", "新建一个编码会话，可同时选定下一轮的方式；第一轮开始前不调用模型", ["storage:private"]),
-  "session.read": role("session.read", "读取工作的编码会话", "读取会话、下一轮的方式、最近几轮执行，以及要先在 Coding 页面核对的中断", ["artifact:read"]),
-  "session.update": role("session.update", "改编码会话的方式", "改会话下一轮的方式；Coding 页面显示同一个选择", ["storage:private"]),
+  state: role("state", "Coding 执行方概况", "Inspect available modes, the current workspace folder, and MCP servers when Coding takes on a task.", ["artifact:read"]),
+  "session.open": role("session.open", "为工作新建编码会话", "Create a new coding session with an optional mode for the next turn. No model is called before the first turn starts.", ["storage:private"]),
+  "session.read": role("session.read", "读取工作的编码会话", "Read the session, its next-turn mode, recent turns, and any pauses needing your check in Coding.", ["artifact:read"]),
+  "session.update": role("session.update", "改编码会话的方式", "Change the session's mode for the next turn. The Coding page shows the same choice.", ["storage:private"]),
   // A long session may first have the round's own model write a digest of its earlier rounds: that wait runs beside the project's queue.
-  "run.start": role("run.start", "为工作开始一轮编码", "按会话自己的设置（没有就用 Coding 的默认）在已授权的工作目录开始一轮；写操作仍经审查",
+  "run.start": role("run.start", "为工作开始一轮编码", "Start a turn in an authorized workspace with the session settings or Coding defaults. The host checks permissions and requests review when required.",
     ["artifact:read", "storage:private"], { scheduling: "concurrent", execution: { cost: "metered" } }),
-  "run.control": role("run.control", "控制工作的编码轮次", "回答提问、补充或撤回补充、暂停、继续或停止正在进行的一轮", []),
+  "run.control": role("run.control", "控制工作的编码轮次", "Answer questions, add or withdraw follow-ups, or pause, resume, and stop an active turn.", []),
 });
 
 export const codingExecutorActions = {

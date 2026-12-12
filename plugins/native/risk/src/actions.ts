@@ -43,31 +43,31 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 
 export const riskActions = {
   list: define<Page<RiskRow> & { owners: string[] }>()("list", "风险列表",
-    `读当前项目的风险，默认只列未关闭的（status: open 含缓解中与已接受），可按标题、描述或处置里的关键词（keyword）、影响、负责人、关联的某项内容（linked：kind 与 id，如一个 Goal）、没关联任何内容（unlinked: true）或有关联（unlinked: false）筛；owners 是本项目可选的负责人。每页默认 ${RISK_PAGE_SIZE} 条，可用 page_size 指定，next_cursor 取下一页。`,
+    `List project risks. The default open filter includes mitigating and accepted risks. Filter by keyword in title, statement or treatment, by impact, owner, linked object (kind and id) or link presence (unlinked). Results include owner choices. Default page_size is ${RISK_PAGE_SIZE}. Use next_cursor for the next page.`,
     "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })),
   get: define<{ risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }>()("get", "读取风险",
-    "读一条风险的内容、关联内容和进展时间线（新的在前）。", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
+    "Reads a risk’s details, linked items, and progress timeline with newest entries first.", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord }>()("create", "记一条风险",
-    `在当前项目记一条风险：标题、描述、影响与可能性（high／medium／low），可带应对、负责人（自由文字）和关联内容（每一项先经它主人的读取器核对在、调用者读得到）。新风险是「打开」状态。`,
+    "Create an open risk with title, statement, impact and likelihood (high, medium or low). Optionally include treatment, a free-text owner and linked items. Each owner checks existence and read access for its item.",
     "local_write", createInput, changed,
     { concurrent: true, result: "record" }),
   update: define<{ risk: RiskRecord }>()("update", "修改风险",
-    "改风险的字段，只改给出的，以最后一次保存为准；已关闭的风险以 risk.closed 拒绝，重新打开后再改。",
+    "Update only the supplied fields. The latest save wins. A closed risk returns risk.closed and must be reopened before editing.",
     "local_write", updateInput, changed, { result: "record" }),
-  // C-08 (plugins-18): closing a risk permanently deletes its Schedule review task and conversation history.
+  // C-08: a close can permanently delete the Schedule task and its conversation.
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("status.set", "改风险状态",
-    "把风险改成打开、缓解中、已接受或已关闭，可附一句说明记进进展；关闭后这条风险的复查任务和它的对话记录一并永久删除、无法恢复，没删成的在 review_left 里返回（task_id 为 null 表示读不到它的复查）。",
+    "Set status to open, mitigating, accepted or closed with an optional note. On transition to closed, try to permanently delete scheduled reviews and their conversations under the caller's permissions. Report review_left if present. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can remain even without review_left.",
     "destructive", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("links.add", "给风险关联内容",
-    "把一项内容（Goal、Coding 会话、Feed 消息、成果……，任何有读取器的种类）关联到风险；先用它主人的读取器核对它在、调用者读得到，已关联的不重复。",
+    "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
     "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
   removeLink: define<{ risk_id: string; links: RiskLink[] }>()("links.remove", "取消风险的关联",
-    "去掉风险关联的一项内容；本来就没关联的不报错。", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
+    "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked.", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
   addNote: define<{ risk_id: string; event: RiskEvent }>()("notes.add", "记一笔风险进展",
-    "在风险的进展时间线上记一笔人写的话，原话保存。", "local_write", object({ risk_id: id, text }), object({ risk_id: id, event }), { result: "id" }),
+    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, event }), { result: "id" }),
   findLinks: define<Page<RiskLinkCandidate>>()("links.find", "查找可关联的内容",
-    "给本人页面的选择框用：按关键词查本项目里本人读得到的内容，供关联或按关联筛选时挑选；给 kinds 时只查这几种内容，可沿游标继续翻页。别的调用方直接用项目搜索。",
+    "Search accessible project items by keyword and optional kinds, with pagination. This is the person's picker for linking or filtering risks. Other callers use project search.",
     "query", object({ query: id, kinds: array(reference), ...pageFields }, ["query"]), object({ items: array(candidate), next_cursor: nullableSchema(text) }),
     { audiences: ["user"] }),
 };
@@ -111,7 +111,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     bindActionHandler(riskActions.setStatus, async ({ risk_id, status: next, note }, caller) => {
       const before = read(store => store.get(risk_id)).status;
       const risk = await write(caller, (store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
-      // Once the close has committed: its reviews go too, so nothing wakes about a closed risk.
+      // The close commits first. Schedule access and deletion are separate checks under the same caller.
       const left = risk.status === "closed" && before !== "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
       return { risk, ...(left ? { review_left: left } : {}) };
     }),

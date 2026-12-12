@@ -10,12 +10,20 @@
 
 本包只负责流程与实例的数据、链的编辑规则、交接的纯计算、界面、Manifest 声明的路由与 Plugin Runtime 入口（`createWorkflowsPlugin`）。它由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例，库在分区根的 `libraries/<plugin_uuid>.db`，表里不再有 `project_id` 列。内容站从系统动作目录发现并调用：插件通过 `defineWorkflowContentActions` 声明列表、读取、接收及可选空白创建，兑现对应处理器。Feed、Inbox、Pages、灵光各自拥有这些业务实现，Host 只组合存储、可信调用上下文与模型。
 
-保存和开始实例会固定能力 ID、版本及提供方。能力撤回、失权或升级导致原版本不可用时，保留原引用并显示原因，不自动换成同名新能力。`kind: "function"` 表示模板转换步骤的存储值，不代表系统判断规则。
+流程保存所选提供方和动作的引用。启动和交接时按 `provider_id` 与 `capability_id` 复查动作和权限。原动作无法使用时保留原引用、显示原因，不自动换成同名动作。流程自身的 `revision` 用于发现编辑冲突。`kind: "function"` 表示模板转换步骤的存储值，不代表系统判断规则。
 
-该内容协议要求明确的输入输出及语义版本，不根据 JSON 形状猜测内容用途。存量输入选择现在列出全部可交接内容，不再截断为前 60 条。动作步骤从授权目录发现，以字段映射接收上一步内容；步骤在记下尝试之前先经目录预检（`check`），输入不合格或调用者够不到的步骤既不执行也不留尝试。内容接收端用固定交接键重试；任意动作在发出前保存尝试，结果未确认时必须由用户明确选择重试，避免重复外部副作用。取消或撤权后不再保存完成/失败记账，保留此前的未确认尝试供恢复。
+内容站通过 `workflow_content` 声明协议和操作角色，每个动作都明确声明输入与输出，不根据 JSON 形状猜测内容用途。存量输入选择现在列出全部可交接内容，不再截断为前 60 条。动作步骤从授权目录发现，以字段映射接收上一步内容；步骤在记下尝试之前先经目录预检（`check`），输入不合格或调用者够不到的步骤既不执行也不留尝试。内容接收端用固定交接键重试；任意动作在发出前保存尝试，结果未确认时必须由用户明确选择重试，避免重复外部副作用。取消或撤权后不再保存完成/失败记账，保留此前的未确认尝试供恢复。
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
+
+## AI 交接
+
+`workflows.ai-handoff` 在 Manifest 声明为可改写的 `follow` 提示词。默认正文只在 [prompts/workflows.ai-handoff.md](prompts/workflows.ai-handoff.md) 维护。中、英、日界面共用一份改写，宿主在调用时附上回复语言。
+
+`src/model.ts` 在 `data` 中用一行 JSON 传入两站的内容标识和这段交接的要求。上一站的标题、正文及可用的来源与链接放在 `materials` 中。运行时在用户消息中为材料单独加围栏，并用同一个调用编号记录材料声明和交接指令。模型只按交接要求整理材料。插件用 `workflow_handoff` 声明返回结构。已有固定交接时直接恢复交付，取消和撤权仍在派发及保存前拦截。
+
+使用独立测试浏览器和临时 Home，运行 `node --import tsx --test --test-concurrency=1 tests/workflows-ai.e2e.test.ts tests/workflows-plugin.test.ts tests/workflows-whole-character.test.ts tests/workflows-handoff-idempotency.test.ts`，验证真实按钮到本地模型请求、原文与来源、交接结果和恢复。
 
 ## 站点操作的触控入口
 
@@ -47,14 +55,14 @@
   - AI 整理出的内容回来后不丢（决定 70）：这一步仍在等交接时，它就是这一步固定的交接，期间运行别处有变（标题、撤销标记等）也照样写在当前这一次上；另一次调用已先固定了交接、或运行已往后走时，它不再交过去，记在这一步的 `kept_handoffs` 里，运行页在交接记录下方显示供人查看。这一记与撤销标记一样不推进运行，同时进行的交接照常写下去。取消、撤权或运行被结束时仍什么都不写（C-09），运行已不在时无处可写。
   - 已准备的交接不再次要求生成模型或判断规则可用，恢复中的进度为实际交接/执行；站点可用性和目标动作的当前授权仍照原合同核对。交接幂等与恢复回归见 `tests/workflows-handoff-idempotency.test.ts` 与 `tests/workflows-handoff-ownership.e2e.test.ts`，尚未生成的新实例仍需要模型。
   - 搜索和对象标签的打开请求按同一流程 ID 读取正文、标题与助理上下文；首次加载先读目录，最新打开意图优先于旧的页面记忆，无 ID 的请求返回目录。
-  - 能力撤回、失权或升级使原版本不可用时，保留原引用并显示原因，不自动换成同名新能力。
+  - 所选提供方或动作不可用时，保留已保存的引用并报告原因，不自动改用同名动作。
   - 只有目录在交给提供方之前拒绝的调用才算没执行；其他错误按可能已执行处理。
   - 每次交接（成功、被判断拦下、站点已发出却失败）由插件以自己的安装身份报进工作记录（`io.molis.work.native.workflows.step`，`src/observation.ts`；Manifest 消费 `observation.report`，这是插件唯一自己调用、不经 `directory` 的动作）：与这次 `continue` 同一调用号，交接正文只给 `<实例>:<步>` 的引用不复制；上报在业务写完之后、出错吞掉，不决定交接成败。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了流程（含已隐藏的）与它们的运行实例；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
 - 页面怎样得知变化：只听宿主的刷新通知（`host.onRefresh`，`src/browser/refresh.ts`），不轮询、不整页重载；Manifest 的 `directory` 视图不声明 `refresh`，隐藏时收到的通知等它再显示时读一次。命令成功由宿主按动作声明通知：流程的新建、修改、删除写 `invalidates: ["self", "search"]`（搜索收录流程），开始、继续、结束、撤销一步用默认的 `["self"]`，并以 `result_subject` 指向这次运行所属的流程（`instance.workflow_id`，Workflows 只声明 `workflow` 这一种对象）；查询与预览不通知。一次 `continue` 或撤销在写下交接、尝试、错误或撤销标记之后失败时，命令不会通知，插件在同一授权检查之后自己调 `services.ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id }] })`；调用已被结束或撤权时什么也不通知（C-09）。页面收到通知后重读列表；通知没点名对象、或点名了当前流程（运行所属的流程）时，再重读打开的流程或运行；只点名别的种类（运行里嵌入的站点页面）时不动。有未保存或保存中的改动、交接进行中、手动交接草稿、对话框、浮层或拖动时先记下，结束后再读；重读不会退回比当前更旧的运行，正看着当前一步时跟到新的当前一步。发起命令的页面收不到自己那次的通知，撤销失败后由页面自己重读这次运行。
 - 列表分页：`workflows.list`（`GET /workflows?cursor=&page_size=`）与 `workflows.instances.list`（`GET /workflows/:id/instances`，另给 `total`）返回 `{ items, next_cursor }`；游标是最后一行的排序键（流程按 `updated_at, workflow_id` 倒序，运行按 `created_at, instance_id` 倒序），默认每页 50 条；`workflows.get` 只读流程本身。页面还有下一页时显示「显示更多」（`workflows.page.load-more`），重读时至少读回已显示的条数。起点内容（`workflows.stations.items`、`GET /workflows/stations/:plugin/items`）、可放进流程的动作（`workflows.steps.actions`、`GET /workflows/steps/actions`）与判断规则（`workflows.judgments.list`、`GET /workflows/judgments`）同样按 `cursor` / `page_size` 游标分页返回 `{ items, next_cursor }`（默认每页 50 条），选择器沿游标读取可见的全部候选。
 - 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/workflows-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `WORKFLOWS_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `WorkflowsPage` 对象里（`page.ts`），各部分是拿它当第一个参数的函数：`nav.ts`（列表、流程、运行之间的切换与记住，分页读取）、`refresh.ts`（刷新通知）、`flow.ts` 与 `list.ts`（画链）、`save.ts`（保存队列、撤销、拖动与删除）、`popover.ts`、`link.ts`、`step.ts`（浮层里的交接设置与动作步骤）、`run.ts` 与 `handoff.ts`（运行视图与交接）、`dialog.ts`、`click.ts`、`pop-events.ts`、`root-events.ts`、`drag.ts`（事件）；请求只经工作台的 `molisWorkRequest`（`request.ts`，路径在 `/workflows` 之后，路由由 `host.pluginRoute` 按 Manifest 身份与当前项目给出）。
-- 界面文字用 `workflows.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。 动作目录名、结果摘要、外部拒绝原因和用户填写的内容按原值显示。改动后跑 `tests/plugin-client-bundles.test.ts`。
+- 界面文字用 `workflows.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。动作的英文 `description` 向模型说明用途和限制，界面使用 `title_text` 和 `description_text`。结果摘要、外部拒绝原因和用户填写的内容按原值显示。改动后跑 `tests/plugin-client-bundles.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/workflows-plugin.test.ts tests/workflows-action-steps.test.ts tests/workflows-handoff-idempotency.test.ts tests/workflows-step-directory.test.ts tests/workflow-content-actions.test.ts tests/workflow-station-kinds.test.ts tests/plugin-client-bundles.test.ts tests/workflows-judgment-link.test.ts tests/workflows-stop-and-token.test.ts tests/workflows-stop-effects.test.ts tests/workflows-delegation.test.ts tests/workflows-project-deletion.test.ts tests/workflows-store.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/builtin-plugin-assembly-gate.test.ts tests/observation-workflow-steps.test.ts`
 - 交接与运行导航改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/workflows-handoff-ownership.e2e.test.ts`（QEA-60～63：真实跨实例交错、Pages/Shelf实际写入后丢回执、未受理草稿与固定提交恢复、明确动作重试、判断拦下及三宽两主题）。
 - 相关手册：[skills/molis-plugin-dev/host.md](../../../skills/molis-plugin-dev/host.md)、[specs/action-architecture/spec.md](../../../specs/action-architecture/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

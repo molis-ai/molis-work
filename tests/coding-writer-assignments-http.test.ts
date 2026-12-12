@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -79,7 +80,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
     assert.equal(accepted.status, 200, JSON.stringify(accepted)); assert.equal(created, 1); assert.equal(starts.length, 1);
     const frozen = structuredClone(starts[0]); assert.equal(frozen!.role_id, "writers");
     assert.deepEqual(frozen!.subagent_workspaces, worktrees.map(({ worktree_id, canonical_path }) => ({ worktree_id, directory: { canonical_path, realpath_verified: true } })));
-    const tasks = JSON.parse(frozen!.task.slice(frozen!.task.indexOf("[\n")));
+    const tasks = requestData(frozen!.task, "writer_assignments");
     assert.equal(tasks[0].task, assignments[0]!.task); assert.equal(tasks[0].directory, roots[1]!.canonical_path); assert.equal(tasks[0].branch, "writer/0"); assert.equal(tasks[0].base_commit, "abc123");
     assert.ok(!frozen!.task.includes("forged"));
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [] } })).status, 200);
@@ -91,7 +92,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
     assert.equal(starts.length, 2);
     const combined = starts[1]!.task;
     assert.ok(combined.startsWith(longTask), "the complete main task reaches the round");
-    assert.deepEqual(JSON.parse(combined.slice(combined.indexOf("[\n"))), tasks, "every writer gets the same whole assignment");
+    assert.deepEqual(requestData(combined, "writer_assignments"), tasks, "every writer gets the same whole assignment");
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [{ worktree_id: "writer-a", task: "" }] } })).status, 200, "incomplete drafts are retained without starting");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); store = new LocalProjectDatabase(dbPath);
     assert.equal((await request()).body.configuration.writer_assignments[0].task, ""); assert.equal(starts.length, 2);

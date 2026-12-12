@@ -1,7 +1,6 @@
 import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
-import { randomBytes } from "node:crypto";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
@@ -33,7 +32,7 @@ export interface WorkflowLink {
 
 export interface WorkflowStation {
   readonly station_id: string;
-  /** Project plugin id of an existing plugin (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
+  /** Workflow content station id (feed, inbox, pages, lingguang …); `action` for a step that runs one action. */
   readonly plugin: string;
   readonly content?: WorkflowContentBinding;
   /** An action step: the exact registered action it runs and how its input is filled from what arrives. */
@@ -431,17 +430,16 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
-  return { prompt_id: "workflows.ai-handoff", data: [
-    `上一步：${from}；下一步：${to}。`,
-    `这段交接的要求：${link.instructions.trim()}`,
-    "",
-    fencedMaterials({
+  return {
+    prompt_id: "workflows.ai-handoff",
+    data: JSON.stringify({ from, to, instructions: link.instructions.trim() }),
+    materials: {
       title: input.title,
       ...(input.source ? { source: input.source } : {}),
       ...(input.url ? { url: input.url } : {}),
       body: input.body,
-    }, randomBytes(8).toString("hex")),
-  ].join("\n") };
+    },
+  };
 }
 
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {

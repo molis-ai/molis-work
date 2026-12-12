@@ -3,7 +3,8 @@ import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
@@ -31,7 +32,7 @@ export interface TodoOrganizeParse {
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
 /** Above the inline budget, the call reads the same data through its material tool. */
-export const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
+const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
 
 const CHANGE_FIELDS = ["title", "due_date", "due_time", "planned_date", "notes"] as const;
 
@@ -132,10 +133,11 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoO
 
 export function organizePrompt(prompt_id: string, input: {
   materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
-}): PromptCall {
-  const data = {
+}): { prompt: PromptCall; text_materials?: PluginModelRequest["text_materials"] } {
+  const materials = {
+    source: "todo.organize",
     today: input.today,
-    me: ["你", ...(input.me ?? [])],
+    me: input.me ?? [],
     materials: input.pieces.map(({ index, text, piece }) => {
       const material = input.materials[index]!;
       return { material: index + 1, title: material.title, received_at: material.received_at ?? null, ...(piece ? { piece: `${piece.at}/${piece.of}` } : {}), text };
@@ -143,9 +145,19 @@ export function organizePrompt(prompt_id: string, input: {
     existing: input.existing.map(item => ({ id: item.id, title: item.title, status: item.status, due_date: item.due_date, planned_date: item.planned_date,
       waiting: item.waiting, edited_by_you: item.edited_fields })),
   };
-  // The person's request is the task, before the fence; everything inside it is data under the fixed notice (S-13).
-  const request = input.request?.trim() ? `用户这次的要求：${JSON.stringify(input.request.trim())}\n` : "";
-  return { prompt_id, data: request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()) };
+  // Keep the person's scope and untrusted evidence distinct, including when both need the reader (S-13, decision 91).
+  const request = input.request?.trim();
+  const pointer = { source: materials.source, material_id: "organize-evidence" }, requestId = "organize-request";
+  const scope = request ? JSON.stringify({ request }) : "";
+  const byReference = request && promptCallData({ data: scope, materials: pointer }).length > TODO_ORGANIZE_DATA_MAX_CHARS;
+  const data = byReference ? JSON.stringify({ request_material_id: requestId }) : scope;
+  // Size the complete user message, including the runtime's notice and boundaries. Only evidence travels inside them.
+  const readEvidence = promptCallData({ data, materials }).length > TODO_ORGANIZE_DATA_MAX_CHARS;
+  const prompt = { prompt_id, data, materials: readEvidence ? pointer : materials };
+  const text_materials = [];
+  if (request && byReference) text_materials.push({ material_id: requestId, title: "Requested scope", text: request, delivery: "on-demand" as const });
+  if (readEvidence) text_materials.push({ material_id: pointer.material_id, title: "Todo evidence", text: promptCallData({ data: "", materials }), delivery: "on-demand" as const });
+  return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 
 const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
@@ -214,7 +226,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       uncertain.push(todoNote("todo.organize.due-guessed"));
     }
     const owner = value.owner;
-    const ownerWho = text(owner?.who, 40) || (kind === "waiting" ? "" : "你");
+    const ownerWho = text(owner?.who, 40); // The review card supplies the localized second person when no name is given.
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));

@@ -13,11 +13,15 @@ import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { PPT_SUBJECT_KIND, slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
-  const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
+  const { home, host, createProject } = await openTestHome(t, { host: {
+    completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
+  } });
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
@@ -192,8 +196,11 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
   const source = "  ## 我的提纲\n\n- 保留  原文  ";
   let reply = JSON.stringify(outline);
   const f = await fixture(t, async (prompt, options) => {
-    assert.ok(options?.structured?.name);
-    assert.ok(prompt.includes(JSON.stringify(source)));
+    assert.equal(options?.structured?.name, "ppt_outline");
+    const fenced = extractFencedMaterials(prompt);
+    assert.ok(fenced);
+    assert.equal(prompt, fenced.block);
+    assert.deepEqual(fenced.data, { source: "text", text: source });
     return reply;
   });
   const { presentation: draft } = await f.bound.invoke(actions.create, {});
@@ -215,6 +222,36 @@ test("B10: the host checks the slide outline and PPT surfaces the whole reply wh
   });
 });
 
+test("PPT discards a cancelled call, then keeps both a concurrent edit and the entire model outline", { timeout: 60_000 }, async t => {
+  const start = () => ({ entered: Promise.withResolvers<void>(), release: Promise.withResolvers<string>() });
+  let turn = start();
+  const f = await fixture(t, async () => { turn.entered.resolve(); return turn.release.promise; });
+  const { presentation: blank } = await f.bound.invoke(actions.create, {});
+  const input = { id: blank.id, text: "A long review", replace: true, read_version: blank.version };
+  const generated = Array.from({ length: 13 }, (_, i) => ({ title: String(i + 1), bullets: ["🟢".repeat(41)], notes: "Keep all of this." }));
+  const reply = JSON.stringify({ title: "Generated", slides: generated });
+  const abort = new AbortController();
+  const cancelled = assert.rejects(f.client.invoke({ ...f.caller, signal: abort.signal }, actions.outlineAi, input), { name: "AbortError" });
+  await turn.entered.promise;
+  abort.abort();
+  turn.release.resolve(reply);
+  await cancelled;
+  const read = () => f.bound.invoke(actions.get, { id: blank.id });
+  assert.deepEqual((await read()).presentation, blank);
+
+  turn = start();
+  const pending = f.bound.invoke(actions.outlineAi, input);
+  await turn.entered.promise;
+  const edited = await f.bound.invoke(actions.update, { id: blank.id, title: "My deck", slides })
+    .finally(() => turn.release.resolve(reply));
+  const result = await pending;
+  assert.equal(result.slide_count, generated.length);
+  assert.equal(result.presentation.title, edited.presentation.title);
+  assert.deepEqual(result.presentation.slides.slice(0, slides.length), edited.presentation.slides);
+  assert.deepEqual(result.presentation.slides.slice(slides.length).map(({ title, bullets, notes }) => ({ title, bullets, notes })), generated);
+  assert.deepEqual((await read()).presentation, result.presentation);
+});
+
 test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
   const f = await fixture(t);
   const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
@@ -226,13 +263,19 @@ test("PPT outline: only a deck the store left unnamed takes the outline's title,
   // A title the person typed, even one that reads like the default, is theirs.
   const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: "無題のプレゼンテーション" });
   assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, lookalike.title);
+  const { presentation: replaced } = await f.bound.invoke(actions.outline, {
+    id: lookalike.id, text: "# 別の題名\n## 一頁目\n# 二頁目\n### 三頁目", replace: true,
+  });
+  assert.equal(replaced.title, lookalike.title);
+  assert.deepEqual(replaced.slides.map(slide => slide.title), ["一頁目", "二頁目", "三頁目"]);
   // Clearing the title makes a deck unnamed again.
   const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
   assert.equal(cleared.presentation.title, "");
 });
 
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {
-  const f = await fixture(t);
+  let calls = 0;
+  const f = await fixture(t, async () => { calls++; return ""; });
   const both = bindActionClient(f.client, () => ({ ...f.caller, permissions: [...new Set([...PPT_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS])] }));
   const { document: page } = await both.invoke(pagesActions.create, { title: "周会纪要" });
   await both.invoke(pagesActions.update, { id: page.id, markdown: "## 进展\n\n- 上线灰度\n" });
@@ -252,6 +295,8 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   assert.deepEqual(unreadable.items, []);
   assert.ok(unreadable.unavailable_reason);
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
+  assert.equal(calls, 0, "neither local formatting nor a denied document read can invoke the text model");
   const { document: other } = await both.invoke(pagesActions.create, { title: "另一份纪要" });
   const first = await both.invoke(actions.outlinePages, { page_size: 1 });
   assert.equal(first.items.length, 1);

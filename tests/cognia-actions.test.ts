@@ -8,15 +8,26 @@ import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
+import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, directoryForHome, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
-function fixture(t: { after(fn: () => Promise<void>): void }, completeText: HostCompleteText | null = null) {
+// These calls exercise the real project binder, grants, refresh topics and partition store.
+function projectHost(home: string, model: HostCompleteText | null) {
+  const catalog = catalogPorts(home);
+  const completeText: HostCompleteText | null = model && (async (data, options) =>
+    options?.structured?.name === "knowledge_card" ? organizedCard : model(data, options));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, ...catalog.ports, completeText });
+  catalog.attach(host);
+  return host;
+}
+
+async function fixture(t: { after(fn: () => Promise<void>): void }, completeText: HostCompleteText | null = null) {
   const home = mkdtempSync(join(tmpdir(), "cognia-actions-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });
-  // Cognia works in a partition (batch 108): these calls are made in project "a".
-  const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
+  const { reference } = await catalogProject(home, { plugins: [COGNIA_PLUGIN_ID] });
+  const host = projectHost(home, completeText);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
   const service = host.actionClient(reference), bound = bindActionClient(service, () => caller);
   t.after(async () => { await host.close(); rmSync(home, { recursive: true, force: true }); });
   const read = () => bound.invoke(actions.workspace, {});
@@ -25,7 +36,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }, completeText: Host
 const file = (path: string, text: string) => ({ path, data: Buffer.from(text).toString("base64") });
 
 test("D6 Cognia local edits succeed LWW with or without stale etag and return previous for undo", async t => {
-  const f = fixture(t);
+  const f = await fixture(t);
   assert.equal(actions.read.capability_id, "cognia.material.get"); assert.equal(actions.updateMaterial.capability_id, "cognia.material.update");
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Original", body: "Original body" });
   const opened = await f.bound.invoke(actions.read, { id: material.id });
@@ -42,14 +53,14 @@ test("D6 Cognia local edits succeed LWW with or without stale etag and return pr
 });
 
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.read();
   const pages = pluginPagesFor(f.home);
-  assert.ok(pages.refreshOwner(COGNIA_PLUGIN_ID, "a"));
+  assert.ok(pages.refreshOwner(COGNIA_PLUGIN_ID, f.reference.project_id));
   type Change = Extract<ShellEventFrame, { kind: "invalidate" }>;
   let next = Promise.withResolvers<Change>();
   t.after(pages.events.subscribe(pages.events.cursor, frame => {
-    if (frame.kind === "invalidate" && frame.plugin_uuid === COGNIA_PLUGIN_ID && frame.partition_id === "a") next.resolve(frame);
+    if (frame.kind === "invalidate" && frame.plugin_uuid === COGNIA_PLUGIN_ID && frame.partition_id === f.reference.project_id) next.resolve(frame);
   }));
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Scoped material", body: "Contents" });
   const added = await next.promise;
@@ -68,7 +79,7 @@ test("BCDR-01 Cognia publishes the material to the view and search, and a domain
 });
 
 test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when materials are exhausted", async t => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const domain = (await f.bound.invoke(actions.createDomain, { name: "A" })).domain;
   for (const name of ["B", "C"]) await f.bound.invoke(actions.createDomain, { name });
   const input = { kind: "markdown" as const, name: "Library", domain_id: domain.id,
@@ -101,7 +112,7 @@ test("PRR-02 the Cognia directory actions stay user-only with the platform direc
 });
 
 test("Cognia capabilities are discovered in its partition without UI; grants and separate Homes constrain actual calls", async t => {
-  const f = fixture(t), other = fixture(t);
+  const f = await fixture(t), other = await fixture(t);
   const directory = await f.bound.discover();
   for (const definition of COGNIA_ACTIONS) assert.ok(directory.some(d => d.capability_id === definition.capability_id));
   assert.equal(directory.find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, false);
@@ -119,13 +130,13 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
   assert.doesNotMatch(JSON.stringify(spoof), /spoofed-actor/u);
   await assert.rejects(f.bound.invoke(actions.read, { id: material.id, revision: 0 }), { code: "actions.input_invalid" });
-  await f.host.close(); const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  await f.host.close(); const reopened = projectHost(f.home, null);
   try { assert.equal((await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(actions.read, { id: material.id })).material.body, "Original Home data"); }
   finally { await reopened.close(); }
 });
 
 test("uploaded and directory imports use original preview receipts, bytes and fixed versions; filesystem authority is separate", async t => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const uploaded = bindActionClient(f.service, () => ({ ...f.caller, permissions: ["cognia:read", "cognia:write"] }));
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "资料" });
   const input = { kind: "markdown" as const, name: "Upload", domain_id: domain.id, files: [file("source.md", "# Source\nEvidence"), file("active.svg", '<svg onload="alert(1)"></svg>')] };
@@ -143,7 +154,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   await f.bound.invoke(actions.updateSource, { id: a.receipt.source_id, name: "Renamed" });
   assert.equal((await f.read()).sources.find(s => s.id === a.receipt.source_id)!.name, "Renamed");
   const vault = join(f.home, "vault"); mkdirSync(vault); writeFileSync(join(vault, "local.md"), "Local evidence"); symlinkSync(join(vault, "local.md"), join(vault, "alias.md"));
-  const grant = await directoryForHome(f.home).select({ plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
+  const grant = await directoryForHome(f.home).select({ plugin_id: COGNIA_PLUGIN_ID, project_id: f.reference.project_id, actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(grant);
   await assert.rejects(uploaded.invoke(actions.previewDirectory, { grant_id: grant.grant_id, path: ".", kind: "markdown" }), { code: "actions.forbidden" });
   const scanned = await f.bound.invoke(actions.scan, { grant_id: grant.grant_id, path: "." });
@@ -155,7 +166,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   assert.equal(local.preview.source.locator, vaultLocator, "the source identity is the stable local locator, not this grant");
   const committed = await f.bound.invoke(actions.commit, { preview_id: local.preview.id });
   assert.equal(committed.receipt.added, 1);
-  const secondGrant = await directoryForHome(f.home).select({ plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: "a", actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
+  const secondGrant = await directoryForHome(f.home).select({ plugin_id: COGNIA_PLUGIN_ID, project_id: f.reference.project_id, actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(secondGrant);
   const again = await f.bound.invoke(actions.previewDirectory, { grant_id: secondGrant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(again.preview.source.id, committed.receipt.source_id, "a new grant for the same directory keeps the same source identity");
@@ -167,7 +178,7 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
 });
 
 test("conflicting previews roll back all files, cancellation removes preview, and domain deletion retains versioned evidence", async t => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "旧领域" });
   await f.bound.invoke(actions.updateDomain, { id: domain.id, name: "新领域" });
   const importInput = { kind: "markdown" as const, name: "Local", locator: "local:/test", domain_id: domain.id, files: [file("a.md", "original")] };
@@ -192,7 +203,7 @@ test("conflicting previews roll back all files, cancellation removes preview, an
 
 test("model wait permits real edits; generated draft uses selected fixed snapshots and explicit save keeps original citations", { timeout: 10_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<string>();
-  const f = fixture(t, async prompt => { assert.match(prompt, /Original evidence/); assert.doesNotMatch(prompt, /UNSELECTED/); started.resolve(); return release.promise; });
+  const f = await fixture(t, async prompt => { assert.match(prompt, /Original evidence/); assert.doesNotMatch(prompt, /UNSELECTED/); started.resolve(); return release.promise; });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Original evidence" });
   await f.bound.invoke(actions.createMaterial, { title: "Private", body: "UNSELECTED" });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
@@ -214,7 +225,7 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
 
 test("domain deleted during generation cannot reappear as a dangling draft classification", { timeout: 10_000 }, async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<string>();
-  const f = fixture(t, async () => { started.resolve(); return release.promise; });
+  const f = await fixture(t, async () => { started.resolve(); return release.promise; });
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "Delete while awaiting" });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence", domain_id: domain.id });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] }); const rejected = assert.rejects(pending, { code: "cognia.not_found" });
@@ -226,9 +237,13 @@ test("domain deleted during generation cannot reappear as a dangling draft class
 test("query filters evidence by domain; failure and cancellation never persist a draft, while an answer citing nothing valid is kept (BP cognia AI draft kept)", async t => {
   let output = JSON.stringify({ title: "Good", body: "Evidence [S1]", cited: ["S1"] }), calls = 0;
   // The model first picks the question's materials from the domain's catalog (cognia.pick), then answers: "calls" counts answers.
-  const f = fixture(t, async prompt => {
-    assert.doesNotMatch(prompt, /OTHER_DOMAIN/);
-    if (/BEGIN_CATALOG_/.test(prompt)) return /火星/.test(prompt) ? '{"labels": []}' : '{"labels": ["M1"]}';
+  const f = await fixture(t, async (prompt, options) => {
+    assert.ok(!prompt.includes("OTHER_DOMAIN"));
+    if (options?.structured?.name === "cognia_pick") {
+      const { question } = JSON.parse(prompt.split("\n", 1)[0]!);
+      return JSON.stringify({ labels: question === "火星冰川" ? [] : ["M1"] });
+    }
+    assert.equal(options?.structured?.name, "cognia_answer");
     calls++; return output;
   });
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "selected" });
@@ -236,14 +251,14 @@ test("query filters evidence by domain; failure and cancellation never persist a
   await f.bound.invoke(actions.createMaterial, { title: "知识导入", body: "OTHER_DOMAIN" });
   const queried = await f.bound.invoke(actions.query, { question: "知识导入有什么原则", domain_id: domain.id });
   assert.equal(queried.draft.references.length, 1);
-  await assert.rejects(f.bound.invoke(actions.query, { question: "火星冰川" }), /没有找到/); assert.equal(calls, 1);
+  await assert.rejects(f.bound.invoke(actions.query, { question: "火星冰川" }), { code: "cognia.invalid" }); assert.equal(calls, 1);
   output = JSON.stringify({ title: "Wrong", body: "Something [S9]", cited: ["S9"] }); const kept = await f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id });
   assert.equal(kept.draft.body, "Something [S9]"); assert.equal(kept.draft.uncited, true);
   output = ""; await assert.rejects(f.bound.invoke(actions.query, { question: "知识导入", domain_id: domain.id }), { code: "cognia.model_invalid" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(f.service.invoke({ ...f.caller, signal: controller.signal }, actions.query, { question: "知识导入", domain_id: domain.id }), { name: "AbortError" });
   assert.equal((await f.read()).drafts.length, 2);
-  const store = openCogniaStore(f.home, "a"); try { assert.equal(store.drafts().length, 2); } finally { store.close(); }
+  const store = openCogniaStore(f.home, f.reference.project_id); try { assert.equal(store.drafts().length, 2); } finally { store.close(); }
 });
 
 
@@ -255,7 +270,7 @@ test("schema failures keep the complete paid reply in the review draft, includin
     `  Here is the answer:\n${JSON.stringify(value)}\nEnd of answer.\n`,
   ];
   let next = 0;
-  const f = fixture(t, async () => replies[next++]!);
+  const f = await fixture(t, async () => replies[next++]!);
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
   for (const raw of replies) {
     const { draft } = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
@@ -269,7 +284,7 @@ test("schema failures keep the complete paid reply in the review draft, includin
 
 test("prose around a catalog selection surfaces the full reply and stops before answering", async t => {
   const raw = 'Here are the sources:\n{"labels":["M1"]}\nAll done.';
-  const f = fixture(t, async (_prompt, options) => {
+  const f = await fixture(t, async (_prompt, options) => {
     assert.equal(options?.structured?.name, "cognia_pick");
     return raw;
   });
@@ -280,7 +295,7 @@ test("prose around a catalog selection surfaces the full reply and stops before 
 });
 
 test("explicit material versions select what the user saw, including deleted current records, and reject ambiguous selections", async t => {
-  const f = fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return JSON.stringify({ title: "Historical answer", body: "Source at the selected revision [S1]", cited: ["S1"] }); });
+  const f = await fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return JSON.stringify({ title: "Historical answer", body: "Source at the selected revision [S1]", cited: ["S1"] }); });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Historical evidence" });
   await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Source", body: "Latest evidence" });
   const material_refs = [{ id: material.id, revision: 1 }];

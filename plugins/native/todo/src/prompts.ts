@@ -2,10 +2,10 @@ import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/
 
 /** Everything Todo tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const todoPrompts: readonly PromptDeclaration[] = [
-  // The basic organizing method: used when the Assistant (or onboarding) organizes materials without a chosen specialist.
+  // All organizing paths share the same editable basic method, including the specialist.
   { prompt_id: "todo.organize.basic", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "todo.agent-prompt.todo-organize-basic.title" }, purpose: { key: "todo.agent-prompt.todo-organize-basic.purpose" },
-    used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }] },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }, { key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }] },
   // What the specialist's method adds, used when the person chose 待办整理师: sent after `todo.organize.basic`, so an edit of the basic rules holds here too.
   { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "todo.agent-prompt.todo-organize-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organize-organizer.purpose" },
@@ -15,5 +15,6 @@ export const todoPrompts: readonly PromptDeclaration[] = [
     title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
   { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",
-    title: { key: "todo.agent-prompt.todo-organizer.title" } },
+    title: { key: "todo.agent-prompt.todo-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organizer.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }] },
 ];

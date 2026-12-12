@@ -54,8 +54,8 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     const roles: Partial<Record<WorkflowContentRole, ActionView>> = {};
     for (const view of views) {
       const role = view.action.workflow_content!.role;
-      // More than one version/implementation needs an explicit migration, never an implicit latest selection.
-      if (roles[role]) throw workflowsErrors.ambiguous(msg("workflows.content-client.multiple-versions", "同一站点有多份能力版本，需要明确选择后再使用"));
+      // A single role must resolve to one action on this provider.
+      if (roles[role]) throw workflowsErrors.ambiguous(msg("workflows.content-client.multiple-actions", "More than one action serves the same role at this step. Choose one before continuing."));
       roles[role] = view;
     }
     for (const role of requiredFor(views)) if (!roles[role]) throw workflowsErrors.unavailable(msg("workflows.content-client.missing-role", `这个站点缺少已授权的 ${role} 能力`, { role: roleLabel(role) }));

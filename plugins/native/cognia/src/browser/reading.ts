@@ -48,6 +48,7 @@ function readingHtml(page: CogniaPage, data: Detail): string {
   const none = `<p>${tx(page, "cognia.reading.no-links")}</p>`;
   const incoming = data.incoming.map((m) => button(m.title, "link", `data-id="${esc(m.id)}"`)).join("");
   return `<div class="cognia-provenance"><p>${esc(source)} / ${esc(material.path)}</p><p>${tx(page, ROLE_KEY[material.role])} · v${material.revision}${material.edited ? ` · ${tx(page, "cognia.reading.edited")}` : ""} · ${esc(material.tags.map((tag) => "#" + tag).join(" "))}</p></div>`
+    + (material.source_id === "knowledge" && !data.references.length ? `<p class="cognia-hint">${tx(page, "cognia.draft.uncited")}</p>` : "")
     + `<article class="cognia-body">${body}</article><details><summary>${tx(page, "cognia.reading.view-raw")}</summary><pre class="cognia-raw">${esc(material.body)}</pre></details>`
     + renderReferences(data.references, uiText.text)
     + `<section class="cognia-relations"><h3>${tx(page, "cognia.reading.outgoing")}</h3>${outgoingLinks(page, data.outgoing) || none}<h3>${tx(page, "cognia.reading.backlinks")}</h3>${incoming || none}</section>`;

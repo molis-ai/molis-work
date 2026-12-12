@@ -29,7 +29,7 @@ export const imagesManifest: PluginManifest = {
   name: "图片",
   sync: imagesSync,
   name_text: { key: "images.directory.name" },
-  summary: "连接生图服务，按描述生成图片。", summary_text: { key: "images.directory.summary" },
+  summary: "Generate images from descriptions using an authorized service, check jobs and read saved results. Only the person can view or manage service settings.", summary_text: { key: "images.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(imagesActions), ...publicationActions], ACTION_TEXT),

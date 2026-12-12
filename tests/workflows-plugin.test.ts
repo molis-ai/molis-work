@@ -12,6 +12,8 @@ import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/mol
 import { PERSONAL_SPACE_PROJECT_ID, actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
+import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -128,7 +130,12 @@ async function withProject(t: test.TestContext, run: (ctx: {
 }) => Promise<void>, modelReply = () => JSON.stringify({ title: "给 Pages 的一页", body: "结论：可以推进。\n\n- 背景\n- 要点" })): Promise<void> {
   const prompts: string[] = [];
   const served = await openTestHome(t, { catalogPolicy: false, host: {
-    completeText: async (prompt) => { prompts.push(prompt); return modelReply(); } } });
+    completeText: async (prompt, options) => {
+      if (options?.structured?.name === "knowledge_card") return organizedCard;
+      assert.equal(options?.structured?.name, "workflow_handoff");
+      prompts.push(prompt);
+      return modelReply();
+    } } });
   const project = await served.createProject("Workflows route", ["feed", "inbox", "pages", "lingguang", "workflows"].map(builtinPluginUuid));
   const projectId = project.project_id;
   const db = new LocalProjectDatabase(project.database_path);
@@ -235,8 +242,14 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     // AI: reads the step, organises it; what it produced stays in the record.
     const afterAi = (await continueFrom(afterManual, {})).body.instance as WorkflowInstance;
     assert.equal(afterAi.current, 2);
-    assert.match(prompts[0]!, /整理成一页说明/);
-    assert.match(prompts[0]!, new RegExp(items[0]!.title));
+    assert.equal(prompts.length, 1);
+    const [task, ...materials] = prompts[0]!.split("\n");
+    assert.deepEqual(JSON.parse(task!), { from: "inbox", to: "pages", instructions: "整理成一页说明" });
+    const fenced = extractFencedMaterials(materials.join("\n"));
+    assert.ok(fenced);
+    assert.equal(materials.join("\n"), fenced.block);
+    const { source: origin, url, body } = afterAi.steps[1]!.handoff!.input;
+    assert.deepEqual(fenced.data, { title: items[0]!.title, body, ...(origin ? { source: origin } : {}), ...(url ? { url } : {}) });
     assert.equal(afterAi.steps[1]!.handoff?.actor, "ai");
     assert.equal(afterAi.steps[1]!.handoff?.output.title, "给 Pages 的一页");
     const page = openPagesStore(home, PROJECT);

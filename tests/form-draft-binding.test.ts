@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createFormActionHandlers, createFormPlugin, formActions, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { openFormStore } from "./fixtures/plugin-home-stores.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+test("Form never applies a rejected model answer or pays again on resending its original card", async t => {
+  const oldTitle = "First model — not authorized to save", newTitle = "The current model";
+  const calls: string[] = [];
+  const first = await loopbackModel(t, () => {
+    calls.push("first");
+    return cogniaScriptedResponse({ name: "submit_answer", input: calls.length === 1
+      ? { status: "needs_input", why: "Who is this for?", questions: [{ prompt: "Audience", options: [{ label: "Visitors" }, { label: "Volunteers" }] }] }
+      : { status: "done", questions: [{ type: "text", title: oldTitle }] } });
+  });
+  const second = await loopbackModel(t, () => {
+    calls.push("second");
+    return cogniaScriptedResponse({ name: "submit_answer", input: { status: "done", questions: [{ type: "text", title: newTitle }] } });
+  });
+  const draft = formActions.draft;
+  const plugin = createFormPlugin();
+  const id = testPluginUuid("form-draft-binding");
+  const action = { ...draft, capability_id: "form-binding.draft" };
+  const prompt = plugin.manifest.prompts!.find(item => item.prompt_id === "form.draft-questions")!;
+  let store: ReturnType<typeof openFormStore>;
+  let switchBeforeWrite: (() => Promise<void>) | undefined;
+  // Put the real draft handler and its declared prompt in an isolated Host fixture. The only interception
+  // changes the configured loopback binding after delivery, just before the normal guarded store write.
+  const fixture: PluginDefinition = {
+    manifest: { plugin_uuid: id, name: "Form binding", summary: "Submit a form draft under the active model binding.",
+      publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      prompts: [prompt], permissions: draft.action.permissions.map(permission => ({ permission, reason: "Form draft" })),
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+    prompt_bodies: { [prompt.prompt_id]: plugin.prompt_bodies![prompt.prompt_id]! },
+    async start(context) {
+      const model = context.services!.model!;
+      const stores = ownFormStores(run => run(store));
+      const handlers = createFormActionHandlers({
+        ...stores,
+        modelAvailability: () => model.availability(),
+        complete: (prompt, { output, signal, text_materials }) => model.complete(prompt, { output, signal, text_materials }),
+        async write(caller, run) {
+          const change = switchBeforeWrite;
+          switchBeforeWrite = undefined;
+          await change?.();
+          return stores.write(caller, run);
+        },
+      });
+      const handler = handlers.find(item => item.capability_id === draft.capability_id)!;
+      return { views: [], actions: [{ ...handler, capability_id: action.capability_id }] };
+    },
+  };
+  const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });
+  const configure = (endpoint: string) => seedConfiguredModels(f.home, [{ provider_id: "draft-fixture", model_id: "fixture-model" }],
+    new URL(endpoint).origin, f.withCatalog);
+  await configure(first);
+  const { reference, project_id } = await f.createProject("Draft binding");
+  store = openFormStore(f.home, project_id);
+  t.after(() => store.close());
+  const { id: formId } = store.create({ title: "Survey" });
+  const bound = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: "web-user", project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: draft.action.permissions }));
+  const input = { id: formId, prompt: "Draft a survey." };
+  const ask = await bound.invoke(action, input);
+  assert.equal(ask.status, "needs_input");
+  const send = () => bound.invoke(action, { ...input, interaction: { interaction_id: ask.interaction.interaction_id, values: { q0: ["0"] } } });
+  switchBeforeWrite = () => configure(second);
+  await assert.rejects(send(), { code: "actions.configuration_changed" });
+  assert.equal(switchBeforeWrite, undefined, "the completed answer reached the write boundary");
+  assert.deepEqual(store.get(formId).questions, []);
+  assert.deepEqual(calls, ["first", "first"]);
+  const retry = await send().then(reply => reply.status, error => error.code);
+  assert.deepEqual({ retry, titles: store.get(formId).questions.map(item => item.title), calls },
+    { retry: "actions.configuration_changed", titles: [], calls: ["first", "first"] });
+  const simultaneous = await Promise.allSettled([send(), send()]);
+  for (const response of simultaneous) {
+    assert.equal(response.status, "rejected");
+    assert.ok(["actions.configuration_changed", "form.conflict"].includes(response.reason.code));
+  }
+  assert.deepEqual(store.get(formId).questions, []);
+  assert.deepEqual(calls, ["first", "first"]);
+  const fresh = await bound.invoke(action, input);
+  assert.equal(fresh.status, "done");
+  assert.deepEqual(store.get(formId).questions.map(question => question.title), [newTitle]);
+  await assert.rejects(send(), { code: "actions.configuration_changed" });
+  assert.deepEqual(store.get(formId).questions.map(question => question.title), [newTitle]);
+  assert.deepEqual(calls, ["first", "first", "second"]);
+});

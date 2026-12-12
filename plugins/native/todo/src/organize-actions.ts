@@ -8,7 +8,7 @@ import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
+import { organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
 import type { TodoAccess, TodoStores } from "./store.js";
@@ -45,7 +45,7 @@ const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_B
 
 export const todoOrganizeActions = {
   extract: define<{ batch: TodoBatch; replayed: boolean }>()(
-    "organize.extract", "整理材料里的待办", "读给定材料，找出要你处理的事、你的承诺、在等别人的事和可考虑的建议，与已有待办比对，存成一份待你确认的整理结果；不直接新建或修改待办。材料正文由调用方先读好传入", "local_write",
+    "organize.extract", "整理材料里的待办", "Read the authorized materials first and pass their full text. Extract requests, commitments, waiting items and suggestions, compare them with existing to-dos and save a draft for review without changing any to-do. Use basic by default and organizer for the Todo organizer. Put the person’s current instructions in request and their names or nicknames in me.", "local_write",
     object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50 }, title: text, request: { ...text, title: "用户这次的要求" }, request_id: id,
       origin: { enum: ["onboarding"], title: "由开始使用时的整理发起" },
       me: { ...array({ ...text, minLength: 1, maxLength: 40 }), maxItems: 8, title: "用户本人在材料里的称呼（名字、昵称）" },
@@ -54,17 +54,17 @@ export const todoOrganizeActions = {
     // Organizing only saves a result to confirm; taking it back puts that result away (nothing was added to Todo).
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" }, result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
-  list: define<Page<TodoBatch>>()("organize.list", "列出整理结果", "按页读取等你确认的整理结果，也可以查看所有批次", "query",
+  list: define<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
     object({ ...pageFields, status: choices([["open", "等你确认的"], ["all", "全部"]], "列哪些") }, []), pageOutput(batch), READ),
-  get: define<{ batch: TodoBatch }>()("organize.get", "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
+  get: define<{ batch: TodoBatch }>()("organize.get", "读取整理结果", "Reads an organize result’s candidates, source excerpts, matches with existing to-dos, and extra notes.", "query",
     object({ id }), object({ batch }), READ),
-  apply: define<TodoApplyResult>()("organize.apply", "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
+  apply: define<TodoApplyResult>()("organize.apply", "采用整理结果", "Apply the person’s choices atomically to add, merge, update, complete, reopen or skip candidates. Use change_batch_id to undo the whole batch.", "local_write",
     object({ id, decisions: { ...array(decision), minItems: 1 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
-  close: define<{ batch: TodoBatch }>()("organize.close", "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
+  close: define<{ batch: TodoBatch }>()("organize.close", "收起整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
     object({ id }), object({ batch }), WRITE, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
-  subject: { ...batchReader, action: { ...batchReader.action, execution: { cost: "none" as const } } },
+  subject: { ...batchReader, action: { ...batchReader.action, description: "Reads an organize result’s current content, version, and links for accurate reference.", execution: { cost: "none" as const } } },
 };
 
 export interface TodoOrganizePorts extends TodoStores {
@@ -123,13 +123,9 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const prompt = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
-          const material = prompt.data.length > TODO_ORGANIZE_DATA_MAX_CHARS
-            ? { material_id: "organize-input", title: "Todo organizing input", text: prompt.data, delivery: "on-demand" as const }
-            : undefined;
-          const reply = await ports.complete(material ? { ...prompt,
-            data: `Read all of ${material.material_id} with read_text_material, following next_cursor until null. It contains the person's request, if given, followed by the fenced untrusted data.` } : prompt,
-            { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
+          const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+          const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}),
+            output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
           if (reply.json_invalid) unread = reply.text;
           else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {

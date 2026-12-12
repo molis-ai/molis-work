@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormDraftRequest } from "./action-schema.js";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { questionSource } from "./question-source.js";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
 
 /**
@@ -50,6 +52,7 @@ interface Drafted { status: "drafted"; questions: FormQuestionInput[]; raw_reply
 interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   pending?: { actor: string; answers: Heard[]; result: Drafted };
+  refusal?: Pick<ActionError, "code" | "message">;
 }
 type Heard = ReturnType<typeof heard>[number];
 
@@ -91,7 +94,7 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
 }
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
-export type FormModelCall = (prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
+export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials"> & { output: PluginModelSchemaOutput; beforeDispatch?: () => Promise<void> })
   => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
 interface FormDraftPorts {
   complete: FormModelCall;
@@ -113,6 +116,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
   const answered = (input: FormDraftRequest, form: FormRecord) => {
     const row = kept.get(input.interaction!.interaction_id);
     if (!row || row.form_id !== form.id || row.project_id !== form.project_id) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+    if (row.refusal) throw new ActionError(row.refusal.code, row.refusal.message);
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
@@ -122,6 +126,12 @@ export function createFormDrafting(ports: FormDraftPorts) {
   return {
     /** Drops an answered question set once its questions are stored. Until then the same card can be sent again. */
     forget(id: string | undefined) { if (id) kept.delete(id); },
+    // PG-047 checks the model binding inside the originating action. Keep its terminal refusal beside the paid answer,
+    // so another invocation cannot write it or trigger another paid call by resending this card.
+    refuse(id: string, error: ActionError) {
+      const row = kept.get(id);
+      if (row) row.refusal = { code: error.code, message: error.message };
+    },
     async draft(input: FormDraftRequest, form: FormRecord, call: { actor_id: string; signal?: AbortSignal; beforeEffect(): Promise<void> }): Promise<FormDraftResult | Drafted> {
       expire();
       const prior = input.interaction ? answered(input, form) : null;
@@ -136,9 +146,9 @@ export function createFormDrafting(ports: FormDraftPorts) {
         if (prior) prior.row.pending = { actor: call.actor_id, answers, result };
         return result;
       };
-      const data = { request, ...(answers.length ? { answers } : {}) };
-      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", "")) },
-        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, beforeDispatch: call.beforeEffect });
+      const { materials, text_materials } = questionSource("form-request", { request, ...(answers.length ? { answers } : {}) });
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: "", materials },
+        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
       if (answer.json_invalid) {
         const preserved = answer.text.trim();

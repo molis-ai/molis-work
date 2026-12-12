@@ -40,8 +40,8 @@ export interface PluginModelDispatch {
   readonly beforeDispatch: () => Promise<void>;
   /** Only text deltas; the Runtime checks the original call's current authority before handing each one to the plugin. */
   readonly onText?: (delta: string) => void;
-  /** Another of the plugin's own instructions, sent before the prompt's. */
-  readonly system?: string;
+  /** Ordered, verified instruction IDs, copied before waiting for authority. */
+  readonly system?: readonly string[];
   /** The plugin's own schema, copied before the first wait: the Host asks the model for it and checks the answer against it. */
   readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
@@ -156,7 +156,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
           requireSynchronous(caller.assert_authority_current?.(), "模型进度授权检查必须同步完成");
           onText(delta);
         } } : {}),
-        ...(request.system ? { system: request.system } : {}),
+        ...(checked.system.length ? { system: checked.system } : {}),
         ...(typeof checked.output === "object" ? { structured: checked.output } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
       try { answer = await port.complete(manifest.plugin_uuid, call, dispatch); }
@@ -207,7 +207,10 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   if (!isPromptCall(prompt)) throw pluginModelErrors.model_instruction_refused("模型只收声明过的指令：给 { prompt_id, data }，不能直接给一段文字");
   const own = (id: unknown) => manifest.prompts?.some(declared => declared.prompt_id === id && declared.kind === "instruction") === true;
   if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.prompt_id} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
-  if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${String(request.system)} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
+  const system = typeof request.system === "string" ? [request.system] : Array.isArray(request.system) ? [...request.system] : [];
+  if (request.system !== undefined && (!system.length || system.some(id => !own(id)) || new Set([...system, prompt.prompt_id]).size !== system.length + 1)) {
+    throw pluginModelErrors.model_instruction_refused("System instructions must each name a different instruction declared in this Manifest");
+  }
   const output = schemaOutput(request.output ?? "text");
   const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
@@ -215,7 +218,7 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
-  return { output, text_materials, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+  return { output, system, text_materials, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 
 function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {

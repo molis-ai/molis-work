@@ -39,8 +39,9 @@ export interface PluginModelRequest {
   readonly signal?: AbortSignal;
   /** Text as it is generated, in provider order. Refused after cancellation, loss of authority, or completion of this request. */
   readonly onText?: (delta: string) => void;
-  /** The id of one more of the plugin's own `instruction` prompts, sent before the call's own in the system prompt, in the person's version. */
-  readonly system?: string;
+  /** One ID or an ordered, nonempty list of distinct instruction IDs from this same Manifest.
+   * The Host resolves each in force before the main instruction. Only the main instruction controls reply language. */
+  readonly system?: string | readonly string[];
   /**
    * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
    * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.

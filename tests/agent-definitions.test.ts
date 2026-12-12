@@ -68,7 +68,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
-  const coding = prompts.filter(prompt => prompt.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
+  const coding = prompts.filter(prompt => prompt.owner_id === codingManifest.plugin_uuid);
   assert.ok(coding.length >= 5, "Coding's base, role and compaction prompts");
   assert.ok(coding.some(prompt => prompt.prompt_id === "coding-base" && prompt.title === "基础约束"));
   assert.ok(coding.some(prompt => prompt.title === "上下文整理"));
@@ -81,12 +81,14 @@ test("every built-in Agent is registered: its prompts named for the roles that u
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
     ...WORK_POLICIES.map(policy => `${policy.owner_id}/${policy.prompt_id}`),
   ]);
-  assert.ok(roles.some(role => role.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && role.subagent), "child roles are listed");
+  assert.ok(roles.some(role => role.owner_id === codingManifest.plugin_uuid && role.subagent), "child roles are listed");
   // Every role's prompts are registered, so nothing a role runs with escapes the settings.
   const keys = new Set(prompts.map(prompt => prompt.key));
   for (const role of roles) for (const key of role.prompt_keys) assert.ok(keys.has(key), `${role.key} → ${key}`);
-  // The system's Agents and the running plugin's, nothing else.
-  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), "system:agent-host", codingManifest.plugin_uuid].sort());
+  // Compare the entire editable surface, including single-call instructions. Internal entries never appear in settings.
+  const owners = [...builtinRegistrations(), pluginAgentRegistration(createCodingPlugin())!];
+  const expected = owners.flatMap(owner => owner.prompts.filter(prompt => prompt.class !== "internal").map(prompt => `${owner.owner_id}/${prompt.prompt_id}`));
+  assert.deepEqual(prompts.map(prompt => prompt.key).sort(), expected.sort());
 });
 
 const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:contextual/contextual.surface";

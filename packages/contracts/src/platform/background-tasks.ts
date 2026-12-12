@@ -140,8 +140,8 @@ export interface TaskServesBindInput { task: ActionSubject; event: ActionSubject
 export interface TaskServesResult { serves: ActionSubject[] }
 const servesResult = { type: "object", properties: { serves: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"] };
 const SERVES_WORDS: Record<TaskServesRole, string> = {
-  list: "读取一个后台任务此刻为哪些事件办；只读。", bind: "把一个后台任务改为只为给定的事件办；不改任务的授权、预算与数据范围，任务不停、不重做。",
-  release: "让一个后台任务不再属于任何事件；任务照常进行。", create: "把一个后台任务登记成线上的一个新事件；任务照常进行。",
+  list: "List the events this background task currently serves. Read only.", bind: "Bind a running background task exclusively to the supplied events. Do not change grants, budget or data scope, stop the task or rerun it.",
+  release: "Remove all event links from a background task and let the task keep running.", create: "Register the background task as a new work line event and let the task keep running.",
 };
 export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabilityId: string, kinds: string[], title: string, permissions: string[]):
   ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult> {

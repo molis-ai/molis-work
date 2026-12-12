@@ -296,8 +296,8 @@ const setupErrors = defineErrorCodes("connector.setup", { unsupported: "unavaila
 const id = { type: "string", pattern: "^[a-z0-9-]{1,100}$" } as const;
 
 const setupInput = { type: "object", properties: {
-  service_id: { ...id, description: `取 connectors.methods.read 返回的 connector_id，不填显示名或自拟标识。通用 HTTP/SSE MCP 地址使用 ${CUSTOM_MCP_SERVICE}；传空对象给 methods.read 可列出全部方式。` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1 },
-  connection_id: { ...id, description: "仅重新授权时填写查询得到的已有连接 id。新建时省略，由系统生成，不填写服务 id 或自拟 id。" }, endpoint: { type: "string", maxLength: 4096 },
+  service_id: { ...id, description: `Use the connector_id from connectors.methods.read, never a display name or invented ID. For a generic HTTP/SSE MCP endpoint use ${CUSTOM_MCP_SERVICE}. Pass an empty object to list all methods.` }, method: { type: "string", enum: ["token", "oauth", "mcp", "cli"] }, display_name: { type: "string", minLength: 1 },
+  connection_id: { ...id, description: "Only for reauthorization, copy the existing connection ID from the query. Omit for new connections. Never use a service ID or an invented ID." }, endpoint: { type: "string", maxLength: 4096 },
   authentication: { type: "string", enum: ["none", "bearer", "oauth"] }, transport: { type: "string", enum: ["http", "sse"] },
 }, required: ["service_id", "method", "display_name"] } as const;
 export const connectorSetupAction: ActionDefinition<InferActionInput<typeof setupInput>> = {
@@ -393,7 +393,7 @@ export { CONNECTOR_RECORDS_READ, serviceHasRecordReader, supportsConnectorRecord
 const recordActionErrors = defineErrorCodes("connector.records", { unsupported: "unavailable", changed: "conflict", unavailable: "unavailable" });
 
 const recordsInput = { type: "object", properties: { connection_id: { type: "string", pattern: "^[a-z0-9-]{1,80}$" },
-  connector_category: { type: "string", description: "由技能指定的连接类别，在个人助理的当前工作内使用", maxLength: 80 } }, required: ["connection_id"] } as const;
+  connector_category: { type: "string", description: "Connection category specified by a skill for use in the current personal assistant work.", maxLength: 80 } }, required: ["connection_id"] } as const;
 /** The fixed record preview already offered in settings, through its existing provider. */
 export const connectorRecordActions: {
   read: ActionDefinition<InferActionInput<typeof recordsInput>>;

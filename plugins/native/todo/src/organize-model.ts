@@ -135,7 +135,7 @@ export function organizePrompt(prompt_id: string, input: {
 }): PromptCall {
   const data = {
     today: input.today,
-    me: ["你", ...(input.me ?? [])],
+    me: input.me ?? [],
     materials: input.pieces.map(({ index, text, piece }) => {
       const material = input.materials[index]!;
       return { material: index + 1, title: material.title, received_at: material.received_at ?? null, ...(piece ? { piece: `${piece.at}/${piece.of}` } : {}), text };
@@ -144,7 +144,7 @@ export function organizePrompt(prompt_id: string, input: {
       waiting: item.waiting, edited_by_you: item.edited_fields })),
   };
   // The person's request is the task, before the fence; everything inside it is data under the fixed notice (S-13).
-  const request = input.request?.trim() ? `用户这次的要求：${JSON.stringify(input.request.trim())}\n` : "";
+  const request = input.request?.trim() ? `${JSON.stringify({ request: input.request.trim() })}\n` : "";
   return { prompt_id, data: request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()) };
 }
 
@@ -214,7 +214,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       uncertain.push(todoNote("todo.organize.due-guessed"));
     }
     const owner = value.owner;
-    const ownerWho = text(owner?.who, 40) || (kind === "waiting" ? "" : "你");
+    const ownerWho = text(owner?.who, 40); // The review card supplies the localized second person when no name is given.
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));

@@ -490,7 +490,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   const read = await service(true).invoke(todoDateActions.read, { text: "tomorrow send the deck", now: "2026-12-31T23:10" });
   assert.deepEqual([read.parts[0]!.field, read.parts[0]!.date], ["planned_date", "2027-01-01"]);
   assert.equal(asked[0]!.prompt_id, "todo.dates.read");
-  assert.deepEqual(JSON.parse(asked[0]!.data), { now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
+  assert.deepEqual(JSON.parse(asked[0]!.data.split("\n")[2]!), { now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
   const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
   assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw });

@@ -111,7 +111,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
   - `ActionAvailability` 的拒绝分支可带 `kind`；Kernel 的动作与 typed 派发、SDK owner 绑定保留主人的分类，未给 kind 的取现行共同规则。此字段不改变动作 schema 或版本。
   - 改合同同时更新生产方、消费方、Skill 与手册，不留只有一边认识的字段。
   - 动作输入的类型工具只有类型和两个小函数，不加第三方依赖：外部作者只装 contracts 和 plugin-sdk（`specs/action-input-contracts/spec.md` §4.1）。
-  - 公开合同的动作（`services/*`、`modules/*` 和共享帮手）要留手写接口，schema 包 `inputSchemaFor`；包内部的动作要从 schema 推。共享帮手和一部分 `services/*`、`modules/*` 已经包上，其余由第 56-3 批补齐（`specs/action-input-contracts/spec.md` 第 13 节）；过不了的逐条写在 §4.4，帮手里是 `artifact` 三个。帮手自己的 schema 用 `platform/object-schema.ts` 的 `objectSchema` 保留字面量，它不进公开子路径。两种写法的取舍和过不了的名单在 §4.4。`inputSchemaFor` 没有关掉的参数，过不了就改接口或 schema，或者带理由进名单。
+  - 公开合同的动作（`services/*`、`modules/*` 和共享帮手）要留手写接口，schema 包 `inputSchemaFor`；包内部的动作要从 schema 推。都已包上；过不了的逐条写在 `specs/action-input-contracts/spec.md` §4.4，帮手里是 `artifact` 三个。帮手自己的 schema 用 `platform/object-schema.ts` 的 `objectSchema` 保留字面量，它不进公开子路径。两种写法的取舍和过不了的名单在 §4.4。`inputSchemaFor` 没有关掉的参数，过不了就改接口或 schema，或者带理由进名单。
   - 导出的 schema 常量和帮手的类型是公开 API，加 `as const` 或改 `const` 泛型都要在 PR 里写对调用方的影响（API 快照已随 `113-2` 退役）。
   - Projects 的 `renameProject` 第四参 `expectedDisplayName` 是编辑方观察到的原始名称（可选，仅作观测基线；单人本机保存不因过期而拒绝）；Host HTTP、Workbench 表单和进程内调用同步传入。
   - 项目目录的七个动作（`projectDirectoryActions`）和最近资料的两个动作（`materialRecentActions`）现在只声明，还没有提供方登记，调用得到 `actions.missing`。`ProjectDirectories.source_links` 只有 id 没有路径；目录的 `state` 只有 `ok`、`missing`；撤权按调用方的授权算，不是目录的状态；`projects.directory_revoked` 回答冻结轮次用到已经移除的目录。`MaterialOrigin` 的 `unmapped` 只用于 `source: "directory"`，这时不带 `directory`。规则见 [公共来源与呈现合同](../../specs/shared-sources-and-surfaces/spec.md)。

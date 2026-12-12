@@ -213,7 +213,7 @@ export interface AgentStepBoard {
  * board itself; the confirmed plan Artifact is never rewritten.
  */
 export type AgentStepAmendment =
-  | { kind: "skip"; node: string; reason: string }
+  | { kind: "skip"; node: string; reason?: string }
   /**
    * `mine`: the person takes the new step on themselves. `origin`: the supplement the step is for, one input of this round
    * (the AI said it is a new task, and the person added it); the Host checks it is this round's and not taken back.
@@ -230,6 +230,6 @@ export type AgentStepAmendment =
   /** Record partial progress (0..1) and its factual basis on a step (CHO-32). */
   | { kind: "progress"; node: string; progress: number; basis: string }
   /** Explicitly move a step out of scope so it leaves the weighted denominator with a recorded reason (CHO-32). */
-  | { kind: "remove-scope"; node: string; reason: string }
+  | { kind: "remove-scope"; node: string; reason?: string }
   /** Reconcile a step whose command outcome was unknown: either confirm it completed or reset it to run again (BL-222). */
   | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note: string };

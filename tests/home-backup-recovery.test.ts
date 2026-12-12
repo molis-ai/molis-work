@@ -34,13 +34,14 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
 
     const source = new LocalProjectDatabase(project.database_path);
     const artifacts = new ArtifactsModule({ db: source.db, appendEvent: event => source.appendEvent(event), eventCursor: projectId => source.eventCursor(projectId) });
+    const versions = new Map<number, string>();
     try {
-      for (const version of [1, 2]) artifacts.commands.registerVersion({ ...pinnedArtifact(`第${version}版报告`, { kind: "item", id: "report" }, String(version)),
+      for (const version of [1, 2]) versions.set(version, artifacts.commands.registerVersion({ ...pinnedArtifact(`第${version}版报告`, { kind: "item", id: "report" }, String(version)),
         project_id: project.project_id, artifact_id: "report", version, actor_id: "user",
         artifact_type_id: "example.report", schema_version: 1,
         producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "example-publisher" },
         content: { kind: "inline", payload: { text: `第${version}版报告`, custom: [null, 7, "附件说明"] } },
-      });
+      }).artifact.version_uuid);
     } catch (error) { source.close(); throw error; }
     const before = boardSnapshot(source, project.project_id);
     source.close();
@@ -65,7 +66,7 @@ test("offline Home restore preserves Project, Goal history, and Artifact version
       const reader = new ArtifactsModule({ db: restored.db, appendEvent: event => restored.appendEvent(event), eventCursor: projectId => restored.eventCursor(projectId) });
       assert.deepEqual(reader.query.listArtifactVersions(project.project_id, "report").map(item => item.version).sort(), [1, 2]);
       for (const version of [1, 2]) assert.deepEqual(
-        reader.query.getArtifactVersion(project.project_id, { artifact_id: "report", version })?.payload,
+        reader.query.getArtifactVersion(project.project_id, { version_uuid: versions.get(version)! })?.payload,
         { text: `第${version}版报告`, custom: [null, 7, "附件说明"] },
       );
     } finally { restored.close(); }

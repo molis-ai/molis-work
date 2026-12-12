@@ -38,7 +38,10 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
   const plan = run.frozen.execution_plan;
   const board = evidence.board;
   const sections = [`## ${codingText("coding.report.doc.steps-heading")}`, codingText("coding.report.doc.steps-note")];
-  if (plan) sections.push(literal(`${plan.title}\n${codingText("coding.report.doc.steps-plan", { plan: plan.source.version_uuid })}`));
+  if (plan) {
+    const source = run.frozen.text_materials.find(item => item.source_version_uuid === plan.source.version_uuid);
+    sections.push(literal(codingText("coding.report.doc.steps-plan", { plan: source?.title || plan.title })));
+  }
   if (evidence.unavailable_reason) sections.push(literal(evidence.unavailable_reason));
   if (board) sections.push(literal(`${codingText("coding.report.doc.steps-board", { board: board.taskboard_id, plan: `${board.plan} v${board.version}` })}\n${codingText(board.terminal ? "coding.report.doc.steps-board-ended" : "coding.report.doc.steps-board-open")}`));
   const steps = board ? board.nodes.map(node => plan?.steps.find(step => step.id === node.id) ?? {

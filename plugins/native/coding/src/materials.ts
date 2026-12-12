@@ -9,6 +9,7 @@ import { AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentT
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
+import { codingText } from "./words.js";
 
 const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
 
@@ -37,7 +38,8 @@ export function materialSelection(value: unknown): CodingMaterial[] {
   const picks = value.map((item): CodingMaterial => {
     if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
-    return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
+    const ref: MaterialRef = item.ref;
+    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
   });
   if (new Set(picks.map(materialKey)).size !== picks.length) throw new Error("材料选择重复");
   return picks;

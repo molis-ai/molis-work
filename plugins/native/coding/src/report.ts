@@ -154,6 +154,8 @@ export function createCodingExecutionReport(input: {
   ].join(" ");
   const usage = codingUsageSummary(run.usage, codingText);
   const { directory: _directory, ...frozen } = run.frozen;
+  const fixedTitle = (reference: ArtifactReference) => frozen.text_materials.find(item => item.source_version_uuid === reference.version_uuid)?.title
+    || codingText("coding.turn.material");
   const none = codingText("coding.report.doc.none-chosen");
   const section = (heading: string, body: string) => `## ${heading}\n${body}`;
   return {
@@ -172,8 +174,8 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.where-heading"), whereSummary),
       section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
-      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(ref => ref.version_uuid).join(joiner) })}`)}`)] : []),
-      ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: input.goal.reference.version_uuid })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
+      ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: input.goal_source_error.references.map(fixedTitle).join(joiner) })}`)}`)] : []),
+      ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: fixedTitle(input.goal.reference) })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
       ...(supplemental ? [supplemental] : []),
       ...(run.awaiting_input.length ? [section(codingText("coding.report.doc.questions-heading"), run.awaiting_input.map(question => `${literal(question.prompt)}\n${question.unavailable_code ? codingText("common.agent.question." + question.unavailable_code) : question.unavailable_reason || codingText("coding.report.doc.question-closed")}`).join("\n\n"))] : []),
       section(codingText("coding.report.doc.answer-heading"), `${codingText("coding.report.doc.answer-note")}\n\n${modelAnswer || codingText("coding.report.doc.answer-missing")}`),
@@ -188,7 +190,7 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-skills") + (frozen.skills.map(s => s.name).join(joiner) || none),
         codingText("coding.report.doc.config-mcp") + (frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`).join(joiner) || none),
         codingText("coding.report.doc.config-mcp-sources") + ((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`).join(joiner) || none),
-        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.source_version_uuid === undefined ? m.title || m.material_id : `${m.title ?? m.material_id} (${m.source_version_uuid})`).join(joiner) || none),
+        codingText("coding.report.doc.config-materials") + (frozen.text_materials.map(m => m.title || (m.source_version_uuid ? codingText("coding.turn.material") : m.material_id)).join(joiner) || none),
       ].join("\n"))),
       section(codingText("coding.report.doc.usage-heading"), `${usage}${!run.usage.compaction && run.activity.some(item => item.name === "compaction") ? `\n${codingText("coding.report.doc.usage-main-only")}` : ""}`),
       section(codingText("coding.report.doc.boundary-heading"), codingText("coding.report.doc.boundary")),

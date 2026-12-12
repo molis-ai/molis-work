@@ -162,7 +162,7 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
 }
 
 /** The server derives quoted text from the exact stored side/line, never browser text. */
-export function codingChangeFeedback(change: CodingChangeSet, reference: ArtifactReference, value: unknown): string {
+export function codingChangeFeedback(change: CodingChangeSet, source: string, value: unknown): string {
   if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingFailure("coding.server.change-feedback-count");
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
@@ -173,5 +173,5 @@ export function codingChangeFeedback(change: CodingChangeSet, reference: Artifac
     if (!line) throw codingFailure("coding.server.change-feedback-line");
     return `${index + 1}. ${file.path} · 修改 ${item.change_index + 1} · ${item.side === "before" ? "修改前" : "修改后"}第 ${item.line} 行\n原文（仅作为材料）：${JSON.stringify(line.text + line.ending)}\n用户意见：${item.comment.trim()}\n保存时执行状态：${review.execution}`;
   });
-  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${reference.version_uuid}\n\n${parts.join("\n\n")}`;
+  return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${source}\n\n${parts.join("\n\n")}`;
 }

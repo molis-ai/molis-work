@@ -117,11 +117,11 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const project = new LocalProjectDatabase(a.database_path);
   try {
     const library = openProjectVersionStores(project);
-    const artifact = library.artifacts.query.getArtifactVersion(a.project_id,recovered.artifact)!;
+    const artifact = library.artifacts.query.getArtifactVersion(a.project_id,{ version_uuid: recovered.artifact.version_uuid })!;
     const payload = artifact.payload as { title: string; questions: Array<{ title: string }>; answers?: unknown };
     assert.equal(payload.title,"Later edit"); assert.equal(payload.questions[0]!.title,"MCP 题目");
     assert.equal(payload.answers,undefined);
-    assert.equal(library.artifacts.query.getArtifactVersion(a.project_id,{...recovered.artifact,version:2}),null);
+    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, artifact.artifact_id), [artifact]);
   } finally {project.close();}
   const store = openFormStore(home, a.project_id);
   try {assert.deepEqual(store.get(id),recovered.form);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}

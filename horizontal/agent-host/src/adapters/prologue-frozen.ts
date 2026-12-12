@@ -104,6 +104,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       const item = {
         material_id: material.material_id,
         title: material.title,
+        ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),
         ...(material.read_revision ? { read_revision: material.read_revision } : {}),
         ...(material.delivery ? { delivery: material.delivery } : {}),

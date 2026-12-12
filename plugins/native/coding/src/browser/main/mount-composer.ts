@@ -78,7 +78,7 @@ function mountCooperation(page: Page) {
     ...s.ports,
     openSession: (id, title) => { host.openItem("coding", id, title || ""); return select(page, id); },
     refreshSessions: () => refreshState(page),
-    openArtifact: (reference, title) => host.openItem("coding", "/artifacts/versions/" + reference.version_uuid, title || reference.version_uuid),
+    openArtifact: (reference, title) => host.openItem("coding", "/artifacts/versions/" + reference.version_uuid, title || readText("coding.attach.material")),
     rounds: () => s.allRuns.map((run, index) => ({ run_id: run.ref.run_id, number: index + 1, phase: run.phase })),
     prefill: text => prefill(page, text, false), task: () => input.value,
     // The Host attached a taken delivery to the session's materials; the page's selection follows, or the next send would drop it.

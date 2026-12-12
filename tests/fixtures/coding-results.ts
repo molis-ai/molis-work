@@ -75,7 +75,7 @@ export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessI
 
 /**
  * What the platform answers one plugin about the project's versions: `read` only what the plugin may still use (the Manifest's consumed
- * types, nothing archived or unavailable), `readOwn` by line and number for its own recovery, and the listing of both stores. Whose Manifest consumes what is
+ * types, nothing archived or unavailable), `readOwn` by UUID or by line and number for its own recovery, and the listing of both stores. Whose Manifest consumes what is
  * `consumes`; the real service is the artifacts plugin's `plugin-operations.ts`, which these answers follow.
  */
 export interface FakePlatform {
@@ -86,8 +86,8 @@ export interface FakePlatform {
 export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[]; processItems?: readonly ProcessItemRecord[] }, consumes: ReadonlySet<string>): FakePlatform {
   const artifacts = new Map((held.artifacts ?? []).map(record => [record.version_uuid, record]));
   const processItems = new Map((held.processItems ?? []).map(record => [record.version_uuid, record]));
-  const own = <T extends FixedVersionRecord>(pluginId: string, records: ReadonlyMap<string, T>, line: Pick<FixedVersionRecord, "artifact_id" | "version">): T | null => {
-    const record = [...records.values()].find(row => row.artifact_id === line.artifact_id && row.version === line.version);
+  const own = <T extends FixedVersionRecord>(pluginId: string, records: ReadonlyMap<string, T>, line: ArtifactReference | Pick<FixedVersionRecord, "artifact_id" | "version">): T | null => {
+    const record = "version_uuid" in line ? records.get(line.version_uuid) : [...records.values()].find(row => row.artifact_id === line.artifact_id && row.version === line.version);
     // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
     if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
     return record ?? null;

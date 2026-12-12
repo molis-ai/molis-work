@@ -59,7 +59,13 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   // Another project gets its own document.
   const other = await request(at(otherProject) + material, { expected_fingerprint: preview.body.fingerprint });
   assert.equal(other.status, 200, JSON.stringify(other.body)); assert.notEqual(other.body.reference.version_uuid, save.body.reference.version_uuid);
-  assert.notEqual(documents().getArtifactVersion(otherProject.project_id, other.body.reference)!.artifact_id, first.artifact_id);
+  const otherStore = new LocalProjectDatabase(otherProject.database_path);
+  try {
+    const otherDocuments = openProjectVersionStores(otherStore).artifacts.query;
+    assert.notEqual(otherDocuments.getArtifactVersion(otherProject.project_id, other.body.reference)!.artifact_id, first.artifact_id);
+    assert.equal(otherDocuments.getArtifactVersion(otherProject.project_id, save.body.reference), null);
+    assert.equal(documents().getArtifactVersion(project.project_id, other.body.reference), null);
+  } finally { otherStore.close(); }
 
   // An edit after the preview is a conflict; confirmed again, it is the next version of the same document, the first kept as it was.
   const changed = "新版🙂\r\n" + "  详细正文。\n".repeat(31_000) + "现在只允许核对文档，不做修改。";

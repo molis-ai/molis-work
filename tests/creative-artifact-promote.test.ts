@@ -43,35 +43,47 @@ test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑�
   const h = await openTestHome(t), project = await h.createProject("Creative pins", ["form", "dataset", "ppt", "pages"].map(builtinPluginUuid));
   const person = await h.host.localPersonContext(project.reference);
   const actions = bindActionClient(h.host.actionClient(project.reference), () => person);
-  const read = (artifact_id: string, version: number) => h.host.withProject(project.reference,
-    ({ artifacts }) => artifacts.query.getArtifactVersion(project.project_id, { artifact_id, version }));
+  const read = (reference: { version_uuid: string }) => h.host.withProject(project.reference,
+    ({ artifacts }) => artifacts.query.getArtifactVersion(project.project_id, reference));
 
   const { form } = await actions.invoke(formActions.create, { title: "报名" });
   assert.equal((await actions.invoke(formActions.promote, { id: form.id })).artifact.version, 1);
   const fixedForm = await actions.invoke(formActions.artifactPin, { subject_id: form.id });
-  assert.equal(fixedForm.artifact.version, 2);
+  const questionnaire = await read(fixedForm.artifact);
+  assert.equal(questionnaire?.version, 2);
   assert.equal((await actions.invoke(formActions.get, { id: form.id })).form.title, "报名");
-  assert.equal((await read(fixedForm.artifact.artifact_id, 2))?.title, "报名");
+  assert.equal(questionnaire?.title, "报名");
 
   const { dataset } = await actions.invoke(datasetActions.create, { title: "分数" });
   await actions.invoke(datasetActions.update, { id: dataset.id, columns: [{ id: "c1", name: "姓名", type: "text", order: 1 }], rows: [] });
   assert.equal((await actions.invoke(datasetActions.snapshot, { id: dataset.id, note: "编辑历史" })).version.note, "编辑历史");
   assert.equal((await actions.invoke(datasetActions.promote, { id: dataset.id })).dataset.artifact_version, 1);
   const fixedTable = await actions.invoke(datasetActions.artifactPin, { subject_id: dataset.id });
-  const table = await read(fixedTable.artifact.artifact_id, 2);
+  const table = await read(fixedTable.artifact);
+  assert.equal(table?.version, 2);
   assert.equal((table?.payload as unknown as { columns: readonly unknown[] }).columns.length, 1);
 
   const { presentation } = await actions.invoke(pptActions.create, { title: "发布会" });
   assert.equal((await actions.invoke(pptActions.promote, { id: presentation.id })).artifact.version, 1);
   const fixedPpt = await actions.invoke(pptActions.artifactPin, { subject_id: presentation.id });
-  const deck = await read(fixedPpt.artifact.artifact_id, 2);
+  const deck = await read(fixedPpt.artifact);
+  assert.equal(deck?.version, 2);
   assert.equal(deck?.title, "发布会");
   assert.ok((deck?.payload as unknown as { slides: readonly unknown[] }).slides.length > 0);
 
   const { document } = await actions.invoke(pagesActions.create, { title: "发布记录", markdown: "原始正文" });
   const fixedPage = await actions.invoke(pagesActions.promote, { id: document.id, goal_id: "goal-shipping" });
   assert.equal(fixedPage.document.goal_id, "goal-shipping");
+  assert.equal(fixedPage.ordinal, 1);
+  const samePage = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  assert.deepEqual(samePage, { artifact: fixedPage.artifact, recovered: true });
+  const edited = await actions.invoke(pagesActions.update, { id: document.id, title: "发布记录修订" });
   const nextPage = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
-  assert.equal(nextPage.artifact.version, 2);
-  assert.equal((await read(nextPage.artifact.artifact_id, 2))?.metadata.goal_id, "goal-shipping");
+  assert.notDeepEqual(nextPage.artifact, fixedPage.artifact);
+  const indexed = await read(nextPage.artifact);
+  assert.deepEqual([indexed?.version, indexed?.title, indexed?.content_kind, indexed?.content_ref, indexed?.payload],
+    [2, "发布记录修订", "reference", nextPage.artifact.version_uuid, null]);
+  assert.equal(Object.hasOwn(indexed!.metadata, "goal_id"), false);
+  const draft = (await actions.invoke(pagesActions.get, { id: document.id })).document;
+  assert.deepEqual([draft.goal_id, draft.version], ["goal-shipping", edited.document.version]);
 });

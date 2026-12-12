@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
@@ -20,6 +21,7 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
 
 const id = { type: "string", minLength: 1, maxLength: 200 };
 const session = { session_id: id };
+const versionUuid = ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid;
 const round = { session_id: id, run_id: id };
 /**
  * A session's fields, drafts and selections stay the route's own validation; the contract names the identity it acts on. The rest is
@@ -177,9 +179,9 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.read-report": { definition: define("reports.read", "读取执行报告", "读取一轮的固定报告；没有固定版本时按这一轮的记录生成预览",
       ["coding.action.reports-read.title", "coding.action.reports-read.description"], "query",
-      closed({ ...round, fixed: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS),
-    toInput: request => ({ ...fromRequest(request), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
-    toRequest: input => ({ method: "GET", params: params(input), query: input.fixed ? { fixed: "1" } : {} as Record<string, string>, body: {} }) },
+      closed({ ...round, version_uuid: versionUuid, fixed: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS),
+    toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
+    toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}) } as Record<string, string>, body: {} }) },
   "coding.save-report": { definition: define("reports.save", "保存执行报告", "把已结束的一轮保存为固定版本报告；重复保存返回原版本",
       ["coding.action.reports-save.title", "coding.action.reports-save.description"], "local_write", closed(round), ["artifact:read", "artifact:write"], LOCAL),
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) },
@@ -187,20 +189,20 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       ["coding.action.reports-list.title", "coding.action.reports-list.description"], "query", closed({}), ["artifact:read"], READS),
     toInput: () => ({}), toRequest: () => ({ method: "GET", params: {}, query: {}, body: {} }) },
   "coding.artifacts": { definition: define("artifacts.list", "编码成果目录", "列出本项目已保存的报告与变更",
-      ["coding.action.artifacts-list.title", "coding.action.artifacts-list.description"], "query", closed({}), ["artifact:read"], READS),
-    toInput: () => ({}), toRequest: () => ({ method: "GET", params: {}, query: {}, body: {} }) },
+      ["coding.action.artifacts-list.title", "coding.action.artifacts-list.description"], "query", closed({ version_uuid: versionUuid }, []), ["artifact:read"], READS),
+    toInput: request => fromRequest(request, ["version_uuid"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["version_uuid"]), body: {} }) },
   "coding.read-changeset": { definition: define("changesets.read", "读取变更", "读取一轮的固定变更；没有固定版本时按这一轮的记录生成预览。只要增减行数时传 stats：只回每个文件落盘后的净增减行，不带文件内容；没有写入落盘时是 0 行，有写入失败或结果不明、或同一文件多次写入对不上时 stats 为 null",
       ["coding.action.changesets-read.title", "coding.action.changesets-read.description"], "query",
-      closed({ ...round, fixed: { type: "boolean" }, stats: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS),
-    toInput: request => ({ ...fromRequest(request), ...(request.query.fixed === "1" ? { fixed: true } : {}), ...(request.query.stats === "1" ? { stats: true } : {}) }),
-    toRequest: input => ({ method: "GET", params: params(input), query: { ...(input.fixed ? { fixed: "1" } : {}), ...(input.stats ? { stats: "1" } : {}) } as Record<string, string>, body: {} }) },
+      closed({ ...round, version_uuid: versionUuid, fixed: { type: "boolean" }, stats: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS),
+    toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}), ...(request.query.stats === "1" ? { stats: true } : {}) }),
+    toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}), ...(input.stats ? { stats: "1" } : {}) } as Record<string, string>, body: {} }) },
   "coding.save-changeset": { definition: define("changesets.save", "保存变更", "把一轮的改动保存为固定版本变更；重复保存返回原版本",
       ["coding.action.changesets-save.title", "coding.action.changesets-save.description"], "local_write", closed(round), ["artifact:read", "artifact:write"], LOCAL),
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) },
   "coding.read-plan": { definition: define("plans.read", "读取编码计划", "读取会话当前计划，或一个已确认的固定修订",
       ["coding.action.plans-read.title", "coding.action.plans-read.description"], "query",
-      closed({ ...session, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS),
-    toInput: request => fromRequest(request, ["revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["revision"]), body: {} }) },
+      closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS),
+    toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) },
   "coding.save-plan": { definition: define("plans.save", "保存编码计划", "按读取时的修订从规划轮次形成计划，或保存修改后的计划",
       ["coding.action.plans-save.title", "coding.action.plans-save.description"], "local_write",
       open({ ...session, expected_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL),

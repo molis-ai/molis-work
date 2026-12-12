@@ -276,6 +276,8 @@ test("the plugin routes of the settings tell a missing project from every other 
 
 // ---- 3. The artifact edge --------------------------------------------------------------------------------------------
 
+const artifactPath = "/artifacts/versions/37cbb289-2c17-431c-969c-52ea29ef0354";
+
 async function artifactEdge(t: TestContext, failure: { current: unknown }, invoke: BoundActionClient["invoke"] = async () => { throw failure.current; }) {
   const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
@@ -296,11 +298,11 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   ];
   for (const [error, status] of cases) {
     failure.current = error;
-    const answer = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+    const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
     assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code }], error.code);
   }
   failure.current = new Error("读取失败");
-  const uncoded = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "读取失败", code: "actions.execution_failed" }]);
 });
 
@@ -308,8 +310,8 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
   const failure: { current: unknown } = { current: new ActionError("actions.missing", "外部来源拒绝原文") };
   const edge = await artifactEdge(t, failure);
-  const english = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
-  const chinese = await edge.send("GET", "/artifacts/a1/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
+  const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.equal(chinese.body.error, "外部来源拒绝原文");
   assert.equal(english.body.error, "Couldn’t find this item. It may have been deleted or moved.");
   assert.equal(english.body.code, "actions.missing");
@@ -321,17 +323,17 @@ test("the artifact download's own missing-file message follows the request langu
     return { selected: null } as Output;
   });
   for (const [language, error] of [["zh", "这个版本没有可取回的文件"], ["en", "This version has no file to retrieve"]] as const) {
-    const answer = await edge.send("GET", "/api/artifacts/a1/versions/1/file", { headers: { "accept-language": language } });
+    const answer = await edge.send("GET", `/api${artifactPath}/file`, { headers: { "accept-language": language } });
     assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error }]);
   }
 });
 
 test("the 成果 browser's route failures carry a code and the status of their kind", async t => {
   const edge = await artifactEdge(t, { current: undefined });
-  const badVersion = await edge.send("GET", "/artifacts/a1/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本必须是正整数", code: "artifacts.reference_invalid" }]);
-  const badId = await edge.send("GET", "/artifacts/%E0%A4%A/versions/1", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badId.status, badId.body], [400, { error: "成果 ID 编码无效", code: "artifacts.reference_invalid" }]);
+  const badVersion = await edge.send("GET", "/artifacts/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
+  assert.deepEqual([badId.status, badId.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
   assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));

@@ -517,3 +517,35 @@ test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: 
   await page.waitFor("window.pageHost?.returns", 20_000);
   assert.equal(await at.arrived(1500), null, "nothing settled there reaches the page");
 });
+
+test("desktop runtime switches only use the standalone update document and retain both choices after a reload", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId } = browser;
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.__TAURI__ = { core: { invoke: async (name, args) => {
+      if (name !== "runtime_settings_get" && name !== "runtime_settings_set") return;
+      if (location.pathname !== "/settings/update" || window !== top) { sessionStorage.wrongRuntimePage = "1"; throw "Refused"; }
+      const settings = JSON.parse(sessionStorage.testSettings || '{"launch_at_login":false,"keep_running":true}');
+      if (name === "runtime_settings_set") settings[args.key] = args.value;
+      sessionStorage.testSettings = JSON.stringify(settings);
+      return settings;
+    } } };` }, sessionId);
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/update?project=" + projectId }, sessionId));
+  await browser.waitFor("document.querySelector('[data-running-open] button')?.checkVisibility()");
+  assert.equal(await browser.evaluate("location.pathname"), "/projects/" + projectId + "/");
+  await navigate(() => browser.click("[data-running-open] button"));
+  assert.equal(await browser.evaluate("location.pathname"), "/settings/update");
+  const ready = "document.querySelectorAll('[data-running-setting]:enabled').length === 2";
+  const settings = () => browser.evaluate("Array.from(document.querySelectorAll('[data-running-setting]'), s => s.checked)");
+  await browser.waitFor(ready);
+  assert.deepEqual(await settings(), [false, true]);
+  for (const key of ["launch_at_login", "keep_running"]) {
+    await browser.evaluate(`document.querySelector('[data-running-setting="${key}"]').click()`);
+    await browser.waitFor(ready);
+  }
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await browser.waitFor(ready);
+  assert.deepEqual(await settings(), [true, false]);
+  assert.equal(await browser.evaluate("sessionStorage.getItem('wrongRuntimePage')"), null);
+});

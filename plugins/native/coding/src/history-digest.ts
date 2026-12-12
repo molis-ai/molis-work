@@ -53,8 +53,9 @@ const quote = (text: string, room: number, carried: boolean) => text.length <= r
 /** Every earlier round's request and supplements, whole, for the model to read when the digest points to them. */
 export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextMaterial | null {
   if (!runs.length) return null;
+  const supplements = standingSupplements(runs);
   const sections = runs.map((run, index) => [`## Round ${index + 1}`, `Request:\n${roundTask(run)}`,
-    ...run.turns.filter(turn => turn.kind === "user" && turn.steer && turn.text.trim()).map(turn => `Supplement (input ${turn.steer!.id}):\n${turn.text}`)].join("\n\n"));
+    ...supplements.filter(turn => turn.round === index + 1).map(turn => `Supplement (input ${turn.input_id}):\n${turn.text}`)].join("\n\n"));
   return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, text: sections.join("\n\n") };
 }
 

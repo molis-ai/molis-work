@@ -52,9 +52,10 @@ export abstract class PagesGenerationStore {
       const prior = this.generation(record.request_id);
       if (prior?.request_hash && prior.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
       if (prior?.status === "completed") return { replayed: prior };
-      // A fresh running record keeps its lease, unless this process started that attempt and it has already ended.
-      if (prior?.status === "running" && isGenerationLeaseActive(prior.updated_at)
-        && this.attempts.get(attemptKey(prior)) !== false) throw pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果");
+      // Time is only a fallback for an unknown attempt after restart. A live model call owns its request until it ends.
+      if (prior?.status === "running" && (this.attempts.get(attemptKey(prior)) ?? isGenerationLeaseActive(prior.updated_at))) {
+        throw pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果");
+      }
       const next = { ...(prior ?? record), status: "running" as const, error: null, updated_at: new Date(Math.max(Date.now(), prior ? Date.parse(prior.updated_at) + 1 : 0)).toISOString() };
       this.saveGeneration(next);
       return { prior, next };
@@ -85,7 +86,7 @@ export abstract class PagesGenerationStore {
       let recovered = 0;
       for (const row of rows) {
         const record = JSON.parse(String(row.record_json)) as PagesGenerationRecord;
-        if (isGenerationLeaseActive(record.updated_at, nowMs)) continue;
+        if (this.attempts.get(attemptKey(record)) || isGenerationLeaseActive(record.updated_at, nowMs)) continue;
         this.failGeneration(record, INTERRUPTED_GENERATION, nowMs);
         recovered += 1;
       }

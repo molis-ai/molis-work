@@ -7,9 +7,7 @@ import {syncError} from './sync-errors.js';
 import {blobCache} from './blob-cache.js';
 import {blobFiles} from './blob-files.js';
 
-const CHUNK=4*1024*1024;
-/** The server's physical per-object limit (`blob_store::MAX_PARTS`): one request verifies every part. The account quota is reported separately. */
-const MAX_PARTS=24;
+import {SYNC_BLOB_CHUNK_BYTES as CHUNK, SYNC_BLOB_MAX_PARTS as MAX_PARTS} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 export function blobPartsDigest(size:number,checksums:readonly string[]):string {
   return createHash('sha256').update(`molis-blob-parts:v1\n${size}\n${checksums.join('\n')}\n`).digest('hex');

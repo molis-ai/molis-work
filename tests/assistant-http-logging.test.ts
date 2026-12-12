@@ -322,3 +322,31 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     assert.deepEqual(f.warnings, []);
   } finally { await q.close(); await f.close(); }
 });
+
+test("An HTTP answer returning late keeps the newer question draft from another window", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f);
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  try {
+    const control = q.adapter.control.bind(q.adapter);
+    t.mock.method(q.adapter, "control", async (...args: Parameters<typeof control>) => {
+      const result = await control(...args);
+      entered.resolve();
+      await finish.promise;
+      return result;
+    });
+    const pending_id = q.pending.pending_id;
+    const answer = f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision, values: { n0: "60" } });
+    await Promise.race([entered.promise, answer.then(response => assert.fail(`Unexpected early reply ${response.status}`))]);
+    const newer = { n0: "75" };
+    const saved = await f.request(q.path + "/question-draft", { pending_id, values: newer });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const readDraft = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts?.[pending_id];
+    assert.deepEqual(readDraft(), newer);
+    finish.resolve();
+    const accepted = await answer;
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the original question completed");
+    assert.deepEqual(readDraft(), newer);
+    assert.equal(q.modelCalls(), 2);
+  } finally { finish.resolve(); await q.close(); await f.close(); }
+});

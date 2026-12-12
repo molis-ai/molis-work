@@ -152,7 +152,14 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    turn++; const request = JSON.parse(wire), system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
+    const request = JSON.parse(wire);
+    // The SDK may ask the tool-free history selector between steps. Only a builder turn drives the board.
+    if (!request.tools?.length) {
+      assert.ok(Array.isArray(JSON.parse(request.messages[0].content).older));
+      return cogniaModelResponse(JSON.stringify({ selections: [] }));
+    }
+    turn++;
+    const system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
     if (turn === 2) { entered.resolve(); await release.promise; return codingToolResponse("board-read", { board: project }); }
     // Progress is reported on a step the round holds (SDK): it takes each step up, then reports it finished.

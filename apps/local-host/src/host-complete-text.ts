@@ -102,7 +102,7 @@ export function hostTextForCommit(homeDirectory: string, injected?: HostComplete
     const result = { value: await injected(prompt, request), validateResult() {} };
     if (!request?.structured) return result;
     // An injected text model has no native schema channel. Use the same local check as the configured model.
-    try { return { ...result, structured: checkPrologueLocalStructure(result.value, request.structured.schema).value }; }
+    try { return { ...result, structured: checkPrologueLocalStructure(result.value, request.structured.schema, request.structured.accepts).value }; }
     catch { return { ...result, kept: "structure_invalid" }; }
   };
 }

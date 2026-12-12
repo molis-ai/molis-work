@@ -42,7 +42,7 @@
 | A1 | `horizontal/agent-host/src/run-start.ts:108`、`adapters/prologue-run-start.ts:78-82`、`adapters/prologue-run.ts:235-241` | 回复语言和每轮状态拼进了缓存的固定前缀 | 决定 92 ⑤；Prologue AI Skill「KV-Cache」 | SDK 每轮尾部会话 | 已合 #3033（不用改 SDK：已有的 `start.messages` `zone: "dynamic"` 就够；切换界面语言仍会改前缀，等第 127 批提示词改为只有英文） |
 | A2 | `horizontal/agent-host/src/adapters/prologue-action-gateway.ts:134-148` | 能力搜索按手写词权重打分，一个词都没命中的直接丢掉 | §8 R3、Context over Control | 写死整改会话 | 已合 #3013 |
 | A3 | `apps/local-host/src/assistant/assistant-work-title.ts:39-41`、`prompts/assistant.work-title.en.md` | 自动标题让模型写「一行」再用正则判断 | §8 R3 | 113.3 收口会话 | 已合 #3032（结构化 `{ title }`，不合的保留并标 `title_kept`） |
-| A7 | `horizontal/agent-host/src/adapters/ending-review.ts:50` | 只取回复的最后 3,000 字，不标截断 | §8 R2 | 决定 90/91 复查会话 | 待做（第 62 批会整体退场） |
+| A7 | `horizontal/agent-host/src/adapters/ending-review.ts:50` | 只取回复的最后 3,000 字，不标截断 | §8 R2 | 决定 90/91 复查会话 | 已复核。ending-review 已标注省略字数，保留原盘点记录 |
 | D1 | `modules/characters/src/project-data.ts`、`modules/judgment-rules/src/project-data.ts` | 删除路径已废弃，测试还在测它，真正在用的 `forgetProject` 没被测到 | 死代码 | 死代码清理会话 | 已合 #3030 |
 | D2 | 各 `*_HOME_STORE`、`clearInExistingHomeSqlite`、`deleteSecretEntriesWithPrefix`、`inspectMemoryLedger` | 已不再登记、也没有调用方；涉及的 README 跟着改 | 零迁移 | 死代码清理会话 | 已合 #3030 |
 | D3 | `apps/local-host/src/plugin-project-coordination.ts` | 没有任何地方引用 | 109-3 | 死代码清理会话 | 已合 #3030 |

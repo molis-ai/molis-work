@@ -268,3 +268,23 @@ test('T3 an attachment write receipt skips only its own echo on a replica withou
   assert.equal(client.status().error,null);
   assert.deepEqual({downloads,decoded,prepared,applied,pulls}, {downloads:0,decoded:['peer'],prepared:['peer'],applied:['peer'],pulls:[0]});
 });
+
+test("PCSYNC stored originals must arrive intact before the version can be used", async t => {
+  const { storeArtifactOriginal, artifactOriginalPath, ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } = await import("@molis-ai/molis-work-module-artifacts");
+  const home = mkdtempSync(join(tmpdir(), "sync-file-")), other = join(home, "receive");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const bytes = Buffer.alloc(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1, 27), path = join(home, "source");
+  writeFileSync(path, bytes);
+  const ref = await storeArtifactOriginal(home, "project", path);
+  const input = value({ original_file: { ...ref, filename: "data.bin", mime: "application/octet-stream" } });
+  const send = createArtifactSyncContent("space-alice", { home, authorize() {} });
+  const receive = createArtifactSyncContent("space-alice", { home: other, authorize() {} });
+  const encoded = await send.encodeAsync!(key, input);
+  const target = artifactOriginalPath(other, "project", ref.sha256);
+  await assert.rejects(receive.decode(key, encoded.value, async r => r.digest === ref.sha256 ? Buffer.alloc(r.size) : encoded.blobs.find(b => b.digest === r.digest)!.bytes), { code: "artifacts.artifact.hash_mismatch" });
+  assert.equal(existsSync(target), false);
+  assert.deepEqual(await receive.decode(key, encoded.value, async r => encoded.blobs.find(b => b.digest === r.digest)!.bytes), input);
+  assert.ok(readFileSync(target).equals(bytes));
+  rmSync(artifactOriginalPath(home, "project", ref.sha256));
+  await assert.rejects(send.encodeAsync!(key, input), { code: "ENOENT" });
+});

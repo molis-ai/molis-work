@@ -81,7 +81,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   };
   /** The session's open wait; none when the Host keeps no task graph. */
   const openWaitOf = async (record: CodingSessionRecord) => record.runtime_session_id
-    ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id }).catch(() => ({ sessions: [] }))).sessions[0]) : undefined;
+    ? openWait((await hostActions().invoke(collaboration.read, { runtime_id: record.runtime_id, session_id: record.runtime_session_id })).sessions[0]) : undefined;
   /**
    * A continuation held for the person says why from the wait itself: the runtime asks to start only one that may go on by itself,
    * so no word comes for a held one. A kept note is the one an automatic start that failed left.

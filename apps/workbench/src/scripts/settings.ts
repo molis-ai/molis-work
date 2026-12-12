@@ -128,6 +128,7 @@ document.addEventListener('submit', async event => {
   const identity = section.dataset;
   button.disabled = true;
   try {
+    const submitted = field.type === 'checkbox' ? field.checked : field.value;
     const value = field.type === 'checkbox' ? field.checked : field.dataset.format === 'json' ? JSON.parse(field.value) : field.value;
     const result = await molisWorkRequest('/api/settings/plugin-entries/write', { body: {
       plugin_id: identity.dynamicPluginSettings, project_id: identity.dynamicPluginProject || null,
@@ -138,6 +139,7 @@ document.addEventListener('submit', async event => {
     const saved = result.values.find(item => item.key === row.dataset.pluginSettingKey);
     if (!saved || saved.state !== 'ok') throw Error(saved?.reason || globalThis.t.text('workbench.settings.plugin-value-unavailable'));
     row.dataset.pluginSettingRevision = saved.layer_revisions?.[row.dataset.pluginSettingLayer] || saved.revision;
+    if ((field.type === 'checkbox' ? field.checked : field.value) !== submitted) { output.textContent = ''; return; }
     if (field.type === 'checkbox') field.checked = saved.value === true;
     else field.value = field.dataset.format === 'json' ? JSON.stringify(saved.value) : saved.value;
     output.textContent = globalThis.t.text('workbench.settings.plugin-value-saved');

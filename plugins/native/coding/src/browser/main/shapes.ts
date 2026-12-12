@@ -227,6 +227,7 @@ export interface Checkpoint {
 
 /** A round that waits for another session before it starts. */
 export interface QueuedRound {
+  readonly wait_id: string;
   readonly note?: string;
   readonly waiting_for?: "reply" | "command" | "run";
   readonly after_title: string;

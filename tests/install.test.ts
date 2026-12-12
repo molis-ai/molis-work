@@ -463,6 +463,12 @@ test("IMETA-03 repair replaces a broken current release without changing its cur
       (JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string }).version,
       "1.0.0",
     );
+    const missing = join(repaired.release_directory, "node_modules", "fixture-dependency", "index.js");
+    await rm(missing);
+    await chmod(repaired.launchers.cli, 0o644);
+    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
+    assert.ok((await stat(missing)).isFile());
+    if (process.platform !== "win32") assert.ok((await stat(repaired.launchers.cli)).mode & 0o100);
     await rm(join(repaired.release_directory, "node_modules"), { recursive: true });
     await symlink(join(source, "node_modules"), join(repaired.release_directory, "node_modules"), "dir");
     assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");

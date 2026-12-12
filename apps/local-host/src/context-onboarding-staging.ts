@@ -73,14 +73,19 @@ export async function stageContextText(home: string, id: string, text: string): 
   const bytes = Buffer.from(text, "utf8"), sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = staged(home, id, "texts", sha256);
   await mkdir(join(journeyDirectory(home, id), "texts"), { recursive: true });
-  if (!(await stat(path).catch(() => null))) await writeFile(path, bytes);
+  const temporary = path + "." + randomUUID();
+  try {
+    await writeFile(temporary, bytes, { flag: "wx" });
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
   return { sha256, bytes: bytes.length, chars: text.length };
 }
 export async function readStagedText(home: string, id: string, text: StagedText): Promise<string> {
   return readFile(staged(home, id, "texts", text.sha256), "utf8");
 }
 export async function hasStagedText(home: string, id: string, text: StagedText): Promise<boolean> {
-  return Boolean((await stat(staged(home, id, "texts", text.sha256)).catch(() => null))?.isFile());
+  const item = await stat(staged(home, id, "texts", text.sha256)).catch(() => null);
+  return !!item?.isFile() && item.size === text.bytes;
 }
 
 /** The answer and its output status are published together, including across a restart. */

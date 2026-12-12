@@ -185,6 +185,7 @@ export async function inspectRelease(
   version: string,
   expectedContentDigest: string,
   expectsBundledNode: boolean,
+  dependencies: readonly RuntimeDependencyPackage[],
 ): Promise<"missing" | "valid" | "refreshable" | "repairable"> {
   const state = await lstatOrNull(releaseDirectory);
   if (!state) return "missing";
@@ -212,7 +213,20 @@ export async function inspectRelease(
   if (!states.every(Boolean)) return "repairable";
   const nodeModulesState = states[required.indexOf("node_modules")];
   if (!nodeModulesState?.isDirectory() || nodeModulesState.isSymbolicLink()) return "repairable";
-  if (usesBundledNode && !states.at(-1)?.isFile()) return "repairable";
+  if (usesBundledNode && (!states.at(-1)?.isFile() || (process.platform !== "win32" && !(states.at(-1)!.mode & 0o100)))) return "repairable";
+  // Check the same dependency tree the installer copied, including nested versions.
+  async function complete(root: string, packages: readonly RuntimeDependencyPackage[]): Promise<boolean> {
+    for (const dependency of packages) {
+      const target = path.join(root, "node_modules", ...dependency.name.split("/"));
+      if (!(await lstatOrNull(target))?.isDirectory()) return false;
+      for (const entry of await runtimeDependencyReleaseEntries(dependency.directory)) {
+        if (!await lstatOrNull(path.join(target, entry))) return false;
+      }
+      if (dependency.nests && !await complete(target, dependency.nests)) return false;
+    }
+    return true;
+  }
+  if (manifest.content_digest === expectedContentDigest && !await complete(releaseDirectory, dependencies)) return "repairable";
   return manifest.content_digest === expectedContentDigest ? "valid" : "refreshable";
 }
 

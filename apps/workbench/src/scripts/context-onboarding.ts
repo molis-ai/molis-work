@@ -607,7 +607,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
       for(const s of picked()) {
         if(s.references?.length)continue;
         if(directory(s)){const chosen=included(s);if(chosen.length)lists.push([s,chosen]);}
-        else{const raw=uploads.get(s.kind)||[];const chosen=included(s).map(m=>{const d=s.staged_digests?.[m.path]||s.files?.find(f=>f.path===m.path)?.staged;return d?{path:m.path,size:0,alreadyStaged:d}:raw.find(file=>(file.webkitRelativePath||file.name)===m.path);}).filter(Boolean);if(chosen.length)lists.push([s,chosen]);}
+        else{const raw=uploads.get(s.kind)||[], byPath=new Map(uploadPaths(raw).map((path,i)=>[path,raw[i]]));const chosen=included(s).map(m=>{const d=s.staged_digests?.[m.path]||s.files?.find(f=>f.path===m.path)?.staged;return d?{path:m.path,size:0,alreadyStaged:d}:byPath.has(m.path)?{path:m.path,size:m.size,file:byPath.get(m.path)}:null;}).filter(Boolean);if(chosen.length)lists.push([s,chosen]);}
       }
       // Bytes say how far the upload has come, across every source; the page is drawn again at most four times a second.
       const files=lists.reduce((n,[s,chosen])=>n+chosen.filter(f=>!f.alreadyStaged&&!s.staged_digests?.[f.path]).length,0),total=lists.reduce((n,[s,chosen])=>n+chosen.reduce((m,f)=>m+(f.alreadyStaged||s.staged_digests?.[f.path]?0:(f.size||0)),0),0);
@@ -620,7 +620,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
           uploading={k:++k,n:files,done:sent,total};if(Date.now()-drawn>=250){drawn=Date.now();render();}
           // A folder's file goes from the desktop shell straight to the Host, in pieces; the page only gets its digest back.
           if(directory(s)){const file=await invoke('context_directory_stage',{id:s.kind,journey:journey.id,file:item});if(file.staged)(s.staged_digests||={})[file.path]=file.staged;s.files.push(file.staged?{path:file.path,staged:file.staged}:{path:file.path,reason:file.reason||globalThis.t.text("workbench.context-onboarding.couldn-t-read-file")});}
-          else{const staged=await molisWorkRequest(endpoint('files')+'?path='+encodeURIComponent(item.webkitRelativePath||item.name),{file:item,fallback:globalThis.t.text("workbench.context-onboarding.upload-failed-try-again")});(s.staged_digests||={})[staged.path]=staged.staged;s.files.push({path:staged.path,staged:staged.staged});}
+          else{const staged=await molisWorkRequest(endpoint('files')+'?path='+encodeURIComponent(item.path),{file:item.file,fallback:globalThis.t.text("workbench.context-onboarding.upload-failed-try-again")});(s.staged_digests||={})[staged.path]=staged.staged;s.files.push({path:staged.path,staged:staged.staged});}
           sent+=item.size||0;
         }
       }}finally{uploading=null;readingLocal='';}

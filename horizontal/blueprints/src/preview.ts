@@ -18,7 +18,7 @@ export function sameBinding(left: SettingBinding, right: SettingBinding): boolea
   return canonicalJsonText(left) === canonicalJsonText(right);
 }
 
-function previousValue(current: Extract<EffectiveSetting, { state: "ok" }>, layer: BlueprintPart["layer"]): SettingsWriteInput["change"] | undefined {
+export function previousValue(current: Extract<EffectiveSetting, { state: "ok" }>, layer: BlueprintPart["layer"]): SettingsWriteInput["change"] | undefined {
   if (current.layers) return Object.hasOwn(current.layers, layer) ? { set: current.layers[layer]! } : { inherit: true };
   // With no individual layers a merged effective value cannot restore the original override.
   if (current.source === "provider_default" || layer === "project" && current.source === "personal") return { inherit: true };
@@ -85,6 +85,8 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
       key: "workbench.blueprints.error.draft-changed",
     });
   }
+  const problems = inspectBlueprint(draft.blueprint, { source: "draft" });
+  if (problems.length) throw blueprintsErrors.part_unsupported(problems[0]!.reason);
   const all = new Map(draft.blueprint.parts.map(part => [part.part_id, part]));
   const changes = new Map(input.changes?.map(change => [change.part_id, change]));
   const selected = new Set(input.part_ids);
@@ -104,8 +106,10 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     }
     return { ...part, proposal: next };
   });
-  const problems = inspectBlueprint({ ...draft.blueprint, parts: edited }, { source: "draft" });
-  if (problems.length) throw blueprintsErrors.part_unsupported(problems[0]!.reason);
+  if (changes.size) {
+    const [problem] = inspectBlueprint({ ...draft.blueprint, parts: edited }, { source: "draft" });
+    if (problem) throw blueprintsErrors.part_unsupported(problem.reason);
+  }
   const parts = edited.filter(part => selected.has(part.part_id));
   const found = await readCandidates(access, new Set(parts.flatMap(part => part.proposal.kind === "setting" ? [part.proposal.key] : [])), caller);
   const plans = new Map<string, SettingPlan>();

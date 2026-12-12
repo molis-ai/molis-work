@@ -6,9 +6,10 @@ import { codingStoreErrors } from "./store-errors.js";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingLocalFailure } from "./words.js";
-import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
+import { CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
+import type { nextConfiguration } from "./run-inputs.js";
 
 /**
  * Coding's own table in the project database.
@@ -127,13 +128,13 @@ export type CodingBeforeEffect = () => Promise<void>;
 export type CodingWriteGuard = (tx: PluginDatabaseTransaction) => void;
 
 /** The session's next-round settings as saved (JSON), or null when none were chosen. */
-export const configurationIn = (reader: PluginDatabaseReader, sessionId: string): string | null => {
+const configurationIn = (reader: PluginDatabaseReader, sessionId: string): string | null => {
   const row = reader.get("SELECT configuration_json FROM coding_next_configuration WHERE session_id = ?", [sessionId]);
   return row ? String(row.configuration_json) : null;
 };
 
 /** Saves the session's next-round settings in the caller's transaction, so they land with (or roll back with) the rest of its write. */
-export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: string, configuration: string): void => {
+const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: string, configuration: string): void => {
   tx.run("INSERT INTO coding_next_configuration (session_id, configuration_json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET configuration_json = excluded.configuration_json",
     [sessionId, configuration]);
 };
@@ -194,6 +195,35 @@ export class CodingSessionStore {
   /** The session's next-round settings as saved (JSON), or null when none were chosen. */
   configuration(sessionId: string): string | null {
     return configurationIn(this.db, sessionId);
+  }
+
+  /** The draft, next intent and title from a single edit either all land or all roll back. */
+  async saveEdit(beforeEffect: CodingBeforeEffect, record: CodingSessionRecord, edit: {
+    inputs: ReturnType<typeof codingInputPatch>;
+    configuration: ReturnType<typeof nextConfiguration> | undefined;
+    title: string | undefined;
+  }) {
+    const { inputs, configuration, title } = edit;
+    if (!inputs && !configuration && title === undefined) return { session: record, savedInputs: null };
+    const { session_id: id, project_id: projectId } = record;
+    const previous = configuration ? this.configuration(id) : null;
+    const intentChanged = configuration && configuration.intent !== (previous ? JSON.parse(previous).intent : undefined);
+    const indexed = intentChanged || title !== undefined;
+    const result = await this.db.transaction(beforeEffect, tx => {
+      const current = sessionIn(tx, projectId, id);
+      if (current.archived || intentChanged && (current.updated_at !== record.updated_at || current.runtime_id !== record.runtime_id
+        || current.runtime_session_id !== record.runtime_session_id || configurationIn(tx, id) !== previous)) {
+        throw codingStoreErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
+      }
+      const savedInputs = inputs && writeInputsIn(tx, id, inputs.expected, inputs.value);
+      if (configuration) writeConfigurationIn(tx, id, JSON.stringify(configuration));
+      if (!indexed) return { session: current, savedInputs };
+      tx.run("UPDATE coding_sessions SET title = ?, updated_at = ? WHERE session_id = ?", [title ?? current.title, nextUpdatedAt(current.updated_at), id]);
+      this.summed(tx, id);
+      return { session: sessionIn(tx, projectId, id), savedInputs };
+    });
+    if (indexed) this.changed(id, true);
+    return result;
   }
 
   /** Saves the session's next-round settings on their own (no other row changes with them). */

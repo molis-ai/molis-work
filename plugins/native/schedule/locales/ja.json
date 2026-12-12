@@ -86,7 +86,7 @@
     "schedule.job.skipped-note": "予定の時刻を過ぎたため、スキップしました。新しい時刻を設定できます。",
     "schedule.job.install-first": "先に対応するプラグインをインストールして有効にし、更新して確認してください。",
     "schedule.job.last-wake": "前回の起動",
-    "schedule.job.never-woken": "まだ実行されていません",
+    "schedule.job.never-woken": "実行記録なし",
     "schedule.job.note": "説明",
     "schedule.job.object-key": "対象キー",
     "schedule.job.repeat": "繰り返し",

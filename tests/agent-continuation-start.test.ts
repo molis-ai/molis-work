@@ -18,13 +18,20 @@ const PLUGIN = { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id };
 
 test("S-continuation-start the runtime's start ask names the owner the session index holds, and no owner is asked for a session the index does not know (PWA-155)", async () => {
   const owners = new Map([["s1", OWNER]]);
-  const starts = createContinuationStarts(async id => owners.get(id));
+  let unavailable = true;
+  const starts = createContinuationStarts(async id => {
+    if (unavailable) throw new Error("session index temporarily unavailable");
+    return owners.get(id);
+  });
   const host = createCollaborationHost(checks, starts);
   // Nothing served yet: the continuation stays eligible for the next round.
   assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.continuation_no_starter" } });
   const heard: AgentContinuationStartRequest[] = [];
   let during: boolean | undefined;
   const withdraw = starts.serve(async request => { heard.push(request); during = starts.starting.has(request.request_key); return { run: { run_id: "r9", session_id: request.session_id } }; });
+  assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.storage_busy" } });
+  assert.equal(starts.starting.size, 0);
+  unavailable = false;
   // A session nobody owns on the record is refused before any starter is asked.
   assert.deepEqual(await host.startContinuation!(asked("gone")), { refused: { code: "agent.continuation_unknown", note: "接着做的会话已经不在了" } });
   assert.equal(heard.length, 0, "the starter was not asked for a session the index does not know");

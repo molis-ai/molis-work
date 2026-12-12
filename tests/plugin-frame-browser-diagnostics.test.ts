@@ -1220,14 +1220,16 @@ test("X1-12 a change between server rendering and page subscription reaches the 
       resume = options.headers["last-event-id"]; return Promise.resolve(new Response(body.readable));
     } });
   const delivered = Promise.withResolvers<void>();
-  const shell = subscribe({ frame() { delivered.resolve(); } });
+  const appearance = { seq: 6, kind: "platform", partition_id: null, topic: "appearance" };
+  const shell = subscribe({ frame(event: ShellEventFrame) { if (event.seq === appearance.seq) delivered.resolve(); } });
   await writer.write(new TextEncoder().encode(`id: ${boot}:5\nevent: invalidate\ndata: ${JSON.stringify(data)}\n\n`));
+  await writer.write(new TextEncoder().encode(`id: ${boot}:6\nevent: platform\ndata: ${JSON.stringify(appearance)}\n\n`));
   await delivered.promise;
   assert.equal(resume, boot + ":4");
   const hints: ShellEventFrame[] = [];
   const page = subscribe({ frame(frame: ShellEventFrame) { hints.push(frame); } }, true);
   const { subjects: _subjects, ...expected } = data;
-  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected]);
+  assert.deepEqual(JSON.parse(JSON.stringify(hints)), [expected, appearance]);
   page.close(); shell.close(); await writer.close();
 });
 

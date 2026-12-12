@@ -13,7 +13,8 @@ const errors = defineErrorCodes('fixture', { invalid: 'invalid', waiting: 'confl
 function fixture(storage?: SyncDocumentStorage) {
   let text: string | null = null, active = true, missing = false, bad = false, unavailable = false;
   const port = storage ?? { read: () => text, compareAndSet(expected, value) { if (expected !== text) return false; text = value; return true; } };
-  const open = () => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,authorizeKey(){},
+  const open = (visibleKey?: string) => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,
+    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project'); },
     authorize() { if (!active) throw errors.revoked('revoked'); }, initial: () => ({ items: [] }),
     validate(value) {
       if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)
@@ -256,4 +257,31 @@ test('a sync document reads a frozen upload past 100 MB: no byte cap of the SDK,
     changes: [{ key: 'notes/1', seq: 1 }], heads: [], outbox: [{ through: 1, operation: { operationId: 'op-1', key: 'notes/1', base: 0, value } }],
     conflicts: [], history: [] }, 'space-1', data => data);
   assert.equal(state.outbox.length, 1);
+});
+
+test('document recovery lists older visible versions even after other projects resolve conflicts', () => {
+  const f = fixture();
+  for (let revision = 1; revision <= 51; revision++) {
+    const key = revision === 1 ? 'mine' : 'other';
+    f.edit(key, 'local');
+    f.doc.replica.receive({ key, operationId: 'remote:' + revision, revision, base: 0, value: 'remote' });
+    f.doc.replica.resolve(key, 'remote', revision);
+  }
+  const scoped = f.open('mine').replica;
+  const versions = scoped.recoveries!();
+  assert.deepEqual(versions.map(row => row.key), ['mine']);
+  assert.equal(scoped.inspectRecovery!(versions[0]!.id)!.local, 'local');
+});
+
+test('waiting items outside the current project cannot block a ready change inside it', () => {
+  const f = fixture();
+  f.missing(true);
+  for (let revision = 1; revision <= 21; revision++) {
+    const key = revision === 21 ? 'mine' : 'other-' + revision;
+    f.doc.replica.receive({ key, operationId: 'remote:' + revision, revision, base: 0, value: 'received' });
+  }
+  f.missing(false);
+  f.open('mine').replica.retryWaiting!();
+  assert.deepEqual(f.open().read().items, [{ id: 'mine', body: 'received' }]);
+  assert.equal(f.open().replica.conflicts().length, 20);
 });

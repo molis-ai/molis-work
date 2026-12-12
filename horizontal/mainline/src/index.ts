@@ -30,7 +30,7 @@ function phraseOf(value: unknown): BackgroundTaskPhrase | null {
   return record(value) && text(value.text) && Object.keys(value).length === 1 ? { text: value.text } : null;
 }
 function subjectOf(value: unknown): ActionSubject | null {
-  return record(value) && text(value.kind, 200) && text(value.id, 200) ? { kind: value.kind, id: value.id } : null;
+  return record(value) && text(value.kind) && text(value.id) ? { kind: value.kind, id: value.id } : null;
 }
 function openOf(value: unknown): OpenTarget | null {
   if (!record(value) || !text(value.surface, 64) || !TOKEN.test(value.surface) || !text(value.title) || !text(value.label)) return null;
@@ -180,7 +180,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       return issue(codeOf(error));
     }
   }));
-  return { tasks: answers.flatMap(answer => answer.tasks).sort((a, b) => compareCodeUnits(b.updated_at, a.updated_at) || compareCodeUnits(a.id, b.id)), issues: answers.flatMap(answer => answer.issues) };
+  return { tasks: answers.flatMap(answer => answer.tasks).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || compareCodeUnits(a.id, b.id)), issues: answers.flatMap(answer => answer.issues) };
 }
 
 /**
@@ -407,8 +407,13 @@ export async function readWaiting(caller: ActionCallContext, client: ActionClien
   for (const task of waitingTasks) {
     if (!task.serves.some(served => onLine.has(subjectKey(served)))) items.push({ subject: task.subject, source: "task", task: task.subject, since: task.updated_at, open: task.open });
   }
-  items.sort((a, b) => compareCodeUnits(b.since, a.since) || compareCodeUnits(subjectKey(a.subject), subjectKey(b.subject)));
-  return { items, counts: { total: items.length }, issues: line.issues };
+  items.sort((a, b) => Date.parse(b.since) - Date.parse(a.since) || compareCodeUnits(subjectKey(a.subject), subjectKey(b.subject)));
+  const bySubject = new Map<string, WaitingItem>();
+  for (const item of items) {
+    const key = subjectKey(item.subject);
+    if (!bySubject.has(key)) bySubject.set(key, item);
+  }
+  return { items: [...bySubject.values()], counts: { total: bySubject.size }, issues: line.issues };
 }
 
 /** What a part of the `serves` relation returns: the events the task is done for now. Anything else is not the owner's answer. */

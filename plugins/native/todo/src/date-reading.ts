@@ -1,5 +1,5 @@
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isTodoTime, localDate } from "./dates.js";
+import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 
 /**
  * Which day some words name, as the model understood them (any language). The model only says what the words mean; the day
@@ -40,7 +40,8 @@ export function todoDateExpression(value: unknown): TodoDateExpression | null {
   const raw = value as Record<string, unknown>;
   const time = isTodoTime(raw.time) ? raw.time : null;
   const extra = { time, ambiguity: note(raw.ambiguity) };
-  const offset = int(raw.offset, -120, 120), weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
+  const offset = typeof raw.offset === "number" && Number.isSafeInteger(raw.offset) ? raw.offset : null;
+  const weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
   switch (raw.kind) {
     case "date": {
       const year = raw.year === null || raw.year === undefined ? null : int(raw.year, 1900, 2999);
@@ -94,7 +95,9 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
       break;
     }
   }
-  return day ? { date: localDate(day), time: expression.time } : null;
+  if (!day || !Number.isFinite(day.getTime())) return null;
+  const resolved = localDate(day);
+  return isTodoDate(resolved) ? { date: resolved, time: expression.time } : null;
 }
 
 /** The wall-clock fields of a written time (the written day and hour are independent of the reader’s zone); null when there is none. */

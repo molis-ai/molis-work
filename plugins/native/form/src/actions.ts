@@ -55,7 +55,7 @@ export const formActions = {
   submit: define<{ submission: FormSubmissionRecord }>()("submit", "提交答卷", "按题号提交文字答案，落在问卷此刻的题目上：填写期间题目措辞被改过时，答案按新措辞存，答卷记下提交时的题目；答案对不上此刻的题目（对应的题已删掉、选的选项已不在或不合现在的题型）时以 form.invalid 拒绝，不写答卷；多选以换行分隔选项文字。request_id 用于同一次提交恢复。来源按调用方记录：只有本机界面的填写页和试填可以用 source 自称 fill 或 preview，助理、MCP、流程和插件的答卷一律记为各自的来源，source 对它们无效。问卷在收集中才接受提交；草稿或已停止收集时，只有本人在本机界面的试填可以提交，填写页和助理、MCP、流程、插件的提交以 form.closed 拒绝，不写任何答卷", "local_write", submitInput, object({ submission }), ["form:read", "form:submit"]),
   results: define<Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>()("results", "读取答卷", "按游标读取答卷及其题目快照，首屏附全部答卷的逐题统计", "query",
     object({ id, ...pageFields }, ["id"]), object({ items: array(submission), ...pageResult, analysis: object({ form_id: id, submission_count: count,
-      statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, value: text, count })) }) }, ["form_id", "submission_count"]) })),
+      statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, type: questionFields.type, title: text, value: text, count })) }) }, ["form_id", "submission_count"]) })),
   promote: define<{ form: FormRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }>()("promote", "问卷存为成果", "将当前问卷固定为成果，答卷不纳入，问卷仍可编辑", "local_write", object(identity, ["id"]), object({ form: record, artifact: object({ artifact_id: id, version, ...ARTIFACT_REFERENCE_SCHEMA.properties }), recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   close: define<{ form: FormRecord }>()("close", "停止收集答卷", "停止收集：本机填写页和助理、MCP、流程、插件的提交与答卷文件导入都不再被接受（本人的试填和导入除外），已有答卷保留；之后可以重新开始收集", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ imported: number; skipped: number; rejected: { name: string; reason: string }[] }>()("answers.import", "导入答卷文件",
@@ -101,6 +101,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const changedWrite = notifyingWrite(ports);
   const answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const answering = new Set<string>();
   const drafting = ports.complete ? createFormDrafting({ complete: ports.complete }) : null;
   return [
     formArtifactPreviewHandler,
@@ -117,15 +118,22 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
       if (!drafting) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      const result = await drafting.draft(input, current, caller);
-      if (result.status !== "drafted") return result;
-      // The questions are paid for: a form edited while the model answered still gets them, added to its latest version.
-      const form = await changedWrite(caller, store => {
-        const latest = store.get(input.id);
-        return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
-      });
-      drafting.forget(input.interaction?.interaction_id);
-      return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
+      const interactionId = input.interaction?.interaction_id;
+      if (interactionId && answering.has(interactionId)) throw formErrors.conflict("这份回答正在生成题目");
+      if (interactionId) answering.add(interactionId);
+      try {
+        const result = await drafting.draft(input, current, caller);
+        if (result.status !== "drafted") return result;
+        // The questions are paid for: a form edited while the model answered still gets them, added to its latest version.
+        const form = await changedWrite(caller, store => {
+          const latest = store.get(input.id);
+          return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
+        });
+        drafting.forget(interactionId);
+        return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
+      } finally {
+        if (interactionId) answering.delete(interactionId);
+      }
     }, { availability: () => ports.modelAvailability() }),
     bindActionHandler(formActions.submit, (input, caller) => answerWrite(caller, store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }))),
     bindActionHandler(formActions.close, (input, caller) => changedWrite(caller, store => ({ form: store.closeCollection(input.id) }))),

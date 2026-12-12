@@ -136,9 +136,10 @@ test("RAC-1522 BLIND-14 workspace_default requires a workspace before any effect
     // Unbinding workspace removes workspace_default cleanly.
     const unbound = catalog.unbindRuntimeContext({ context: inRepo("s-3"), actor_id: "runtime-codex", binding_scope: "workspace", project_id: alpha.project_id });
     assert.equal(unbound.changed, true);
-    // Alpha's default and link are gone; the folder's one remaining project is Beta, which the s-override bind linked, so a new Session
-    // connects to Beta through the folder (user decision 2026-12-10), not to Alpha.
-    assert.equal(catalog.resolveRuntimeContext(inRepo("s-4")).connection?.project_id, beta.project_id);
+    // An explicit session override left no directory link to Beta. History can suggest it but cannot connect.
+    const fresh = catalog.resolveRuntimeContext(inRepo("s-4"));
+    assert.equal(fresh.connection, null);
+    assert.deepEqual(fresh.suggested_projects.map(item => item.reason_code), ["confirmed_history"]);
     // Create-and-bind with workspace_default creates project and sets directory default.
     const created = await catalog.createProjectAndBindRuntimeContext({ context: inRepo("s-create"), display_name: "Gamma",
       actor_id: "runtime-codex", binding_scope: "workspace_default", idempotency_key: "ws-default-create" }, () => { effects += 1; });
@@ -343,5 +344,39 @@ test("RAC-2241 unlinking one of two projects from a workspace keeps the workspac
     assert.deepEqual(directoryRecord()?.project_ids, [beta.project_id]);
     assert.deepEqual(catalog.listWorkspaceMemberships().filter((membership) => membership.workspace_id === workspaceId)
       .map((membership) => membership.project_id), [beta.project_id]);
+  });
+});
+
+test("a rejected folder suggestion and a replayed setup respect the session's unbind", async () => {
+  await withCatalog(async (catalog, directory) => {
+    const folder = join(directory, "repo");
+    await mkdir(folder);
+    await mkdir(folder + " ");
+    const context = { ...session("local"), workspace: { canonical_path: folder + " ", realpath_verified: false } };
+    const actor_id = "runtime-codex";
+    const create = () => catalog.createProjectAndBindRuntimeContext({ context, actor_id, display_name: "Beta", idempotency_key: "new" });
+    const created = await create(), project_id = created.project!.project_id;
+    assert.equal(created.context.workspace?.canonical_path, realpathSync.native(folder + " "));
+    assert.equal(catalog.resolveRuntimeContext({ ...session("neighbor"), workspace: { canonical_path: folder, realpath_verified: false } }).connection, null);
+    const { resolution } = catalog.unbindRuntimeContext({ context, actor_id });
+    assert.deepEqual(resolution.suggested_projects.map(item => item.reason_code), ["linked_exact"]);
+    await assert.rejects(create(), refused("work.context.idempotency_conflict"));
+    const reject = () => catalog.rejectRuntimeContextSuggestion({ context, project_id, actor_id });
+    assert.equal(reject().changed, true);
+    assert.equal(reject().changed, false);
+    assert.equal(catalog.resolveRuntimeContext(context).status, "unbound");
+    assert.equal(catalog.resolveRuntimeContext({ ...context, ...session("other") }).connection?.project_id, project_id);
+  });
+});
+
+test("confirmations at the same time suggest the project chosen last", async t => {
+  await withCatalog(async catalog => {
+    const actor_id = "user";
+    const a = await catalog.createProject({ display_name: "A", actor_id });
+    const b = await catalog.createProject({ display_name: "B", actor_id });
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    for (const {project_id} of [a, b]) catalog.bindRuntimeContext({ context: session("prior"), project_id, actor_id });
+    const next = catalog.resolveRuntimeContext(session("next"));
+    assert.deepEqual(next.suggested_projects.map(item => item.project_id), [b.project_id]);
   });
 });

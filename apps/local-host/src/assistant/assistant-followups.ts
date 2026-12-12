@@ -140,7 +140,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       await control?.beforeEffect(); control?.assertCurrent(); held?.assertCurrent();
       const current = ports.work(work.work_id);
       if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
-      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, next_at: at.toISOString(),
+      const first = at.toISOString();
+      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, first_at: first, next_at: first,
         time_zone: input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: true, created_at: ports.now().toISOString() };
       ports.records.save(ports.actorId, followUp);
       this.#runnerFor(schedule);
@@ -299,8 +300,9 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       }
       if (!current()) return;
       const days = followUp.repeat === "daily" ? 1 : followUp.repeat === "weekly" ? 7 : 0;
-      let next = days && !work?.archived ? sameLocalTimeLater(Date.parse(due), days, followUp.time_zone) : undefined;
-      while (next !== undefined && next <= now.getTime()) next = sameLocalTimeLater(next, days, followUp.time_zone);
+      const first = Date.parse(followUp.first_at);
+      let next = days && !work?.archived ? sameLocalTimeLater(Date.parse(due), days, followUp.time_zone, first) : undefined;
+      while (next !== undefined && next <= now.getTime()) next = sameLocalTimeLater(next, days, followUp.time_zone, first);
       const { next_at: _next, missed: _earlier, ...rest } = followUp;
       const saved: AssistantFollowUp = { ...rest, ...(next !== undefined ? { next_at: new Date(next).toISOString() } : {}), enabled: next !== undefined,
         last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) } };
@@ -388,7 +390,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 }
 
 /** The same wall-clock time `days` later where the person is: “每天六点” stays at six across a daylight-saving change. */
-export function sameLocalTimeLater(at: number, days: number, timeZone: string | undefined): number {
+export function sameLocalTimeLater(at: number, days: number, timeZone: string | undefined, first = at): number {
   let wall: (ms: number) => number;
   try {
     const parts = zonedParts(timeZone, { seconds: true });
@@ -397,8 +399,10 @@ export function sameLocalTimeLater(at: number, days: number, timeZone: string | 
       return Date.UTC(+part.year!, +part.month! - 1, +part.day!, +part.hour!, +part.minute!, +part.second!) + ms % 1000;
     };
   } catch { return at + days * 86_400_000; }
-  const target = wall(at) + days * 86_400_000;
-  const guess = target - (wall(at) - at);
+  const day = 86_400_000, today = wall(at), original = wall(first);
+  const clock = original - Math.floor(original / day) * day;
+  const target = (Math.floor(today / day) + days) * day + clock;
+  const guess = target - (today - at);
   return target - (wall(guess) - guess);
 }
 

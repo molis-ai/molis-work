@@ -8,9 +8,12 @@ export function assertClockTime(hour: number, minute: number): void {
 export function nextDailyLocalDue(hour: number, minute: number, from = new Date()): Date {
   assertClockTime(hour, minute);
   const next = new Date(from.getTime());
-  next.setSeconds(0, 0);
   next.setHours(hour, minute, 0, 0);
-  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  if (next.getTime() <= from.getTime()) {
+    next.setDate(from.getDate() + 1);
+    // The clock may have skipped today's requested hour. Use the requested time again tomorrow.
+    next.setHours(hour, minute, 0, 0);
+  }
   return next;
 }
 

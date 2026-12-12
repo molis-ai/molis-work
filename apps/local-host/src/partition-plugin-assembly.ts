@@ -105,8 +105,8 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   private readonly running = new Map<string, Running<Handle>>();
   /** Instances whose stop has begun and not finished: a new instance of the same pair starts only after it (two never overlap). */
   private readonly stopping = new Map<string, Promise<void>>();
-  /** Counts every stop request, so an `acquire` that read the membership before one knows its reading may be stale. */
-  private stops = 0;
+  /** Only a stop of the same plugin or partition can invalidate a pending membership read. */
+  private readonly reads = new Set<{ plugin_id: string; partition_id: string; stale: boolean }>();
   private closed = false;
   private readonly idleMs: number;
   private readonly now: () => number;
@@ -122,22 +122,26 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
-    const record = this.options.installation(pluginId);
-    if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
     const key = keyOf(pluginId, partitionId);
-    for (let read = 0; ; read += 1) {
-      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
-      // A stop asked for while the membership was read (it was switched off there) wins: read it again, or a disabled plugin would start.
-      const seen = this.stops;
-      const members = await this.options.members(partitionId);
-      if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
-      // The instance being stopped finishes stopping first, so two instances of one pair never run at once.
-      const stopping = this.stopping.get(key);
-      if (stopping) await stopping.catch(() => {});
-      if (this.stops === seen && !this.closed) break;
-      if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+    const read = { plugin_id: pluginId, partition_id: partitionId, stale: false };
+    this.reads.add(read);
+    try {
+      for (let attempt = 0; attempt < MEMBERSHIP_READS; attempt++) {
+        if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+        read.stale = false;
+        const record = this.options.installation(pluginId);
+        if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
+        const members = await this.options.members(partitionId);
+        if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
+        const stopping = this.stopping.get(key);
+        if (stopping) await stopping.catch(() => {});
+        if (read.stale || this.closed) continue;
+        return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
+      }
+      throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+    } finally {
+      this.reads.delete(read);
     }
-    return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
   }
 
   /**
@@ -296,12 +300,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
 
   /** Stops this plugin's instances (it was disabled there, uninstalled, or its partition is closing), in one partition or in all of them. */
   async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
-    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.plugin_id === pluginId && (partitionId === undefined || entry.scope.partition_id === partitionId)), reason);
+    await this.stopMatching(scope => scope.plugin_id === pluginId && (partitionId === undefined || scope.partition_id === partitionId), reason);
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */
   async stopPartition(partitionId: string): Promise<void> {
-    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.partition_id === partitionId), "partition");
+    await this.stopMatching(scope => scope.partition_id === partitionId, "partition");
   }
 
   async close(): Promise<void> {
@@ -310,8 +314,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     await Promise.all([...this.stopping.values()].map(stop => stop.catch(() => {})));
   }
 
+  private stopMatching(matches: (scope: Pick<PartitionPluginScope, "plugin_id" | "partition_id">) => boolean, reason: PartitionStopReason) {
+    for (const read of this.reads) if (matches(read)) read.stale = true;
+    return this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason);
+  }
+
   private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason): Promise<number> {
-    this.stops += 1;
     const failures: unknown[] = [];
     const stops: Promise<void>[] = [];
     let stopped = 0;

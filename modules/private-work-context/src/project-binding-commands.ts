@@ -38,12 +38,8 @@ export class RuntimeProjectBindingCommands {
     const projectId = this.validation.requiredProjectId(input.project_id);
 
     return this.transaction(() => {
-      if (this.contextResolution.findRuntimeContextBinding(normalized)) {
-        throw bindingErrors.suggestion_not_available("当前 Runtime 工作入口已经绑定项目，不能拒绝未绑定 Session 的候选项目",
-        );
-      }
-      const allSuggestions = this.contextResolution.runtimeContextSuggestions(normalized, true);
-      const suggestion = allSuggestions.find((candidate) => candidate.project_id === projectId);
+      const current = this.contextResolution.resolveRuntimeContext(normalized, true);
+      const suggestion = current.status === "suggested" && current.suggested_projects.find(candidate => candidate.project_id === projectId);
       if (!suggestion) {
         throw bindingErrors.suggestion_not_available("这个项目不是当前 Runtime Session 的候选项目，不能把它标记为已拒绝",
         );
@@ -84,14 +80,12 @@ export class RuntimeProjectBindingCommands {
       throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
     }
 
-    const bindingScope = input.binding_scope
-      ?? (normalized.stable_work_context_id ? "session" : "workspace_member");
     return this.transaction(() => {
       return this.bindRuntimeContextInTransaction({
         normalized,
         projectId,
         actorId,
-        bindingScope,
+        bindingScope: input.binding_scope,
       }, authorizeProject);
     });
   }
@@ -154,10 +148,10 @@ export class RuntimeProjectBindingCommands {
     normalized: NormalizedRuntimeWorkContext;
     projectId: string;
     actorId: string;
-    bindingScope: "session" | "workspace_member" | "workspace_default";
+    bindingScope?: BindRuntimeWorkContextInput["binding_scope"];
   }, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     const project = this.projects.query.getProject(input.projectId);
-    if (project.project_id === PERSONAL_SPACE_PROJECT_ID && (input.bindingScope !== "session" || !input.normalized.stable_work_context_id)) {
+    if (project.project_id === PERSONAL_SPACE_PROJECT_ID && (input.bindingScope === "workspace_default" || !input.normalized.stable_work_context_id)) {
       throw bindingErrors.personal_session_only("Bind the personal space to a stable Runtime session. It cannot be a working folder’s default.");
     }
     // MCP checks its client against the resolved partition after validation and before the first binding or membership write.
@@ -184,7 +178,7 @@ export class RuntimeProjectBindingCommands {
       }
       return this.bindSessionInTransaction(input.normalized, project, input.actorId);
     }
-    if (input.bindingScope === "workspace_member") {
+    if (!input.bindingScope && !input.normalized.stable_work_context_id) {
       // Both entries ran requireRoutableRuntimeWorkContext: a context without a Session id has a workspace.
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace!, project.project_id, input.actorId);
       return boundResolution(input.normalized, project);
@@ -194,9 +188,8 @@ export class RuntimeProjectBindingCommands {
       throw bindingErrors.stable_identity_required("只切换当前 Session 时需要 Runtime 提供稳定 Session 标识",
       );
     }
-    // The folder joins the project so its next sessions find it; the personal space joins no folder (S-mcp-personal-binding), or a
-    // later session there would land in it without the person's word.
-    if (input.normalized.workspace && project.project_id !== PERSONAL_SPACE_PROJECT_ID) {
+    // Only an omitted scope also links the folder. Personal space never does (S-mcp-personal-binding).
+    if (!input.bindingScope && input.normalized.workspace && project.project_id !== PERSONAL_SPACE_PROJECT_ID) {
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
     }
     return this.bindSessionInTransaction(input.normalized, project, input.actorId);

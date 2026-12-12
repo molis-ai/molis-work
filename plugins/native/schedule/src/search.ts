@@ -12,14 +12,17 @@ export const scheduleSearchActions = {
 };
 const revisionOf = (task: ScheduleConversationTaskView) => searchRevisionOf([task.updated_at, String(task.turns.length), task.turns.at(-1)?.turn_id ?? ""]);
 // A reader asked "when does it run" answers from the task itself: its clock and whether it is on come first.
-const whenOf = (task: ScheduleConversationTaskView) => `每天 ${task.clock_label} 运行${task.enabled ? "" : "（已停用）"}`;
+const whenOf = (task: ScheduleConversationTaskView) => {
+  const timing = task.repeat === "none" ? "单次 " + task.run_at : "每天 " + task.clock_label;
+  return timing + " 运行" + (task.enabled ? "" : "（已停用）");
+};
 const contentOf = (task: ScheduleConversationTaskView) => [whenOf(task), task.instructions, ...task.turns.map(turn => turn.text)].filter(Boolean).join("\n\n");
 
 export function createScheduleSearchHandlers(projectId: string, tasks: () => readonly ScheduleConversationTaskView[]): ActionHandlerBinding[] {
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致"); };
   return [
     bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().map(task => ({
-      subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, summary: searchText(`${task.clock_label} ${task.instructions}`, 600),
+      subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, summary: searchText(`${whenOf(task)} ${task.instructions}`, 600),
       updated_at: task.updated_at, content: "context" as const, open: { surface: "schedule", id: task.task_id } })); }),
     bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
       scoped(caller);

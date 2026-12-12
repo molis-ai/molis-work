@@ -86,7 +86,7 @@
     "schedule.job.skipped-note": "This reminder missed its time and was skipped. You can set a new time for it.",
     "schedule.job.install-first": "Install and enable the corresponding plugin, then refresh to review it.",
     "schedule.job.last-wake": "Last wake",
-    "schedule.job.never-woken": "Not run yet",
+    "schedule.job.never-woken": "No run recorded",
     "schedule.job.note": "Description",
     "schedule.job.object-key": "Object key",
     "schedule.job.repeat": "Repeat",

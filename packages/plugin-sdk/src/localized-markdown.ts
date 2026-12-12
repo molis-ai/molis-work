@@ -9,7 +9,7 @@ export function readLocalizedMarkdown(directory: URL, id: string, locales: reado
   const body = (suffix: string) => {
     const file = new URL(id + suffix + ".md", directory);
     const text = read(file).trimEnd();
-    if (!text.trim() || text.length > 20_000) throw new Error("长正文为空或超过 20000 字符：" + file.pathname);
+    if (!text) throw new Error("长正文为空：" + file.pathname);
     return text;
   };
   return { body: body(""), body_by_locale: Object.freeze(Object.fromEntries(locales.map(locale => [locale, body("." + locale)]))) };

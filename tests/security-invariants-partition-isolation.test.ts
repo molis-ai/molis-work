@@ -892,6 +892,22 @@ test("UPP-21 S-partition-isolation recycling a project, here or by a synced recy
   assert.deepEqual(dueIn(), [here.project_id, synced.project_id].sort());
 });
 
+test("UPP-21 idle sweeps and unrelated stops leave a pending membership read valid", async () => withPartitions(async (home, a, b) => {
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  const assembly = new PartitionPluginAssembly({ home, partitioned: () => true, installation: () => record,
+    members: async () => { reads++; await gate.promise; return [PLUGIN]; },
+    async start() { return { async stop() {} }; } });
+  const waiting = assembly.acquire(PLUGIN, a, "open");
+  await assembly.sweep();
+  await assembly.stopPartition(b);
+  await assembly.stopPlugin(PLUGIN, b);
+  gate.resolve();
+  (await waiting).release();
+  await assembly.close();
+  assert.equal(reads, 1);
+}));
+
 test("UPP-21 batch 107 an instance read as enabled and switched off before it starts never starts; a new instance waits for the old one to finish stopping", async () => withPartitions(async (home, a) => {
   // A use that read the membership before a stop reads it again: the plugin was switched off there in between.
   let enabled = true, release!: () => void;

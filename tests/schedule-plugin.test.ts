@@ -252,6 +252,11 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
   const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
     { subject_kind: "schedule_task", subject_id: "sct-1" }) as { content: string };
   assert.equal(context.content, "每天 09:00 运行（已停用）\n\n把未读按来源归类");
+  task.repeat = "none";
+  task.run_at = "2026-12-14T09:00:00.000Z";
+  const once = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
+    { subject_kind: "schedule_task", subject_id: "sct-1" }) as { content: string };
+  assert.equal(once.content, "单次 2026-12-14T09:00:00.000Z 运行（已停用）\n\n把未读按来源归类");
 });
 
 test("启用 Schedule 后导航出现且没有第二列目录", () => {

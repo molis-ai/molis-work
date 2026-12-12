@@ -24,12 +24,18 @@ async function client(){
     fire(name:string){return this.listeners.get(name)?.();}
   }
   const element=(id:string)=>{if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',innerHTML:'',replaceChildren(){this.textContent='';this.innerHTML='';}});return elements.get(id);};
+  const projects=['a','b'].map(project=>({
+    dataset:{project},attributes:new Map<string,string>(),
+    setAttribute(name:string,value:string){this.attributes.set(name,value);},
+    removeAttribute(name:string){this.attributes.delete(name);},
+  }));
+  element('projects').querySelectorAll=()=>projects;
   element('continuity-words').textContent=readFileSync(new URL('../modules/local-collab/public/locales/en.json',import.meta.url),'utf8');
   let fetcher: (...args:any[])=>unknown=async()=>response({member:null});
   const context=createContext({fillMessage,document:{documentElement:{lang:"en"},getElementById:element,addEventListener(){},activeElement:null},window:{addEventListener(){}},location:{search:''},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
   runInContext(source,context);await new Promise(resolve=>setImmediate(resolve));
   runInContext("session={member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]}",context);
-  return {context,element,localStorage,streams,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
+  return {context,element,projects,localStorage,streams,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};
 }
 
 test('late project and save responses cannot restore private content after logout or access revocation',async()=>{
@@ -48,6 +54,7 @@ test('project switching ignores an earlier response while applying the current r
   const a=c.run("loadProject('a')"),b=c.run("loadProject('b')");
   replies.get('/continuity/api/projects/b')!(response({...projection,project:{...projection.project,id:'b',title:'Current project'}}));await b;
   replies.get('/continuity/api/projects/a')!(response(projection));await a;
+  assert.deepEqual(c.projects.map(button=>button.attributes.get('aria-current')),[undefined,'page']);
   assert.equal(c.element('project-title').textContent,'Current project');assert.equal(c.element('workspace').hidden,false);
 });
 

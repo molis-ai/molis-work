@@ -21,7 +21,7 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
-import { isSkillReadCall, rememberSkillReads } from "./prologue-skill-reads.js";
+import { skillReadCapability, rememberSkillReads } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
 /**
@@ -168,7 +168,7 @@ export interface PrologueStreamState {
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
   offers: AgentRunOffer[];
   /** The catalog reads still under way, by call id, and the Skill bodies the round's reads returned (the catalog's own answers). */
-  skill_read_calls: Set<string>;
+  skill_read_calls: Map<string, string>;
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -199,7 +199,7 @@ export function emptyPrologueStreamState(): PrologueStreamState {
     streaming_at: null,
     turn_changes: [],
     offers: [],
-    skill_read_calls: new Set(),
+    skill_read_calls: new Map(),
     skill_reads: [],
   };
 }
@@ -368,7 +368,8 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   state.material_reads?.start(call.id, call.name, call.input);
-  if (isSkillReadCall(call.name, call.input)) state.skill_read_calls.add(call.id);
+  const capability = skillReadCapability(call.name, call.input);
+  if (capability) state.skill_read_calls.set(call.id, capability);
   state.activity.push({
     call_id: call.id,
     name: call.name,
@@ -391,7 +392,11 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
   if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
-  if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const skill = state.skill_read_calls.get(event.callId);
+  if (skill) {
+    state.skill_read_calls.delete(event.callId);
+    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill, event.text);
+  }
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {

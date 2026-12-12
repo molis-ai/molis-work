@@ -1,8 +1,8 @@
 import { ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRoundSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { AgentRoundSkill, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { agentErrors } from "./errors.js";
 
@@ -31,7 +31,7 @@ const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => o
 
 /** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
 type ResolvedSkill = AgentRoundSkill & {
-  connections?: import("@molis-ai/molis-work-contracts/services/skills").SkillConnectionBinding[];
+  connections?: SkillConnectionBinding[];
   resources?: string[];
 };
 
@@ -113,4 +113,18 @@ async function readCatalog<T>(read: () => Promise<T>): Promise<T> {
     if (error instanceof ActionError && error.code === "actions.cancelled") throw error;
     throw agentErrors.capability_unavailable(`读不了技能目录：${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+/** Keep only identities from a successful catalog result. Never retain content, accounts or private file paths in a receipt. */
+export function skillReadFacts(capability: string, result: unknown): AgentRunSkillRead[] {
+  const rows: AgentRunSkillRead[] = [];
+  const add = (item: AgentRunSkillRead) => {
+    if (item?.ref?.source && typeof item.name === "string") rows.push({ ref: item.ref, name: item.name });
+  };
+  if (capability === skillCatalogActions.readResource.capability_id) add(result as SkillResourceContent);
+  if (capability === skillCatalogActions.readBodies.capability_id) {
+    const results = (result as SkillBodyReadAnswer | null)?.results;
+    if (Array.isArray(results)) for (const item of results) if (item?.ok === true) add(item);
+  }
+  return rows;
 }

@@ -254,7 +254,7 @@ export class SkillCatalog {
       if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
       useSkillConnections(data.connections);
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
-      return { ref, ...resource, encoding, content: bytes.toString(encoding) };
+      return { ...resource, ref, name: skill!.declaration.name, encoding, content: bytes.toString(encoding) };
     });
   }
 

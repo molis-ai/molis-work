@@ -1,3 +1,4 @@
+import { roundReadResults } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -170,4 +171,29 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
   ] as PrologueEvent[];
   for (const event of events) applyRunEvent(state, event, at);
   assert.deepEqual(state.skill_reads, [{ ref: a, name: "Skill a" }, { ref: b, name: "Skill b" }]);
+});
+
+test("SKL-11: resource-only and paged catalog reads record each skill once without its content or accounts", () => {
+  const state = emptyPrologueStreamState(), controller = new AbortController(), paged = roundReadResults(controller.signal, 600);
+  const a = skillOf("a").ref, b = skillOf("b").ref, refused = skillOf("c").ref;
+  const material = "私有資料".repeat(500);
+  const resource = { capability_id: skillCatalogActions.readResource.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const send = (id: string, action: typeof READ, value: object, errorCode?: string) => {
+    const events = [
+      { type: "tool-call", call: { id, name: "read-capability", input: { ...action, input: {} } } },
+      { type: "tool-result", callId: id, name: "read-capability", outcome: "returned", errorCode,
+        text: paged.encode(value, {} as never, { capability_id: action.capability_id, provider: { provider_id: action.provider_id } } as never, {}) },
+    ] as PrologueEvent[];
+    for (const event of events) applyRunEvent(state, event, "2026-11-14T00:00:00.000Z");
+  };
+  send("denied", resource, { ref: refused, name: "C", content: "no" }, "skills.read_refused");
+  send("other", { ...resource, provider_id: "other" }, { ref: refused, name: "C", content: "no" });
+  assert.deepEqual(state.skill_reads, []);
+  send("reference", resource, { ref: a, name: "A", path: "private", content: material });
+  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }]);
+  send("bodies", READ, { results: [{ ref: b, ok: true, name: "B", body: material, connections: [{ label: "private" }] },
+    { ref: refused, ok: false, reason: "over_limit" }] });
+  send("again", resource, { ref: b, name: "B", path: "private", content: "short" });
+  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }, { ref: b, name: "B" }]);
+  controller.abort();
 });

@@ -1,3 +1,5 @@
+import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillReadFacts } from "../round-skills.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -102,7 +104,9 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         await currentAction(client, view);
         await client.check?.(reference, input);
       } });
-      return JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json" });
+      const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
+      return JSON.stringify({ source: "untrusted-action-result", tool: ROUND_TEXT_READER, id, offset: 0, units: text.length, format: "json",
+        ...(reads.length ? { skill_reads: reads } : {}) });
     },
     async read(id: string, offset: number, length: number) {
       signal.throwIfAborted();

@@ -448,7 +448,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 `skills.catalog.list` 默认给界面读当前语言的名称、用法和参数提示。`view: "model"` 取声明原文，保持同一安装、场景、开关和权限。插件在 `ui.locales` 提供 `<prefix>.skill.<skill_id>.name` 以及 `description`、`when-to-use`、`when-not-to-use`、`argument-hint`。请勿按语言打包方法正文。
 
-对模型使用 SDK 的 `skillChoiceRow` 生成目录行。`resources` 保存声明中的完整相对路径，读参考文件时将同一轮的技能引用和选中的路径交给 `skills.resource.read`。点名的技能仍可读它声明的附件，即使这次停用了自动选择。宿主每次核对安装、权限和文件摘要，只列目录不会算使用。
+对模型使用 SDK 的 `skillChoiceRow` 生成目录行。`resources` 保存声明中的完整相对路径，读参考文件时将同一轮的技能引用和选中的路径交给 `skills.resource.read`。点名的技能仍可读它声明的附件，即使这次停用了自动选择。宿主每次核对安装、权限和文件摘要。读取附件与正文都返回同一技能的 `ref` 和 `name`，轮次按首次成功读取的顺序记录，每项只记一次。只列目录、读取失败或续读同一结果不会增加记录。
 
 `skills.body.read` 原样返回作者正文，包括 `~~project tracker` 等已声明的类别占位符。`connections` 在正文之外给出匹配的类别、占位符、可选账号和选择状态。在支持提问的工作中，多账号待选时还会有 `question_id`。账号显示名只作为本轮资料，不能拼回方法或用作授权。自动选择的文本预算同时计算正文与账号资料。
 

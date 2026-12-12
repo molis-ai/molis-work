@@ -241,6 +241,8 @@ export interface SkillResourceReadRequest {
 }
 export interface SkillResourceContent {
   ref: SkillSelection;
+  /** The same declared name as a body read, including when a round reads only this resource. */
+  name: string;
   path: string;
   role: SkillResourceRole;
   media_type: string;
@@ -536,7 +538,7 @@ export const skillCatalogActions = {
   readResource: { capability_id: "skills.resource.read", operation: "query", action: { ...reader,
     title: "读取技能的附带文件", description: "Read a declared reference, script or asset using the exact skill ref and listed path. Verify its digest. Return original text or base64 for other files. Undeclared paths are refused. Reading a script does not run it. Execution still requires the existing permissions and sandbox.",
     input_schema: inputSchemaFor<SkillResourceReadRequest>()(object({ ref: skillSelection, path: resourcePath })),
-    output_schema: object({ ref: SKILL_SELECTION_SCHEMA, path: text, role, media_type: text, bytes: { type: "integer", minimum: 0, maximum: SKILL_RESOURCE_READ_MAX_BYTES },
+    output_schema: object({ ref: SKILL_SELECTION_SCHEMA, name: text, path: text, role, media_type: text, bytes: { type: "integer", minimum: 0, maximum: SKILL_RESOURCE_READ_MAX_BYTES },
       sha256: { type: "string", pattern: "^[0-9a-f]{64}$" }, encoding: { enum: ["utf8", "base64"] }, content: text }) } } as ActionDefinition<SkillResourceReadRequest, SkillResourceContent>,
   setState: { capability_id: "skills.settings.set", operation: "command", action: { ...person,
     title: "设置技能的状态", description: "Set a Skill for this partition (project) or for the person (home). A partition setting overrides the personal setting. Use inherit to clear this layer’s choice.",

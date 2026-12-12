@@ -615,7 +615,7 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
     assert.equal(asked.at(-1)?.instructions, text);
     assert.equal(definitions.prompts.uses(key).length, 3, "a personal copy carries no publisher attribution");
     failAfterDispatch = true;
-    await assert.rejects(service.preview(registered.id, "never store this material in prompt usage"));
+    await assert.rejects(service.preview(registered.id, "never store this material in prompt usage"), { code: "functions.provider_failed" });
     const uses = definitions.prompts.uses(key);
     assert.equal(uses.length, 4);
     assert.equal(new Set(uses.map(use => use.call_id)).size, 4);

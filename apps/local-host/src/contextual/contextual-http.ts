@@ -111,7 +111,7 @@ function wordedActions(ports: ContextualHttpPorts): ContextualActions & { catalo
   const catalog = async (select?: ActionSelection): Promise<Directory> => {
     const views = await actions.discover(select);
     readers ??= ports.textReaders?.() ?? Promise.resolve(new Map());
-    const words = resolveActionLibraryWords(views, { projectReaders: await readers, libraryKeyTitles: false });
+    const words = resolveActionLibraryWords(views, { projectReaders: await readers });
     const hints = new Map<string, string>();
     for (const [view, hint] of words.descriptions) hints.set(actionKey(view.provider.provider_id, view.capability_id), hint);
     if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints };

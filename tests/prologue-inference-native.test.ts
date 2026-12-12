@@ -3,8 +3,8 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/src/agent-definitions/instructions.js";
-import { ASSISTANT_WORK_TITLE } from "../apps/local-host/src/agent-definitions/system-prompts.js";
+import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
+import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -17,9 +17,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js";
-import { fitKey, modelAutomationFit } from "../apps/local-host/src/automation-recommender/fit.js";
-import { scanProjectAutomation } from "../apps/local-host/src/automation-recommender/scan.js";
+import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
+import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
@@ -259,7 +259,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/src/model-provider-checks.js");
+  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-checks.js");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {

@@ -21,13 +21,13 @@ import {
   readContextualJudgment, ruleScores, type JudgmentWording,
 } from "@molis-ai/molis-work-kernel/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { createContextualJudgmentService } from "../apps/local-host/src/contextual/judgment-service.js";
-import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/src/contextual/contextual-http.js";
+import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
+import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
 import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
-import { installHostUiText } from "../apps/local-host/src/ui-text-provider.js";
-import { runWithLocale } from "../apps/local-host/src/web-locale.js";
+import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyToPagesFrozen, freezePagesFocus, pagesFocusPlugin, readPagesFocus, releasePagesFrozen, resolvePagesFrozen,

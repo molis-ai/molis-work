@@ -438,7 +438,7 @@
     "pages.version.pinned-number": "固定版 v{version}",
     "pages.version.previous-block": "比較前 · 第 {index} ブロック",
     "pages.version.previous-title": "変更前のタイトル · {title}",
-    "pages.version.recovered": "前回の成果を復元しました。現在の編集内容はそのまま残っており、必要なら別バージョンとして保存できます。",
+    "pages.version.recovered": "最新の固定版から内容が変わっていないため、新しい版は保存していません。",
     "pages.version.removed": "削除",
     "pages.version.same-block": "比較前 · 第 {before} ブロック / 比較後 · 第 {after} ブロック",
     "pages.version.save": "固定版として保存",

@@ -109,7 +109,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
         const version: PluginFixedVersion = { version_uuid: versionUuid, object_kind: input.object_kind, object_id: input.object_id,
           ordinal: writer.nextOrdinal(input.object_kind, input.object_id), source_revision: input.source_revision ?? null,
           artifact_type_id: input.artifact_type_id, schema_version: input.schema_version, title: input.title, media_type: mediaType,
-          sha256, size: bytes.byteLength, fixed_at: new Date().toISOString(), withdrawn_at: null };
+          sha256, size: bytes.byteLength, fixed_at: new Date().toISOString(), fixed_by: caller.audit_actor_id ?? caller.actor_id, withdrawn_at: null };
         writer.insert(version);
         return { version, created: true };
       }));

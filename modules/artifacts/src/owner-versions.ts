@@ -19,8 +19,6 @@ export interface OwnerVersionIndexInput {
   readonly project_id: string;
   readonly owner_plugin_id: string;
   readonly owner_binding_signature: string;
-  /** Who the version is recorded as made by in the 成果库: the caller of the pin, or the person for a rebuild. */
-  readonly actor_id: string;
   readonly version: PluginFixedVersion;
 }
 
@@ -28,13 +26,14 @@ export interface OwnerVersionIndexInput {
 export function ownerVersionRegistration(input: OwnerVersionIndexInput): RegisterArtifactVersionInput {
   const version = input.version;
   return {
-    project_id: input.project_id, actor_id: input.actor_id, version_uuid: version.version_uuid,
+    project_id: input.project_id, actor_id: version.fixed_by, version_uuid: version.version_uuid,
     artifact_id: ownerLineId(input.owner_plugin_id, version.object_kind, version.object_id), version: version.ordinal,
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
     producer: { plugin_id: input.owner_plugin_id, binding_signature: input.owner_binding_signature },
     content: { kind: "reference", content_ref: version.version_uuid, digest: `sha256:${version.sha256}`, size_bytes: version.size },
     origin: { kind: "pinned", subject: { kind: version.object_kind, id: version.object_id }, revision: version.source_revision ?? version.sha256 },
-    title: version.title, media_type: version.media_type, supersedes_version: null,
+    // The 成果库 lists by title and refuses none; an owner that gave none is listed by its object.
+    title: version.title.trim() || version.object_id, media_type: version.media_type, supersedes_version: null,
   };
 }
 

@@ -181,7 +181,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
         // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
         registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
-          owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, actor_id: fixedVersionAuthor(context) ?? options.actor_id, version })); } }) : undefined,
+          owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
       ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).

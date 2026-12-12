@@ -104,7 +104,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       refreshKeptVersions: () => refreshKeptVersionIndex({ home, projectId: runtime.project_id, manifests: effectivePluginManifests(runtime.project_id, home),
-        artifacts: runtime.artifacts.commands, actorId: LOCAL_PERSON_ACTOR_ID }),
+        artifacts: runtime.artifacts.commands }),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,
       // The owner's preview, with the caller's own authority; a version the caller may not read through it has no text here.

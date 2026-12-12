@@ -22,6 +22,8 @@ export interface PluginFixedVersion {
   readonly sha256: string;
   readonly size: number;
   readonly fixed_at: string;
+  /** Who fixed it: the person, or the agent, workflow or outside client that did. Who it belongs to is always the Home's person. */
+  readonly fixed_by: string;
   /** When the version was withdrawn (batch 111 PR 3); its bytes stay readable only where a grant is left. */
   readonly withdrawn_at: string | null;
 }

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS ${FIXED_VERSIONS_TABLE} (
   sha256 TEXT NOT NULL,
   size INTEGER NOT NULL CHECK (size >= 0),
   fixed_at TEXT NOT NULL,
+  fixed_by TEXT NOT NULL,
   withdrawn_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ${FIXED_VERSIONS_TABLE}_object ON ${FIXED_VERSIONS_TABLE}(object_kind, object_id, ordinal DESC, version_uuid);
@@ -36,14 +37,14 @@ export interface FixedVersionsDatabase {
   };
 }
 
-const COLUMNS = "version_uuid, object_kind, object_id, ordinal, source_revision, artifact_type_id, schema_version, title, media_type, sha256, size, fixed_at, withdrawn_at";
+const COLUMNS = "version_uuid, object_kind, object_id, ordinal, source_revision, artifact_type_id, schema_version, title, media_type, sha256, size, fixed_at, fixed_by, withdrawn_at";
 
 export function fixedVersionOf(row: Record<string, unknown>): PluginFixedVersion {
   return {
     version_uuid: String(row.version_uuid), object_kind: String(row.object_kind), object_id: String(row.object_id), ordinal: Number(row.ordinal),
     source_revision: row.source_revision === null || row.source_revision === undefined ? null : String(row.source_revision),
     artifact_type_id: String(row.artifact_type_id), schema_version: Number(row.schema_version), title: String(row.title),
-    media_type: String(row.media_type), sha256: String(row.sha256), size: Number(row.size), fixed_at: String(row.fixed_at),
+    media_type: String(row.media_type), sha256: String(row.sha256), size: Number(row.size), fixed_at: String(row.fixed_at), fixed_by: String(row.fixed_by),
     withdrawn_at: row.withdrawn_at === null || row.withdrawn_at === undefined ? null : String(row.withdrawn_at),
   };
 }
@@ -69,9 +70,9 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
       return Number(row?.ordinal ?? 0) + 1;
     },
     insert(version: PluginFixedVersion): void {
-      db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      db.prepare(`INSERT INTO ${FIXED_VERSIONS_TABLE} (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         version.version_uuid, version.object_kind, version.object_id, version.ordinal, version.source_revision, version.artifact_type_id,
-        version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.withdrawn_at);
+        version.schema_version, version.title, version.media_type, version.sha256, version.size, version.fixed_at, version.fixed_by, version.withdrawn_at);
     },
     /** All versions in a stable order, a page at a time: what the 成果库 rebuilds its index from. */
     page(after: string | null, limit: number): PluginFixedVersion[] {

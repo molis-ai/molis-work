@@ -418,7 +418,7 @@
     "pages.version.pinned-number": "固定版本 v{version}",
     "pages.version.previous-block": "对比前第 {index} 段",
     "pages.version.previous-title": "改前标题 · {title}",
-    "pages.version.recovered": "已恢复上次成果；当前编辑内容已保留，需要时可再存一版。",
+    "pages.version.recovered": "内容没有变化，仍是最新的那一版；没有再存一份。",
     "pages.version.removed": "删除",
     "pages.version.same-block": "对比前第 {before} 段 · 对比后第 {after} 段",
     "pages.version.save": "存为固定版本",

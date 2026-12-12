@@ -21,15 +21,13 @@ export function refreshKeptVersionIndex(input: {
   /** The plugins in effect in the project. */
   readonly manifests: readonly PluginManifest[];
   readonly artifacts: ArtifactsCommandApi;
-  /** Who a version the index adds is recorded as made by: the person whose Home it is. */
-  readonly actorId: string;
 }): void {
   const answered = new Set<string>();
   for (const manifest of input.manifests) {
     if (!(manifest.artifacts?.produces?.length) || !manifest.databases?.partition) continue;
     answered.add(manifest.plugin_uuid);
     input.artifacts.reconcileOwnerVersions(input.projectId, { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid },
-      ownerAnswer(input.home, input.projectId, manifest.plugin_uuid, input.actorId));
+      ownerAnswer(input.home, input.projectId, manifest.plugin_uuid));
   }
   for (const owner of input.artifacts.keptVersionOwners(input.projectId)) {
     if (answered.has(owner)) continue;
@@ -37,7 +35,7 @@ export function refreshKeptVersionIndex(input: {
   }
 }
 
-function ownerAnswer(home: string, projectId: string, pluginId: string, actorId: string): KeptVersionsAnswer {
+function ownerAnswer(home: string, projectId: string, pluginId: string): KeptVersionsAnswer {
   let file: string;
   try {
     const scope = partitionPluginScope(home, projectId, pluginId, pluginId);
@@ -46,15 +44,15 @@ function ownerAnswer(home: string, projectId: string, pluginId: string, actorId:
   let stat: ReturnType<typeof lstatSync>;
   try { stat = lstatSync(file); }
   // No library yet: the owner was never used here, so it keeps no version here.
-  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? { versions: [], actor_id: actorId } : { unavailable: true, reason: "owner_unreadable" }; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? { versions: [] } : { unavailable: true, reason: "owner_unreadable" }; }
   if (stat.isSymbolicLink() || !stat.isFile()) return { unavailable: true, reason: "owner_unreadable" };
   let db: ReturnType<typeof openHomeSqliteFile>;
   try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { return { unavailable: true, reason: "owner_unreadable" }; }
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE)) return { versions: [], actor_id: actorId };
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(FIXED_VERSIONS_TABLE)) return { versions: [] };
     const rows = fixedVersionRows(db as unknown as FixedVersionsDatabase), versions: PluginFixedVersion[] = [];
     for (let page = rows.page(null, PAGE); page.length; page = page.length < PAGE ? [] : rows.page(page.at(-1)!.version_uuid, PAGE)) versions.push(...page);
-    return { versions, actor_id: actorId };
+    return { versions };
   } catch { return { unavailable: true, reason: "owner_unreadable" }; }
   finally { db.close(); }
 }

@@ -5,6 +5,7 @@ import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, type PagesRecord
 import { pagesContentOf, type PagesFixedContent } from "./fixed-content.js";
 import { PAGES_SUBJECT_KIND } from "./actions.js";
 import { normalizeGoalId, type PagesStores } from "./store.js";
+import { pagesDisplayTitle } from "./presentation.js";
 
 export interface PagesPinResult {
   readonly document: PagesRecord;
@@ -28,7 +29,7 @@ export async function promotePagesDocument(stores: PagesStores, fixed: PluginFix
     : stores.read(store => store.get(id));
   const content: PagesFixedContent = { title: current.title, body: current.body };
   const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
-    schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: current.title, content: { json: content }, source_revision: String(current.version) });
+    schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: pagesDisplayTitle(current), content: { json: content }, source_revision: String(current.version) });
   return { document: { ...current, fixed_ordinal: pinned.version.ordinal }, artifact: { version_uuid: pinned.version.version_uuid },
     ordinal: pinned.version.ordinal, recovered: !pinned.created };
 }

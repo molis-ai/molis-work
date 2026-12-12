@@ -442,7 +442,7 @@
     "pages.version.pinned-number": "Saved version v{version}",
     "pages.version.previous-block": "Before · Block {index}",
     "pages.version.previous-title": "Before · {title}",
-    "pages.version.recovered": "Previous save recovered. Your current edits are safe and can be saved as another version.",
+    "pages.version.recovered": "Nothing has changed since the latest fixed version, so no new one was saved.",
     "pages.version.removed": "Removed",
     "pages.version.same-block": "Before · Block {before} / After · Block {after}",
     "pages.version.save": "Save as fixed version",

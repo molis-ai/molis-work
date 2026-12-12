@@ -138,8 +138,7 @@ export class ArtifactsService<
       const kept = new Set(this.#repository.listOwnerKept(projectId, owner.plugin_id).map(row => row.version_uuid));
       for (const { version, rank } of [...wanted.values()].sort((a, b) => a.rank - b.rank)) {
         if (kept.has(version.version_uuid)) continue;
-        const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature,
-          actor_id: answer.actor_id, version }), version: rank };
+        const registration = { ...ownerVersionRegistration({ project_id: projectId, owner_plugin_id: owner.plugin_id, owner_binding_signature: owner.binding_signature, version }), version: rank };
         const normalized = declaredOnly(normalizeRegistration<R>(registration as unknown as Parameters<FixedVersionCommandApi<R, I>["registerVersion"]>[0],
           { library: this.#repository.tables.library, readOwner: (stored, scope) => this.#repository.readOwner(stored, scope) }), this.options.declared, this.kind);
         // Another version already holds this ordinal on the line (it moved there, or the owner renumbered): it goes, the owner's answer stands.

@@ -1,5 +1,8 @@
 import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createProbePlugin, PROBE_PROJECT_PLUGIN_ID, probeManifest } from "./index.js";
+import { PROBE_PROJECT_PLUGIN_ID } from "./actions.js";
+import { probeManifest } from "./manifest.js";
+import { createProbePlugin, page } from "./plugin.js";
+import showNotes from "./client.js";
 
 /**
  * The probe's catalog entry, read by `node scripts/generate-plugin-registry.mjs` once its test copies the package into
@@ -16,5 +19,7 @@ export const registration: PluginRegistration = {
 export const workbench: BuiltinPluginWorkbench = {
   project_plugin_id: PROBE_PROJECT_PLUGIN_ID,
   order: 900,
-  contributions: [],
+  contributions: [page],
+  stylesheet: ".probe-notes { white-space: pre-wrap; }",
+  clientFactory: showNotes.toString(),
 };

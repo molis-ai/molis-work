@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FeedApplication } from "./application.js";
 import { captureFeedRules, feedCaptureFailure } from "./out-rules.js";
@@ -92,21 +92,20 @@ export function createFeedWriter(
     bindings: readonly ActionHandlerBinding[],
     afterCommit?: (capabilityId: string) => void,
   ): ActionHandlerBinding[] => {
-    const commands = new Map(definitions.filter(definition => definition.operation === "command").map(definition => [definition.capability_id, definition]));
+    const commands = new Set(definitions.filter(definition => definition.operation === "command").map(definition => `${definition.capability_id}`));
     return bindings.map(binding => {
-      const command = commands.get(binding.capability_id);
-      if (!command) return { ...binding };
+      if (!commands.has(`${binding.capability_id}`)) return { ...binding };
       if (binding.handle instanceof AsyncFunction) {
         throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`);
       }
-      return bindActionHandler(command, async (input, caller) => {
+      return { ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => {
         let started: unknown;
         await commit(caller, () => {
           started = binding.handle(caller, input);
           if (isThenable(started)) started.then(undefined, () => {});
         }, afterCommit ? () => afterCommit(binding.capability_id) : undefined);
         return await started;
-      }, binding);
+      } };
     });
   };
   return { commit, commitAs, writing };

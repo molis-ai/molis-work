@@ -252,7 +252,7 @@ export function createFeedPlugin(): PluginDefinition {
         return bindActionHandler(definition, (input, caller) => {
           const source = feed.sources.get(projectId, input.source_id);
           return Promise.resolve(binding.handle(caller, input)).then(async result => { if (connectorSlotOf(source) !== null) await releaseRuntimeAccount(connections, source); return result; });
-        });
+        }, binding);
       }),
       ...createFeedItemHandlers(feed, projectId, { inboxActive: itemId => feed.listInboxEntries(projectId)
         .some(entry => entry.subject_type === "feed_item" && entry.subject_id === itemId && (entry.status === "open" || entry.status === "in_progress")),

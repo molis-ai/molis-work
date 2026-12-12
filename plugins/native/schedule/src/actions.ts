@@ -179,7 +179,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   const project = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致");
   };
-  const bindSchedule = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
     bindActionHandler(definition, async (input, caller) => {
       // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
       try {
@@ -206,10 +206,10 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
   };
   return [
     // With a subject, the list is that object's tasks (a plugin showing its object's review); they are few, so they come whole.
-    bindSchedule(scheduleActions.list, input => input.subject
+    bind(scheduleActions.list, input => input.subject
       ? { jobs: [], tasks: [...ports.listTasks(input.subject)], operations: [], next_cursor: null, alarm_total: 0 }
       : listPage(ports, input)),
-    bindSchedule(scheduleActions.reminders, input => {
+    bind(scheduleActions.reminders, input => {
       const size = pageSize(input), after = cursorKey(input);
       const reminders = ports.listJobs().filter(job => job.reminder).sort((a, b) => compareKeys(jobKey(a), jobKey(b), JOB_ORDER))
         .filter(job => !after || compareKeys(jobKey(job), after, JOB_ORDER) > 0).slice(0, size + 1);
@@ -217,29 +217,29 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
       return { reminders: page.items.map(job => ({ job_id: job.job_id, text: job.reminder!.text, plugin_id: job.reminder!.plugin_id, plugin_title: job.reminder!.plugin_title,
         next_due_at: job.next_due_at, enabled: job.enabled, skipped: job.reminder!.skipped })), next_cursor: page.next_cursor };
     }),
-    bindSchedule(scheduleActions.readiness, () => {
+    bind(scheduleActions.readiness, () => {
       if (!ports.readiness) throw new ActionError("actions.unredeemed", "当前宿主未提供定时任务就绪检查");
       return ports.readiness();
     }),
-    bindSchedule(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
-    bindSchedule(scheduleActions.updateTask, input => {
+    bind(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
+    bind(scheduleActions.updateTask, input => {
       const current = ports.getTask(input.task_id);
       if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
-    bindSchedule(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
-    bindSchedule(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
-    bindSchedule(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
-    bindSchedule(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
-    bindSchedule(scheduleActions.rescheduleReminder, input => {
+    bind(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),
+    bind(scheduleActions.setTaskEnabled, input => ({ task: ports.setTaskEnabled(input.task_id, input.enabled) })),
+    bind(scheduleActions.openTask, input => ({ task: ports.openTask(input.task_id) })),
+    bind(scheduleActions.setJobEnabled, input => ({ job: ports.setEnabled(input.job_id, input.enabled) })),
+    bind(scheduleActions.rescheduleReminder, input => {
       if (!ports.rescheduleReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒重新定时入口");
       return { job: ports.rescheduleReminder(input) };
     }),
-    bindSchedule(scheduleActions.deleteReminder, input => {
+    bind(scheduleActions.deleteReminder, input => {
       if (!ports.deleteReminder) throw new ActionError("actions.unredeemed", "当前宿主未提供提醒删除入口");
       return ports.deleteReminder(input);
     }),
-    bindSchedule(scheduleActions.recoverOperation, input => {
+    bind(scheduleActions.recoverOperation, input => {
       if (!ports.recoverOperation) throw new ActionError("actions.unredeemed", "当前宿主未提供定时操作恢复入口");
       return { operation: ports.recoverOperation(input) };
     }),

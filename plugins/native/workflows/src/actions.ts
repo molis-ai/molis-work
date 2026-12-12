@@ -177,7 +177,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     // caller's permissions and exact grants still bound every nested call.
     return ports.content(caller);
   };
-  const bindWorkflow = <I, O>(definition: ActionDefinition<I, O>,
+  const bind = <I, O>(definition: ActionDefinition<I, O>,
     handle: (input: I, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => Promise<O>,
     runId?: (input: I) => string) => bindActionHandler(definition, async (input, caller) => {
       const run = runId ? runs.acquire(runId(input), caller) : null;
@@ -262,35 +262,35 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return { instance: await markUndo(caller, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step) };
   };
   return [
-    bindWorkflow(workflowsActions.list, async (input, content, _caller, reach) => {
+    bind(workflowsActions.list, async (input, content, _caller, reach) => {
       const page = ports.read(store => store.listPage(input));
       return { items: await Promise.all(page.items.map(row => describe(content, row, reach))), next_cursor: page.next_cursor,
         stations: await content.stations(), ai_available: ports.textModel().available };
     }),
-    bindWorkflow(workflowsActions.get, async (input, content, _caller, reach) => {
+    bind(workflowsActions.get, async (input, content, _caller, reach) => {
       const row = ports.read(store => store.get(input.id));
       return { workflow: await describe(content, row, reach), ai_available: ports.textModel().available };
     }),
-    bindWorkflow(workflowsActions.instances, async input => ports.read(store => store.instancesPage(input.id, input))),
-    bindWorkflow(workflowsActions.create, async (input, content, caller, reach) => {
+    bind(workflowsActions.instances, async input => ports.read(store => store.instancesPage(input.id, input))),
+    bind(workflowsActions.create, async (input, content, caller, reach) => {
       const chainValue = await validChain(content, input.chain, reach);
       return { workflow: await commit(caller, store => store.create({ title: input.title ?? "", chain: chainValue })) };
     }),
-    bindWorkflow(workflowsActions.update, async (input, content, caller, reach) => {
+    bind(workflowsActions.update, async (input, content, caller, reach) => {
       const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
       return { workflow: await commit(caller, store => store.update(input.id, { revision: input.revision, title: input.title, chain: chainValue })) };
     }),
-    bindWorkflow(workflowsActions.delete, async (input, _content, caller) => {
+    bind(workflowsActions.delete, async (input, _content, caller) => {
       await commit(caller, store => store.delete(input.id));
       return { ok: true as const };
     }),
-    bindWorkflow(workflowsActions.stationItems, async (input, content, caller) => {
+    bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin);
       if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
       const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
       return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
     }),
-    bindWorkflow(workflowsActions.start, async (input, content, caller, reach) => {
+    bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));
       const current = { ...stored, ...await validChain(content, stored, reach) };
       if (current.stations.length < 2) throw workflowsErrors.invalid("流程至少要有两站才能开始");
@@ -307,11 +307,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       }
       return { instance: await commit(caller, store => store.startInstance(current, item)) };
     }),
-    bindWorkflow(workflowsActions.instance, async (input, content, _caller, reach) => {
+    bind(workflowsActions.instance, async (input, content, _caller, reach) => {
       const { current, title } = ports.read(store => { const current = live(store, input.id); return { current, title: workflowTitle(store, current) }; });
       return { instance: { ...current, chain: await describe(content, current.chain, reach) }, workflow_title: title, ai_available: ports.textModel().available };
     }),
-    bindWorkflow(workflowsActions.preview, async (input, content) => {
+    bind(workflowsActions.preview, async (input, content) => {
       const current = ports.read(store => live(store, input.id));
       const from = handoffIndex(current, input.from);
       const link = current.chain.links[from]!;
@@ -319,11 +319,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const handed = await readStep(content, current, from);
       return { from, link, readiness, input: handed, output: link.kind === "function" && readiness.ready ? applyFunctionRule(link, handed) : null };
     }),
-    bindWorkflow(workflowsActions.continue, continuation, input => input.id),
+    bind(workflowsActions.continue, continuation, input => input.id),
     // BP workflows retry stopped station: the judgment's stop wrote nothing more (C-09); this is a new call the person starts. It sets the run
     // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」: the
     // same judgment, run again with the caller's own reach, and the same run controls, so 「结束」 still cancels it.
-    bindWorkflow(workflowsActions.retry, async (input, content, caller, reach, original) => {
+    bind(workflowsActions.retry, async (input, content, caller, reach, original) => {
       const reopened = await commit(original, store => {
         store.assertExecutableInstance(input.id);
         const current = live(store, input.id);
@@ -332,15 +332,15 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       });
       return continuation({ id: input.id, from: reopened.current, updated_at: reopened.updated_at }, content, caller, reach, original);
     }, input => input.id),
-    bindWorkflow(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
-    bindWorkflow(workflowsActions.stop, async (input, _content, caller) => {
+    bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
+    bind(workflowsActions.stop, async (input, _content, caller) => {
       return { instance: await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; }) };
     }),
     // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is
     // found and checked again now, and the owner decides whether it still applies. A second call while one runs (another tab, the assistant
     // at the same time) gets that one's outcome and sends nothing — only once this caller itself may still send that undo: not stopped,
     // not revoked, and its own reach passes the owner's undo command. A caller that may not is refused here and writes nothing.
-    bindWorkflow(workflowsActions.undoStep, async (input, _content, caller, reach) => {
+    bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
       const claim = `${input.id}:${input.step}`;
       const checked = await mayUndo(input, caller, reach);
       const running = undoing.get(claim);
@@ -350,9 +350,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return undo.finally(() => undoing.delete(claim));
     }),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
-    bindWorkflow(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
+    bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
       ...choicePage(workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), input, choiceKey, CHOICE_KEY_TYPES), fields: WORKFLOW_PAYLOAD_FIELDS })),
-    bindWorkflow(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
+    bind(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
     ...createWorkflowsSearchHandlers(projectId, ports.read),
   ];
 }

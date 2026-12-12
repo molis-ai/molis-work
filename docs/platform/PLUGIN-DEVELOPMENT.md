@@ -91,6 +91,34 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
 
+<a id="workbench-directory"></a>
+## 主页面和可选目录
+
+先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。
+
+如果人需要从别处直达「草稿」，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加目录表面。下面是一个文章插件的两个片段。换成插件自己的表面 ID 和稳定集合键。
+
+```ts
+surfaces: [
+  { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+  { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
+]
+```
+
+渲染 `index` 时复用已有查询，只取导航行所需的数据。`navigator` 声明和静态 HTML 都不会自动绑定点击。在[页面客户端](../../packages/contracts/src/platform/ui.ts)中分别处理集合行和支持独立标签的对象行。
+
+```ts
+// 点「草稿」。主页面需要能定位 drafts。
+host.openView({ surface: "workbench", id: "drafts", intent: "open" })
+
+// 点一篇能独立打开的文章。用原件 ID 定位。
+host.openItem("workbench", article.id, article.title)
+```
+
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。内置、创作台生成与外装插件共用这条路径。目录、`artifacts.produces`、`push.kinds` 分别表达导航、成果和发布能力，彼此不推导。
+
+[全局目录与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)由 `91B-1`、`111-3a` 后续交付。插件只提供本组内容，不需要自建全局侧栏或操作父页面。
+
 ## 成果类型声明
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（成果库只收人要留存、引用的固定版本，见 [Artifacts 模块](../modules/artifacts.md)）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `pack` 与 `create`、Runtime 的安装与内容替换、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。

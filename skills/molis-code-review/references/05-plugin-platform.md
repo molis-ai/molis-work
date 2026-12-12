@@ -41,7 +41,9 @@
 3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`、`promote_target`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现。
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。
 5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `background.wakeups` + `services.due.register` / `onDue`（核查 `Schedule` 已收口为纯后台触发器，人用日历归 `Jelly`、待办归 `Todo`）；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
-6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `ui.views[].stage_layout`（`focus`/`split`）、`accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
+6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
+   - 触及[插件目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)时，关闭目录走一次主路径。打开后从集合或独立对象行验证真实落点、重复打开与返回焦点。内置和外装共用宿主接口。排查按插件名分支、重复索引、强制详情头或把目录当发布资格的代码。
+   - 评审 [91B-1 和 111-3a](../../../specs/product-experience-polish/spec.md#workbench-directory) 对应改动时，再验默认关闭、展开组不换正文、切正文不改发布草稿、分屏和窄窗恢复。切空间或撤权后，旧响应不能覆盖新选择，未选项目不能读取新版。
 7. **精准失效刷新与实时回放（`S15`）**：逐条追踪 `/api/events` SSE 投递与断线重连回放——核查是否按接收端当前会话、账号、启用源与分区授权逐帧校验；某个挂起的 `subject` 读取器是否绝不阻塞其他插件安装；已删除条目在回放时是否干净退化为分区级全主题提示而不泄露已删 ID；撤权会话或宿主重启旧 UUID 是否只收到零正文的重置信号；未知刷新主题在作者校验期报精确诊断而不阻断合法主题运行。
 
 ## 4. 插件创作台（Plugin Studio）专项核查

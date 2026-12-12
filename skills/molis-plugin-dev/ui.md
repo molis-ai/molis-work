@@ -8,6 +8,12 @@ Start with one real record and the task it supports. A reader can open an articl
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
+## Optional directory
+
+Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for navigation where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.
+
+For a shortcut to a collection, add a `workbench.directory` surface to the registered UI contribution. Render a small projection of the same records. Bind a collection row to `host.openView` with `intent: "open"` and a supported independent item to `host.openItem` with its stable ID. Let the host choose the pane. Directory, artifact and publishing declarations are independent. See the [two handlers](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory).
+
 ## Object presentation
 
 Use this only when another surface needs to show a plugin-owned object.

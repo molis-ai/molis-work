@@ -17,6 +17,8 @@
 1. 个人空间里的「用于项目」和「复制到项目」都收成「发布给项目」。入口在 `111-3a` 换掉；某个插件接上发布之前，它的旧入口先留着。不支持发布的内容以后只能移动到项目。移动、项目之间的复制不变。
 2. 发布新版时，确认框默认勾选所有正在引用它的项目，可以逐个取消。没勾的项目看不到提示，也读不到新版。
 
+[工作台交互与验收](../product-experience-polish/spec.md#workbench-directory)于 2026-12-12 确认。个人空间右栏「发布」，项目右栏「引用」。首发从空选择开始。新版只带入仍有资格的引用项目，多份取交集，取消后本次不自动勾回。全局目录独立开关。
+
 ## 2. 固定版本
 
 「固定为成果」和「发布给项目」用同一种固定版本，只做一套。
@@ -118,7 +120,7 @@
 | 1. 存放处 | 按编号存取正文、`BlobHandle`、`asset:read:` 分支；接上项目删除和 Home 备份 | 无，只新增 |
 | 2. 固定版本 | SDK 的 `fixed_versions`、插件可用的存取服务、成果库登记引用并能重建、同步附件；Pages 换过去 | Pages 行上的 `artifact_id`、`artifact_version`、`publication_pending_json`，以及写回源行的代码 |
 | 3. 发布与引用 | 两张新表、发布到撤回的全部操作、助理代推的窄口；Pages 和一个外装测试插件跑通 | 旧 `push.kinds` 字段和校验；移动、复制仍用的读出与放入类型改名归到 `molis.placement.*` |
-| 4. 各插件（`111-2`） | 每个插件一个小 PR。PPT、Form、Dataset 改现有动作；其余 10 个补齐动作 | 各插件自己的旧固定写法 |
+| 4. 各插件（`111-2`） | 按插件分别提交，在 [#3120](https://github.com/molis-ai/molis-work/pull/3120) 集成验证。PPT、Form、Dataset 改现有动作；其余 10 个补齐动作 | 各插件自己的旧固定写法 |
 | 5. 其余写入方 | Coding 执行报告、本人导入的文件改用新存放处 | 各自的旧写入 |
 | 6. 删旧 | 最后一个写入方换完后收尾 | `PluginArtifactClient` 的 `publish`、`head`、`readOwn`，`PluginArtifactWriter`、`ArtifactLineHead`、`nextPinnedVersion`，成果表里的正文列 |
 

@@ -181,14 +181,14 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 评测结果与弱效分级治理（已与 `115-13` 解耦，决定 76/86） | A | 是 | C3 |
 | [91-0a](batches/91.md#batch-91-item-0a) | 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口 | D | 否 | — |
 | [91-0b](batches/91.md#batch-91-item-0b) | 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 共享底座 + 组件板 93 节 + 设置页 30 页收口 | D | 是 | C1、E |
-| [91-0c](batches/91.md#batch-91-item-0c) | 平台统一「列表—详情」标准容器、退役插件 `workbench.directory`／`DIRECT_WORK_SURFACE_IDS`、共享样式公共 `mw-*` 去插件名与顶部标签组联动底座 | D | 是 | C1、E |
+| [91-0c](batches/91.md#batch-91-item-0c) | 可选列表组件与接入指引，目录转 91B-1，发布引用转 111-3a | D | 是 | C1、E |
 | [91-1](batches/91.md#batch-91-item-1) | Design System 流式、布局与行为反馈统一底座（随 `91-0b` 提前交付） | D | 是 | C1 |
 | [91-2](batches/91.md#batch-91-item-2) | 平台运行流合同、Prologue 与 Agent Host 热路径减负 | C2 | 是 | C1、D |
 | [91-3](batches/91.md#batch-91-item-3) | 个人助理 SSE 增量流与对话流精修 | A | 是 | D |
 | [91-4](batches/91.md#batch-91-item-4) | Coding SSE 增量流、回滚稳态与过程精修 | B | 是 | C1、D |
 | [91-5](batches/91.md#batch-91-item-5) | 后续开发指引与插件创作台规范同步更新（拆入 `91-0a` 先行落地 + `91-0b` 实装校准） | D | 是 | E |
 | [91B-0](batches/91b.md#batch-91b-item-0) | 工作台管道与 `C-10` 隔离补口、清退 `?workbenchPane=` 与双 `rAF` 叠层、4→1 非插件表面、唯一统一侧栏槽与 `CharacterMembers` 清理 | D | 是 | C1、C3 |
-| [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）视觉打磨与决定 63 令牌（创作台表面并入 114-2；5→1 审批与 3→1 恢复卡归 121-2） | D | 是 | C3、F |
+| [91B-1](batches/91b.md#batch-91b-item-1) | 全局目录、入口、账号、市场、侧栏四视图、IM、4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）视觉打磨与决定 63 令牌（创作台表面并入 114-2；5→1 审批与 3→1 恢复卡归 121-2） | D | 是 | C3、F |
 | [91B-2](batches/91b.md#batch-91b-item-2) | 工作主干 9 插件 + 3 个统一连接器驱动全面打磨 | E | 是 | D |
 | [91B-3](batches/91b.md#batch-91b-item-3) | 创作数据 5 + 收集知识 3 + 研发工具（Git/Diff）全面打磨 | E | 是 | B、D |
 | [91B-4](batches/91b.md#batch-91b-item-4) | 全站轻动效收口与轻量确定性底线防回归守卫（`form`/`coding` CSS 已前移至各自小 PR，波尾纯静态门禁与黄金 E2E，决定 86） | 不归轨道 | 否 | B、D、E |
@@ -240,8 +240,8 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [110-2](batches/110.md#batch-110-item-2) | 同步收敛（Clean v1）、分区启用清单独立同步（V4）与零唤醒发现 | G | 是 | C1、C3 |
 | [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫（独立并行小 PR，决定 86） | C1 | 是 | — |
 | [111-1](batches/111.md#batch-111-item-1) | 发布与引用式推送引擎（决定 72） | C3 | 是 | C1、G |
-| [111-2](batches/111.md#batch-111-item-2) | 13 个剩余有业务对象插件按单插件独立小 PR 完成 `push` 声明（U8）与沙箱支持（决定 86） | E | 是 | C1 |
-| [111-3](batches/111.md#batch-111-item-3) | 工作台界面定样落地、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
+| [111-2](batches/111.md#batch-111-item-2) | 复用 Pages，另 13 个业务插件分插件提交 `push` 声明（U8）与沙箱支持，#3120 集成验证 | E | 是 | C1 |
+| [111-3](batches/111.md#batch-111-item-3) | 工作台空间、右栏发布和项目引用、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
 | [112-1](batches/112.md#batch-112-item-1) | 彻底删除 `jelly-whisper` 与 626 MB 模型链、更名 `molis-material` 补日文 OCR | F | 是 | C1、E |
 | [112-2](batches/112.md#batch-112-item-2) | Jelly 瘦身为 4 张关系表（日历＋极简随手记）并清退私有 AI | E | 是 | C1、D |
 | [SRV-2-A](batches/srv-2.md#srv-2-item-1) | Rust/WASM 同步传输核心、Outbox、大附件续传与冲突双留底座（单主人 Sync-Host 链首棒） | G | 是 | C1 |

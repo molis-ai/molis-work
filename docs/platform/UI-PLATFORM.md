@@ -21,7 +21,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 项目首页是每人一份的块排法（第 113 批首页第一刀）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（新装插件默认排到最后并显示，可在「调整」里隐藏）、本人写的文字块。顶部「调整」里排顺序、隐藏或显示、换行或卡片、定先显示几条、加文字，改了立即生效，有撤销与「恢复默认」；排法存在项目库、每人一行，经 `surfaces.home-layout.*` 读写，只同步到本人自己的设备。
 
-全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。插件目录属于工作面内部。底栏与输入归属见下节。
+全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。可选目录由 UI 贡献的 [`workbench.directory`](PLUGIN-DEVELOPMENT.md#workbench-directory) 提供，主页面布局由插件选择。[工作台分组与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)按 `91B-1`、`111-3a` 计划交付。底栏与输入归属见下节。
 
 ### 底栏与统一输入（页面全局）
 

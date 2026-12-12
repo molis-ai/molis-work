@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { publishingTargets, type PublishingDatabase } from "@molis-ai/molis-work-service-placement";
 import { LocalProjectDatabase } from "./project-database.js";
 
@@ -22,3 +23,12 @@ export function recordedPublishing(home: string, partitionId: string, assetUuid:
   return withPartitionLibrary(home, PERSONAL_SPACE_PROJECT_ID, false, db => publishingTargets(db).get(partitionId, assetUuid)?.state);
 }
 
+
+/** What another of the person's devices recorded has arrived in one partition: the Host that holds the Home carries it out and refreshes. */
+const arrivals = new Map<string, Set<(partitionId: string) => void>>();
+export function publishingArrived(home: string, partitionId: string): void { for (const heard of arrivals.get(resolveHomeDirectory(home)) ?? []) heard(partitionId); }
+export function onPublishingArrived(home: string, heard: (partitionId: string) => void): () => void {
+  const key = resolveHomeDirectory(home), listeners = arrivals.get(key) ?? new Set();
+  arrivals.set(key, listeners.add(heard));
+  return () => { listeners.delete(heard); if (!listeners.size) arrivals.delete(key); };
+}

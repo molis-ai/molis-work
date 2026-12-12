@@ -442,6 +442,8 @@ export class MolisWorkLocalHost {
         open: async project => { const value = reference(project); await this.withProject(value, () => undefined); return value; },
         projectClient: value => this.actionClient(value),
         ownerContext, permissions: () => this.permissions?.service });
+      // A publishing or withdrawal the last process did not finish.
+      this.placement.settlePublishing();
       // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
       // is opened from the catalog, without starting the project's platform.
       declarePartitionPlugins(home);

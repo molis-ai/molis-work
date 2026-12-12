@@ -161,13 +161,5 @@ export function publishingReferences(db: PublishingDatabase, partitionId: string
       db.prepare("UPDATE push_references SET version_uuid = ?, chosen_at = ? WHERE reference_id = ? AND version_uuid <> ?").run(versionUuid, now, referenceId, versionUuid);
       return true;
     },
-    remove(referenceId: string): boolean {
-      const there = get(referenceId) !== null;
-      if (there) {
-        db.prepare("DELETE FROM push_reference_versions WHERE reference_id = ?").run(referenceId);
-        db.prepare("DELETE FROM push_references WHERE reference_id = ?").run(referenceId);
-      }
-      return there;
-    },
   };
 }

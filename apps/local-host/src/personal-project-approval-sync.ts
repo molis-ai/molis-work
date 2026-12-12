@@ -6,6 +6,7 @@ import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-modu
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import type { ReplicaDatabase, SqliteReplica } from "@molis-ai/molis-work-sync-journal";
+import { PUBLISHING_JOURNAL, publishingReplica } from "@molis-ai/molis-work-service-placement";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -48,6 +49,14 @@ export function createAcceptanceSyncRegistration(home: string, spaceId: string, 
   readCatalog: SyncCatalogReader | undefined, selected: Selected): SyncRegistration {
   return projectPlatformSyncRegistration({ owner: "acceptance", journal: ACCEPTANCE_JOURNAL, replica: acceptanceReplica, keyLength: 5, dependencies: [projectApprovalSyncSelection],
     denied: "要求与认可同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) },
+  home, spaceId, check, withCatalog, readCatalog, selected);
+}
+
+/** Publishing (batch 111-1): the personal space's targets and each project's references. `arrived`: a partition whose records changed. */
+export function createPublishingSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
+  readCatalog: SyncCatalogReader | undefined, selected: Selected, arrived: (partitionId: string) => void): SyncRegistration {
+  return projectPlatformSyncRegistration({ owner: "publishing", journal: PUBLISHING_JOURNAL, replica: publishingReplica, keyLength: 4, onMutated: arrived,
+    denied: "发布与引用同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) },
   home, spaceId, check, withCatalog, readCatalog, selected);
 }
 

@@ -777,6 +777,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/plugin-studio:
     dependencies:

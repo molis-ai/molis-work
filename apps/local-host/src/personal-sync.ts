@@ -13,13 +13,14 @@ import { personSettingsInstallations } from './partition-platform-services.js';
 import type { StorageSpace, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
-import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
+import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS, publishingSyncSelection } from './platform-sync-catalog.js';
 import {artifactSyncSelection, createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
 import {fixedVersionsCollection} from './plugin-sync-database.js';
 import {personalDocumentRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
 import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 import {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
-import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
+import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration,createPublishingSyncRegistration} from './personal-project-approval-sync.js';
+import { publishingArrived } from './publishing-record.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
@@ -60,6 +61,11 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   await guidance.refresh();
   const acceptance=createAcceptanceSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await acceptance.refresh();
+  // Carried out once the round is over: the devices' own halves of one publishing arrive apart, and acting between them would send a second copy.
+  const published=new Set<string>(),settlePublished=()=>{for(const partition of published)publishingArrived(home,partition);published.clear();};
+  const publishing=createPublishingSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy(),
+    partition=>{published.add(partition);if(!service.syncing)settlePublished();});
+  await publishing.refresh();
   // Resolve active Home plugin installations read-only (never waking any plugin or creating home.db) so portable person settings sync automatically once plugins live in Home's install table.
   const personSettings = personSettingsInstallations(() => readHomePluginInstallations(home));
   const configuration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: lease.userId, authorize: check, catalog: withCatalog,
@@ -70,14 +76,14 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
   // Enablement is partition metadata beside the catalog record, not content inside the partition: a recycle keeps its rows and holds its
   // records until restore (canUpload), so a received recycle hides nothing unsynced and never waits on it.
-  children = [approvals, guidance, acceptance, ...versions, ...plugins,
+  children = [approvals, guidance, acceptance, publishing, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});
   const tagGroup = (registration: SyncRegistration): SyncRegistration => ({
     ...registration,
     group: isPlatformSyncSelection(registration.selection) ? 'platform' : 'plugin',
   });
-  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, enablement, approvals, guidance, acceptance, ...versions, ...plugins, ...configuration].map(tagGroup);
+  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, enablement, approvals, guidance, acceptance, publishing, ...versions, ...plugins, ...configuration].map(tagGroup);
   const platformConfiguration = new Set(configuration.map(row => syncNamespace(row.selection)));
   service = new LocalPersonalSync({
     home,
@@ -85,8 +91,8 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
     ...destination,
     authority: { ...lease, assertCurrent: check },
     registrations: staticRegistrations,
-    // A plugin's fixed versions are one part of 成果及固定版本: the person makes that one choice, never one per plugin.
-    follows: selection => selection.collection_id === fixedVersionsCollection.id ? artifactSyncSelection : null,
+    // A plugin's fixed versions, and where they were published, are parts of 成果及固定版本: the person makes that one choice, never one each.
+    follows: selection => selection.collection_id === fixedVersionsCollection.id || syncNamespace(selection) === syncNamespace(publishingSyncSelection) ? artifactSyncSelection : null,
     ...(discover
       ? {
           discover: async () => {
@@ -97,7 +103,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           },
         }
       : {}),
-  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+  }, { home, readCatalog, check, ended: settlePublished, generation: discover?.generation, projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, publishing, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
     pluginWords: ns => discovered.find(row => syncNamespace(row.selection) === ns)?.readLocalePacks?.() ?? null,
     ownerRevision: ns => {
       const row: LocalSyncRegistration | undefined =

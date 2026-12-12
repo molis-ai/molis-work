@@ -50,7 +50,7 @@ import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.
 import { carryKeptVersions } from "./kept-version-carry.js";
 import { hostLog } from "./host-log.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
-import { hasPersonalLibrary } from "./publishing-record.js";
+import { hasPersonalLibrary, onPublishingArrived } from "./publishing-record.js";
 
 export { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES };
 
@@ -132,6 +132,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
   const settling = new CarrySettling({ pendingCarryRecords: () => (canPublish() ? publishing.unsettled() : []), settleCarries: async () => (canPublish() ? publishing.settle() : 0) },
     { isClosed: () => closed, settled: pass => { if (pass.failed || pass.left) hostLog.warn("placement", "publishing_unsettled", null, { pending: pass.pending, left: pass.left }); } });
   const settlePublishing = () => { if (!closed) settling.kick(); };
+  const stopArrivals = onPublishingArrived(ports.homeDirectory, partitionId => { keptVersionsChanged(pluginPagesFor(ports.homeDirectory), partitionId); settlePublishing(); });
   const settleCarries = () => { if (!closed) carrying.kick(); };
   const forCall = (caller: Parameters<ActionHandlerBinding["handle"]>[0]) => {
     settleCarries();
@@ -166,6 +167,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       closed = true;
       carrying.close();
       settling.close();
+      stopArrivals();
       dispose();
       return closing ??= (async () => {
         await Promise.all([carrying.idle(), settling.idle()]).catch(() => undefined);

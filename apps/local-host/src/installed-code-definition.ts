@@ -13,6 +13,7 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * Ordinary stopping runs the plugin's stop hook (BL-367). A local-access withdrawal ends the worker as soon as UPS reports the commit
  * and can interrupt an ongoing stop hook. Any later load uses the remaining grants (C-09).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -33,6 +34,7 @@ import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import type { InstalledLocalAccess } from './installed-local-access.js';
+import { hostLog } from './host-log.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {
@@ -76,7 +78,19 @@ interface Instance {
   releaseAccess?: () => void;
   revokeNetwork?: () => Promise<void>;
   ending?: Promise<void>;
+  /** The stop hook of a worker that went idle. Its next call waits for the hook, then loads the code again. */
+  retiring?: Promise<void>;
+  /** Its `start` and idle `stop` under way, told apart so that a call made inside one of them can be recognised. */
+  readonly transitions: Set<symbol>;
   stopped: boolean;
+}
+
+/** The transitions the current call is inside, through whichever plugins it passed. */
+const transitionsInside = new AsyncLocalStorage<readonly symbol[]>();
+function inTransition(instance: Instance, run: () => Promise<void>): Promise<void> {
+  const id = Symbol();
+  instance.transitions.add(id);
+  return transitionsInside.run([...transitionsInside.getStore() ?? [], id], () => outsidePluginAction(run)).finally(() => instance.transitions.delete(id));
 }
 
 const available = () => ({ available: true as const });
@@ -117,7 +131,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
-  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!instance.host?.running(instance.key);
+  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !instance.retiring && !!instance.loaded && !!instance.host?.running(instance.key);
 
   function verifyEventTypes(loaded: PluginDefinition): void {
     if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
@@ -132,6 +146,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   async function loadWorker(instance: Instance): Promise<PluginDefinition> {
+    await instance.retiring;
     if (instance.host || instance.ending) await endWorker(instance);
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     instance.ending = undefined;
@@ -183,6 +198,17 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     });
   }
 
+  /** An idle worker gets the same stop hook as a stopped one. Withdrawn access still ends it at once. */
+  function retireWorker(instance: Instance): Promise<void> {
+    return instance.retiring ??= inTransition(instance, () =>
+      awaitPluginStopHook({ ...instance.loaded!, manifest }, instance.context, instance.context.project_id ? 'project' : 'home', 'host'))
+      .catch((error: unknown) => {
+        hostLog.warn('plugins', 'plugin_idle_stop_failed', error, { plugin_id: manifest.plugin_uuid, install_id: instance.context.install_id });
+      })
+      .then(() => endWorker(instance))
+      .finally(() => { instance.retiring = undefined; });
+  }
+
   function assertWorkerLive(instance: Instance): ExtensionHost {
     if (instance.stopped || !instance.host?.running(instance.key)) throw pluginStopped(manifest.plugin_uuid);
     return instance.host;
@@ -201,7 +227,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const host = assertWorkerLive(instance);
       // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
       if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
-      if (canDefer) host.unloadWhenIdle(instance.key, () => endWorker(instance));
+      if (canDefer) host.unloadWhenIdle(instance.key, () => retireWorker(instance));
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
@@ -211,7 +237,11 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   function restarted(instance: Instance): Promise<void> {
-    return instance.restarting ??= outsidePluginAction(() => load(instance)).finally(() => { instance.restarting = undefined; });
+    // `start` or `stop` cannot wait for an answer that waits for it to finish.
+    if (transitionsInside.getStore()?.some(id => instance.transitions.has(id))) {
+      return Promise.reject(new ActionError('actions.plugin_unavailable', '插件正在启动或停止，这时不能等它自己的功能'));
+    }
+    return instance.restarting ??= inTransition(instance, () => load(instance)).finally(() => { instance.restarting = undefined; });
   }
 
   /** Both first use and recovery resolve the handler on the worker that actually started. */
@@ -314,7 +344,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
     const key = keyOf(context.project_id);
     if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, stopped: false };
+    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, transitions: new Set(), stopped: false };
     instances.set(key, instance);
     try {
       if (deferred) {
@@ -389,6 +419,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
         if (!instance.ending || !(error instanceof ActionError) || error.code !== 'extension_host.plugin_stopped') throw error;
       }
       finally {
+        await instance.retiring;
         await endWorker(instance);
         if (instances.size === 0 && passiveHost?.running(passiveKey)) {
           const unloaded = passiveHost.unload(passiveKey);

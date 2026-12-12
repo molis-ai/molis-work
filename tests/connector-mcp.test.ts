@@ -26,6 +26,7 @@ import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/mol
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
+import { mcpDeclarationFingerprint } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-table-schemas.js";
@@ -2490,4 +2491,17 @@ test("a slow MCP answer is delivered once, while explicitly cancelling another r
   reply.resolve();
   assert.deepEqual((await late).content, [{ type: "text", text: "late" }]);
   assert.deepEqual(handled, ["late", "cancel"]);
+});
+
+test("the fingerprint saved with a connection follows what the server is, not how its Manifest is written", () => {
+  const endpoint = "https://mcp.example.com/mcp";
+  const saved = mcpDeclarationFingerprint({ kind: "mcp", endpoint, auth: "oauth" });
+  // Connections keep this value: a different one for the same server asks every connected person to connect again.
+  assert.equal(saved, "c1d3a5963da53aff0a141adbcc5dcb011433d32d2414086a5c00b35853430408");
+  assert.equal(mcpDeclarationFingerprint({ auth: "oauth", endpoint, kind: "mcp" }), saved);
+  assert.notEqual(mcpDeclarationFingerprint({ kind: "mcp", endpoint, auth: "oauth", registration: "manual" }), saved);
+  const stdio = { package: "example-mcp", entry: "dist/cli.js", args: ["mcp"], environment: { ID: "{client_id}", SECRET: "{client_secret}" } };
+  const local = mcpDeclarationFingerprint({ kind: "mcp", endpoint, stdio });
+  assert.equal(mcpDeclarationFingerprint({ kind: "mcp", endpoint, stdio: { ...stdio, environment: { SECRET: "{client_secret}", ID: "{client_id}" } } }), local);
+  assert.notEqual(mcpDeclarationFingerprint({ kind: "mcp", endpoint, stdio: { ...stdio, args: ["mcp", "--all"] } }), local);
 });

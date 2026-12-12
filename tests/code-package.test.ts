@@ -280,6 +280,41 @@ test("a worker loaded for an explicit start also unloads when idle and restarts 
   assert.equal(loads.mock.callCount(), 2);
 });
 
+test("an idle worker runs its stop hook before it goes, and a call made meanwhile waits for a fresh worker", async t => {
+  const definition = await installed(`export default {
+    async start(context) { await context.requireGrant("start"); return { actions: [{ capability_id: "counter.count", handle() { return "ok"; } }] }; },
+    async stop(context) { await context.requireGrant("stopping"); await new Promise(resolve => setTimeout(resolve, 100)); await context.requireGrant("stopped"); },
+  };`, manifest({ actions: [serviceAction("counter.count")] }));
+  const seen: string[] = [], stopping = Promise.withResolvers<void>();
+  const here = { ...context("idle-stop"), async requireGrant(step: string) { seen.push(step); if (step === "stopping") stopping.resolve(); } };
+  t.after(() => definition.stop!(here));
+  const count = action(await definition.startOnFirstUse!(here), "counter.count");
+  assert.equal(await count(), "ok");
+  const swept = host.sweepIdle(Date.now());
+  await stopping.promise;
+  assert.equal(await count(), "ok");
+  await swept;
+  assert.deepEqual(seen, ["start", "stopping", "stopped", "start"]);
+});
+
+test("a start that waits for its own action, directly or through another plugin, is refused instead of never finishing", async t => {
+  const source = `export default { async start(context) {
+    const answer = await context.requireGrant("call").then(value => value, error => error.code);
+    return { actions: [{ capability_id: "counter.count", handle() { return answer; } }] };
+  } };`;
+  const declared = manifest({ actions: [serviceAction("counter.count")] });
+  const open = async (project: string, reach: () => unknown) => {
+    const definition = await installed(source, declared), here = { ...context(project), requireGrant: async () => await reach() as void };
+    t.after(() => definition.stop!(here));
+    return action(await definition.startOnFirstUse!(here), "counter.count");
+  };
+  const alone: () => unknown = await open("alone", () => alone());
+  assert.equal(await alone(), "actions.plugin_unavailable");
+  assert.equal(await alone(), "actions.plugin_unavailable", "the plugin itself started and answers");
+  const first: () => unknown = await open("first", () => second()), second: () => unknown = await open("second", () => first());
+  assert.equal(await first(), "actions.plugin_unavailable");
+});
+
 test("binding a source loads its worker and the returned driver remains callable across a sweep", async t => {
   const loads = t.mock.method(host, "load");
   const declared = integrationPackage(undefined, { pluginId: PLUGIN }).payload.manifest;

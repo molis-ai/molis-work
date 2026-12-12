@@ -120,8 +120,14 @@ Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; iden
   return { config, authority, identity };
 }
 
+/** Saved with each connection, so it reads the listed fields only: how a Manifest orders its keys must not ask anyone to sign in again. */
 export function mcpDeclarationFingerprint(method: PluginMcpMethodDeclaration): string {
-  return createHash("sha256").update(JSON.stringify(method)).digest("hex");
+  // The pin keeps the address beside this, which already tells a remote server from its desktop app.
+  const fields = "auth" in method ? [method.kind, method.endpoint, method.auth, method.registration ?? "dynamic",
+    method.endpoint_pattern?.source ?? null, method.endpoint_pattern?.flags ?? null, method.token_scheme ?? "Bearer", ...(method.oauth_origins ? [method.oauth_origins] : [])]
+    : "stdio" in method ? [method.kind, method.endpoint, method.stdio.package, method.stdio.entry, method.stdio.args, Object.entries(method.stdio.environment).sort()]
+    : [method.kind, method.loopback];
+  return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
 export function mcpSourcePin(owner: McpServiceOwner, endpoint: string, mode: McpConfiguration["mode"]): McpSourcePin {

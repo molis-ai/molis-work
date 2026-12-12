@@ -25,7 +25,7 @@
 | M4 | `apps/local-host/src/assistant/assistant-questions.ts:5,19` | 回答草稿超过 2 万字时保存被拒，前端把错误吞掉（违反决定 91） | 已复核。存储已经支持超过 2 万字的回答（assistant-answers.test.ts），本次补上草稿保存失败提示。 |
 | M5 | `horizontal/agent-host/src/code-intelligence/lsp-client.ts:47` | 每个 LSP 请求 15 秒就强行结束；jdtls 这类慢的语言服务器用不了 | 随本轮取消，有进度时续期；或在 `LanguageServerSpec` 加 `timeout_ms` |
 | M6 | `project-replication-content.ts:77` 等 4 处 | 项目名超过 120 字就发不出、收不进，报的却是「范围不匹配」 | 已补齐。项目同步已修，本次去掉聚合复制入口的 120 字限制，仍校验非空与操作身份。 |
-| M7 | `plugins/native/coding/src/session-source.ts:42,47` | 别的 AI 读 Coding 会话时只看到最近 3 轮，每轮截到 1,200 字，不标省略 | 按轮次分页，或说明省略了多少并指向全文读取 |
+| M7 | `plugins/native/coding/src/session-source.ts` | 会话引用只写最近 3 轮并截掉回答文末 | 本分支保留三轮预览，回答全文走正文分页。更早的轮数和 `coding.runs.list` 翻页起点随会话给出。 |
 | M8 | `apps/local-host/src/sessions-ports.ts:49-52` | 读外部工具会话的命令 15 秒就强行结束；8 MiB 缓冲没有在 §4 登记 | 只随调用方取消；8 MiB 补登到 L5-16 |
 | M9 | `packages/storage/src/adapters/file-secret-store.ts:151,204` | 读钥匙串 3 秒就杀进程，本人来不及点允许 | 可能弹出授权框的读取不设墙钟 |
 | M10 | `apps/local-host/src/browser/browser-page.ts:652-660` | 侧栏浏览器的出错说明写死中文，存进 `problem.message`，en/ja 用户也看到中文 | 只存 `code`，界面用 `t()` 取词 |

@@ -3,6 +3,46 @@ import test from "node:test";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+
+test("a Coding reference preserves long replies across pages and identifies the earlier rounds it leaves out", { timeout: 90_000 }, async t => {
+  const f = await codingSdkRuntime(t);
+  await f.create("history");
+  const reply = "问答".repeat(610) + "🌿保留文末";
+  f.answerModel(async () => cogniaModelResponse(reply));
+  for (let i = 1; i <= 4; i++) {
+    const response = await f.call("/sessions/history/runs", { intent: "discuss", workspace_id: "work",
+      provider_id: "fixture", model_id: "fixture", task: "任务编号" + i });
+    assert.equal(response?.status, 200, JSON.stringify(response?.body));
+    const { run } = response!.body as { run: { ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunRef } };
+    const deadline = Date.now() + 15_000;
+    while ((await f.adapter.read(run.ref)).phase !== "completed") {
+      assert.ok(Date.now() < deadline, "the SDK round must settle");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  }
+  const read = async (route: string, query: Record<string, string>) => {
+    const result = await f.platform.router().dispatch({ method: "GET", actor_id: "web-user", query,
+      pathname: "/api/plugins/" + builtinPluginUuid("coding") + "/sessions/history/" + route });
+    assert.equal(result?.status, 200, JSON.stringify(result?.body));
+    return result!.body;
+  };
+  let page = await read("subject", { page_size: "750" }) as ActionSubjectContext;
+  let content = page.content;
+  assert.ok(page.next_cursor);
+  while (page.next_cursor) {
+    page = await read("subject", { cursor: page.next_cursor }) as ActionSubjectContext;
+    content += page.content;
+  }
+  assert.equal(content.split(reply).length - 1, 3);
+  assert.doesNotMatch(content, /任务编号1/);
+  assert.match(content, /前 1 轮未列出.*coding\.runs\.list.*session_id=history.*before=1/);
+  const earlier = await read("runs", { before: "1" }) as { runs: unknown[]; runs_offset: number };
+  assert.equal(earlier.runs_offset, 0);
+  assert.equal(earlier.runs.length, 1);
+  assert.match(JSON.stringify(earlier.runs[0]), /任务编号1/);
+});
 
 test("A4-K changing next intent invalidates the source atomically; a KV failure and a concurrent archive leave its original material", async t => {
   let fail = false, hold = false;

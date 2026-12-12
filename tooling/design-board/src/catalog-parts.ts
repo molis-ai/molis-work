@@ -15,13 +15,14 @@ export function registerCatalogBoardText(lookup: CatalogBoardLookup): void {
 /** Resolves catalog board keys through an explicit translator, the registered catalog sub-pack, or the active plain-text provider. */
 export function resolveCatalogSay(explicit?: CatalogSay): CatalogSay {
   if (explicit) return explicit;
-  return (key, values) => {
+  const catalogText: CatalogSay = (key, values) => {
     if (boardLookup) {
       const found = boardLookup(key, values);
       if (found !== null) return found;
     }
     return t.text(key, values);
   };
+  return catalogText;
 }
 
 export function section(id: string, title: string, body: string): string {

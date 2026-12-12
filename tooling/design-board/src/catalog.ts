@@ -126,6 +126,32 @@ const ICON_GROUP_KEY = {
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
 export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "shell"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
+const CHAPTER_TITLES = {
+  language: "workbench.catalog-board.ds.chapter-language",
+  composition: "workbench.catalog-board.ds.chapter-composition",
+  icons: "workbench.catalog-board.ds.chapter-icons",
+  controls: "workbench.catalog-board.ds.chapter-controls",
+  feedback: "workbench.catalog-board.ds.chapter-feedback",
+  lists: "workbench.catalog-board.ds.chapter-lists",
+  motion: "workbench.catalog-board.ds.chapter-motion",
+  display: "workbench.catalog-board.ds.chapter-display",
+  patterns: "workbench.catalog-board.ds.chapter-patterns",
+  platform: "workbench.catalog-board.ds.chapter-platform",
+  shell: "workbench.catalog-board.ds.chapter-shell",
+} as const;
+const CHAPTER_SUMMARIES = {
+  language: "workbench.catalog-board.ds.chapter-language-summary",
+  composition: "workbench.catalog-board.ds.chapter-composition-summary",
+  icons: "workbench.catalog-board.ds.chapter-icons-summary",
+  controls: "workbench.catalog-board.ds.chapter-controls-summary",
+  feedback: "workbench.catalog-board.ds.chapter-feedback-summary",
+  lists: "workbench.catalog-board.ds.chapter-lists-summary",
+  motion: "workbench.catalog-board.ds.chapter-motion-summary",
+  display: "workbench.catalog-board.ds.chapter-display-summary",
+  patterns: "workbench.catalog-board.ds.chapter-patterns-summary",
+  platform: "workbench.catalog-board.ds.chapter-platform-summary",
+  shell: "workbench.catalog-board.ds.chapter-shell-summary",
+} as const;
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
 export const isCatalogChapterId = (value: unknown): value is CatalogChapterId => CATALOG_CHAPTER_IDS.some(id => id === value);
@@ -180,8 +206,8 @@ function drawEntry(entry: CatalogEntry, say: CatalogSay): string {
   const guide = CATALOG_USAGE[entry.id];
   const names = (guide?.names ?? sectionNames(entry).map(name => `.${name}`)).map(name => `<button type="button" class="mw-catalog__name" data-catalog-name="${escapeHtml(name)}" title="${escapeHtml(say("workbench.catalog-board.ds.use-copy"))}"><code>${escapeHtml(name)}</code></button>`).join("");
   const lines = [
-    guide ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-when"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-when`))}</p>` : "",
-    guide?.avoid ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-avoid"))}</span>${escapeHtml(say(`workbench.catalog-board.use.${entry.id}-avoid`))}</p>` : "",
+    guide ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-when"))}</span>${escapeHtml(guide.when(say))}</p>` : "",
+    guide?.avoid ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-avoid"))}</span>${escapeHtml(guide.avoid(say))}</p>` : "",
     names ? `<p><span>${escapeHtml(say("workbench.catalog-board.ds.use-names"))}</span><span class="mw-catalog__names">${names}</span></p>` : "",
   ].join("");
   if (!lines) return entry.html;
@@ -226,7 +252,7 @@ function catalogIndex(chapters: readonly CatalogChapter[], page: CatalogPage, sa
 
 /** A chapter's own heading on its page: its name, what belongs in it, and how many specimens it holds. */
 function chapterHead(chapter: CatalogChapter, say: CatalogSay, gallery: boolean): string {
-  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small>${gallery ? topicNav(chapter.id, chapter.entries, say) : ""}</header>`;
+  return `<header class="mw-catalog__chapter" id="chapter-${chapter.id}" data-catalog-chapter-head="${chapter.id}"><h1>${escapeHtml(chapter.title)}</h1><p>${escapeHtml(chapter.summary)}</p><small class="mw-num">${escapeHtml(say("workbench.catalog-board.ds.chapter-count", { count: chapter.entries.length }))}</small>${gallery ? topicNav(chapter.id, chapter.title, chapter.entries, say) : ""}</header>`;
 }
 
 function galleryEntry(entry: CatalogEntry, say: CatalogSay): string {
@@ -628,8 +654,8 @@ function catalogChapters(options: CatalogOptions): CatalogChapter[] {
   };
   const chapters = CATALOG_CHAPTER_IDS.map((id): CatalogChapter => ({
     id,
-    title: say(`workbench.catalog-board.ds.chapter-${id}`),
-    summary: say(`workbench.catalog-board.ds.chapter-${id}-summary`),
+    title: say(CHAPTER_TITLES[id]),
+    summary: say(CHAPTER_SUMMARIES[id]),
     entries: catalogEntries([...core[id], ...hostSections.filter(part => part.chapter === id).map(part => part.html)].join("\n")),
   })).filter(chapter => chapter.entries.length > 0);
   const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));

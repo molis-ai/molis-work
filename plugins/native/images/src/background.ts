@@ -1,6 +1,18 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineBackgroundTasksAction, type BackgroundTask, type BackgroundTaskCollection } from "@molis-ai/molis-work-plugin-sdk";
-import type { ImageJob } from "./contract.js";
+import type { ImageJob, ImageJobFailure } from "./contract.js";
+
+const FAILURE_KEYS = {
+  interrupted: "images.failure.interrupted",
+  timeout: "images.failure.timeout",
+  no_image: "images.failure.no_image",
+  invalid_image: "images.failure.invalid_image",
+  invalid_url: "images.failure.invalid_url",
+  connection_changed: "images.failure.connection_changed",
+  provider_failed: "images.failure.provider_failed",
+  runtime_unavailable: "images.failure.runtime_unavailable",
+  failed: "images.failure.failed",
+} as const satisfies Record<ImageJobFailure, string>;
 
 /**
  * Images' part of the table of background tasks (specs/work-line §6, WLN-39): a generation still waiting on the vendor is a task the
@@ -27,7 +39,7 @@ export function imagesBackgroundTasksOf(jobs: readonly ImageJob[], now = Date.no
       commands: [{ role: "stop", action: { capability_id: "images.jobs.cancel" }, input: { id: job.id }, summary: uiText.text("images.background.stop-summary") }] })];
     if (job.status === "succeeded" && ended(job)) return [row(job, { state: "done", updated_at: job.finished_at!, step: { text: uiText.text("images.background.done", { count: job.images.length }) }, details: [], commands: [] })];
     if ((job.status === "failed" || job.status === "interrupted") && ended(job))
-      return [row(job, { state: "failed", updated_at: job.finished_at!, step: { text: uiText.text("images.background.failed") }, details: job.error ? [{ text: uiText.text(`images.failure.${job.error}`) }] : [], commands: [] })];
+      return [row(job, { state: "failed", updated_at: job.finished_at!, step: { text: uiText.text("images.background.failed") }, details: job.error ? [{ text: uiText.text(FAILURE_KEYS[job.error]) }] : [], commands: [] })];
     return [];
   }) };
 }

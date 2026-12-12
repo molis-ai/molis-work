@@ -185,7 +185,7 @@ export function mountJelly(host: JellyHost): void {
       document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
-    view!.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"key" in state.notice ? uiText(state.notice.key) : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    view!.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"gone" in state.notice ? uiText("jelly.sync.gone") : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
     for (const [selector, value] of pendingInputs) {
       const input = selector && view!.querySelector<HTMLInputElement>(selector);
       if (input) input.value = value;
@@ -708,7 +708,7 @@ export function mountJelly(host: JellyHost): void {
       if (!entry) {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
         if (!quiet || refused) {
-          state.notice = refused ? { text: refused } : { key: "jelly.sync.gone" };
+          state.notice = refused ? { text: refused } : { gone: true };
           paint();
         }
         return;

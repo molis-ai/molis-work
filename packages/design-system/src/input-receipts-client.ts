@@ -2,18 +2,41 @@
 /// <reference lib="dom.iterable" />
 import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { RECEIPT_WORDS, type ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
 import { compactScript } from "./compact-script.js";
 
-function receiptKeys<Code extends string>(group: string, labels: Record<Code, string>): Record<Code, string> {
-  return Object.fromEntries(Object.keys(labels).map(code => [code, `common.input-receipts.${group}.${code}`])) as Record<Code, string>;
-}
+const FACT = {
+  received: "common.input-receipts.fact.received",
+  applied: "common.input-receipts.fact.applied",
+  read: "common.input-receipts.fact.read",
+  unread: "common.input-receipts.fact.unread",
+  withdrawn: "common.input-receipts.fact.withdrawn",
+} as const;
+const QUESTION = {
+  open: "common.input-receipts.question.open",
+  settled: "common.input-receipts.question.settled",
+  expired: "common.input-receipts.question.expired",
+  cancelled: "common.input-receipts.question.cancelled",
+  unresolved: "common.input-receipts.question.unresolved",
+} as const;
+const STEP = {
+  "not-started": "common.input-receipts.step.not-started",
+  ready: "common.input-receipts.step.ready",
+  running: "common.input-receipts.step.running",
+  waiting: "common.input-receipts.step.waiting",
+  succeeded: "common.input-receipts.step.succeeded",
+  failed: "common.input-receipts.step.failed",
+  cancelled: "common.input-receipts.step.cancelled",
+  blocked: "common.input-receipts.step.blocked",
+  "needs-reconciliation": "common.input-receipts.step.needs-reconciliation",
+} as const;
+const MARK = {
+  succeeded: "common.input-receipts.mark.succeeded",
+  failed: "common.input-receipts.mark.failed",
+} as const;
 
 /** The browser receipt and the Host delivery note read the same fixed words for the same ledger values. */
-export const RECEIPT_TEXT_KEYS = {
-  FACT: receiptKeys("fact", RECEIPT_WORDS.FACT), QUESTION: receiptKeys("question", RECEIPT_WORDS.QUESTION),
-  STEP: receiptKeys("step", RECEIPT_WORDS.STEP), MARK: receiptKeys("mark", RECEIPT_WORDS.MARK),
-} satisfies ReceiptWords;
+export const RECEIPT_TEXT_KEYS = { FACT, QUESTION, STEP, MARK } satisfies ReceiptWords;
 
 /** What the receipt reads of a run-view turn (`AgentTurnView`) and its round: the round's run id and the questions it waits on. */
 export interface InputReceiptTurn { turn_id: string; kind: string; text: string; steer?: AgentTurnSteer }
@@ -99,7 +122,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
       window.molisAnnounce?.(pending.join(readText("common.punctuation.semicolon"))); pending = [];
     });
     pending.push(words); };
-  const row = (list: HTMLElement, term: string | undefined, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };
+  const row = (list: HTMLElement, term: string, value: string) => { list.append(make("dt", "", term ? readText(term) : ""), make("dd", "", value)); };
   /** Both ends of a correction, as drawn on the same surface: the input this one corrects, and the latest one correcting it. */
   const ends = ({ at, turn }: Shown) => [at.byInput.get(turn.steer!.about ?? ""), at.byInput.get(at.fixes.get(turn.steer!.id)?.at(-1) ?? "")] as const;
   const button = (cls: string, text: string, click: () => void) => {
@@ -109,19 +132,19 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   const asking = (questions: readonly AgentInputQuestion[]) => {
     const open = questions.filter(one => one.state === "open").length;
     return open ? readText("common.input-receipts.question-about-waits-answer") : questions.some(one => one.state === "unresolved") ? readText("common.input-receipts.question-about-was-never-answered") : ""; };
-  const word = (state: AgentStepState, mine?: boolean) => readText(mine && MARK[state] || STEP[state]), { cites, added } = board(readText, word);
+  const word = (state: AgentStepState, mine?: boolean) => readText(mine && MARK[state] ? MARK[state]! : STEP[state]), { cites, added } = board(readText, word);
   const body = (steer: AgentTurnSteer, cited: string[][], steps: string[]) => {
     const part = make("div", "mw-receipt__body"), facts = make("dl", "mw-receipt__facts"), beside = cited.length > 0;
     // Side by side with what the AI says, the facts say whose they are.
     part.append(make("p", "mw-receipt__note", readText("common.input-receipts.read-does-not-mean-followed-does-not-undo")), ...beside ? [make("p", "mw-receipt__who", readText("common.input-receipts.records"))] : [], facts);
     row(facts, "common.input-receipts.run-record", readText(FACT[steer.state]) + readText("common.input-receipts.input") + steer.id);
-    for (const [index, question] of (steer.questions ?? []).entries()) row(facts, index ? undefined : "common.input-receipts.questions-about", readText(QUESTION[question.state]) + readText("common.input-receipts.question") + question.pending_id);
-    for (const [index, line] of steps.entries()) row(facts, index ? undefined : "common.input-receipts.step-added", line);
+    for (const [index, question] of (steer.questions ?? []).entries()) row(facts, index ? "" : "common.input-receipts.questions-about", readText(QUESTION[question.state]) + readText("common.input-receipts.question") + question.pending_id);
+    for (const [index, line] of steps.entries()) row(facts, index ? "" : "common.input-receipts.step-added", line);
     if (!beside) return part;
     const group = make("div", "mw-receipt__claimed"), said = make("dl", "");
     group.append(make("p", "mw-receipt__who", readText("common.input-receipts.what-ai-says-itself-molis-has-not-checked")), said);
     // A step's report is the AI's words about the step, quoted like its own note: it says nothing took effect (D21).
-    for (const [index, [step, note]] of cited.entries()) row(said, index ? undefined : "common.input-receipts.step-reports-naming", step + " " + readText("common.punctuation.quoted", { value: note }));
+    for (const [index, [step, note]] of cited.entries()) row(said, index ? "" : "common.input-receipts.step-reports-naming", step + " " + readText("common.punctuation.quoted", { value: note }));
     part.append(group);
     return part;
   };
@@ -197,8 +220,7 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
     step: word,
     link(owner, inputId, first, kind = "about") {
       const at = surfaces.get(owner), entry = at && at.byInput.get(inputId);
-      const key = kind === "origin" ? "common.input-receipts.link-origin" : "common.input-receipts.link-about";
-      return entry ? button("mw-btn--link", readText(key, { text: entry.turn.text }), () => { first?.(); reveal(entry); }) : null;
+      return entry ? button("mw-btn--link", readText(kind === "origin" ? "common.input-receipts.link-origin" : "common.input-receipts.link-about", { text: entry.turn.text }), () => { first?.(); reveal(entry); }) : null;
     },
     line(owner, turn, round, act) {
       const steer = turn.steer;

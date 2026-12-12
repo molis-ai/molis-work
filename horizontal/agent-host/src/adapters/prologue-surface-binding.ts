@@ -13,9 +13,9 @@ export type SurfaceRuntime = {
 };
 
 /** The original resource is read under the original round, never a later session's focus. */
-async function hostAction(action: UiAction, readText: (ref: ExactRef<"resource">) => Promise<string>): Promise<HostSurfaceAction> {
+async function hostAction(action: UiAction, readResourceText: (ref: ExactRef<"resource">) => Promise<string>): Promise<HostSurfaceAction> {
   switch (action.what) {
-    case "text": return { what: "text", text: await readText(action.body) };
+    case "text": return { what: "text", text: await readResourceText(action.body) };
     case "pointer": return { what: "pointer", x: action.x, y: action.y, button: action.button, clicks: action.clicks, ...(action.node ? { node: action.node } : {}) };
     case "key": return { what: "key", keys: [...action.keys] };
     case "navigate": return { what: "navigate", url: action.url };
@@ -49,7 +49,7 @@ export interface SurfaceBinding {
 /** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
 export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: HostSurfaceDriver,
   session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl,
-  readText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void): SurfaceBinding {
+  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void): SurfaceBinding {
   let live = true, ended: HostSurfaceRoundEnd | undefined, released = false;
   let releasing: Promise<void> | undefined;
   let target: ExactRef<"ui-target"> | undefined;
@@ -105,7 +105,7 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
             } });
           }
         }
-        const converted = await checked(() => hostAction(action, readText), dispatch);
+        const converted = await checked(() => hostAction(action, readResourceText), dispatch);
         // Once the driver was entered its own dispatch fence and receipt decide the outcome, including partial input.
         const receipt = await driver.perform(converted, context, dispatch);
         return driver.kind === "desktop" ? deliverDesktopAct(receipt) : undefined;
@@ -115,7 +115,7 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
       readiness: () => checked(async () => (await driver.readiness?.(context))?.refusal ?? "ready"),
     } : {}),
     ...(driver.assess ? { assess: (action: UiAction, expected: UiExpectedTarget) => checked(async () => {
-      const converted = await hostAction(action, readText); context.assertCurrent(); requireSynchronous(expected.assertCurrent());
+      const converted = await hostAction(action, readResourceText); context.assertCurrent(); requireSynchronous(expected.assertCurrent());
       const assessed = await driver.assess!(converted, context, expected);
       if (assessed.pointer) pointerAssessments.set(action, Object.freeze({ ...assessed.pointer }));
       return assessed;

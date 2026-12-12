@@ -15,7 +15,6 @@ export interface BoardLook {
   readonly skin: UiResolvedSkin;
   readonly font: UiResolvedFont;
   readonly name: string;
-  readonly nameKey?: string;
   readonly editable?: boolean;
 }
 
@@ -72,8 +71,8 @@ function sampleSkin({ id, paint, corners }: SampleRecipe): UiResolvedSkin {
 const sample = (id: string): UiResolvedSkin => sampleSkin(SAMPLES.find((recipe) => recipe.id === id)!);
 
 export const SOFT_LOOK: BoardLook = { id: "soft", skin: BASELINE_SKIN, font: BASELINE_FONT, name: "Soft Workbench" };
-export const TEAL_LOOK: BoardLook = { id: "teal", skin: sample("teal"), font: BASELINE_FONT, name: "Blue-green Workbench", nameKey: "workbench.catalog-appearance-looks.blue-green-desk", editable: true };
-export const WARM_LOOK: BoardLook = { id: "warm", skin: sample("warm"), font: BASELINE_FONT, name: "Warm draft", nameKey: "workbench.catalog-appearance-looks.warm-draft", editable: true };
+export const TEAL_LOOK: BoardLook = { id: "teal", skin: sample("teal"), font: BASELINE_FONT, name: "Blue-green Workbench", editable: true };
+export const WARM_LOOK: BoardLook = { id: "warm", skin: sample("warm"), font: BASELINE_FONT, name: "Warm draft", editable: true };
 export const BOARD_LOOKS: readonly BoardLook[] = [SOFT_LOOK, TEAL_LOOK, WARM_LOOK];
 
 /**

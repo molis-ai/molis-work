@@ -151,30 +151,29 @@ export function leaveBarSection(say: Say): string {
 
 /* 11–14 · Making a Skill better (docs/design/skill-improvement scheme B): saving the form, the try's results, telling the Assistant
    what to change, and the placeholders of a copy of a general Skill. */
-const improve = (say: Say, key: string, values?: Record<string, string | number>) => say(`workbench.skill-improve.${key}`, values);
 export function saveBarSection(say: Say): string {
   const cancel = renderButton({ label: say("common.control.cancel"), variant: "ghost", size: "sm" });
-  const save = renderButton({ label: improve(say, "save"), variant: "primary", size: "sm", icon: "check" });
+  const save = renderButton({ label: say("workbench.skill-improve.save"), variant: "primary", size: "sm", icon: "check" });
   return section("save-bar", say("workbench.catalog-kit.save-bar"), `<div class="mw-catalog__specimens">
-    ${specimen(say("workbench.catalog-kit.ready-to-save"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "unsaved") }))}
-    ${specimen(say("workbench.catalog-kit.saving-a-change"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "saving"), state: "saving" }))}
-    ${specimen(say("workbench.catalog-kit.nothing-changed"), renderSaveBar({ primary: save, actions: cancel, status: improve(say, "unchanged") }))}
+    ${specimen(say("workbench.catalog-kit.ready-to-save"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.unsaved") }))}
+    ${specimen(say("workbench.catalog-kit.saving-a-change"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.saving"), state: "saving" }))}
+    ${specimen(say("workbench.catalog-kit.nothing-changed"), renderSaveBar({ primary: save, actions: cancel, status: say("workbench.skill-improve.unchanged") }))}
   </div>`);
 }
 
 function verdictCell(say: Say, column: string, verdict: ReplayCell["verdict"], differences: string[] = []): ReplayCell {
-  const mark = verdict === "match" ? renderStatusMark({ label: improve(say, "verdict-match"), tone: "done", state: "done" })
-    : verdict === "differs" ? renderStatusMark({ label: improve(say, "verdict-differs", { n: differences.length }), tone: "attention", state: "verify" })
-    : verdict === "unknown" ? renderStatusMark({ label: improve(say, "verdict-unknown"), tone: "quiet", icon: "question" }) : renderStatusMark({ label: improve(say, "verdict-none"), tone: "quiet", state: "idle" });
-  return { column, verdict, mark, differences, ...(verdict === "none" ? {} : { action: renderButton({ label: improve(say, "see-result"), variant: "link", size: "sm" }) }) };
+  const mark = verdict === "match" ? renderStatusMark({ label: say("workbench.skill-improve.verdict-match"), tone: "done", state: "done" })
+    : verdict === "differs" ? renderStatusMark({ label: say("workbench.skill-improve.verdict-differs", { n: differences.length }), tone: "attention", state: "verify" })
+    : verdict === "unknown" ? renderStatusMark({ label: say("workbench.skill-improve.verdict-unknown"), tone: "quiet", icon: "question" }) : renderStatusMark({ label: say("workbench.skill-improve.verdict-none"), tone: "quiet", state: "idle" });
+  return { column, verdict, mark, differences, ...(verdict === "none" ? {} : { action: renderButton({ label: say("workbench.skill-improve.see-result"), variant: "link", size: "sm" }) }) };
 }
 export function replayGridSection(say: Say): string {
-  const current = improve(say, "col-live"), editing = improve(say, "col-editing");
+  const current = say("workbench.skill-improve.col-live"), editing = say("workbench.skill-improve.col-editing");
   const grouped = say("workbench.catalog-kit.sample-difference-grouping");
-  const both = renderReplayGrid({ label: improve(say, "replay-results"), columns: [current, editing], rows: [
+  const both = renderReplayGrid({ label: say("workbench.skill-improve.replay-results"), columns: [current, editing], rows: [
     { entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, current, "differs", [grouped]), verdictCell(say, editing, "match")] },
     { entry: say("workbench.catalog-kit.sample-plugin-scene"), icon: "package", cells: [verdictCell(say, current, "unknown"), verdictCell(say, editing, "match")] } ] });
-  const fresh = renderReplayGrid({ label: improve(say, "replay-results"), columns: [editing], rows: [{ entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, editing, "differs", [grouped])] }] });
+  const fresh = renderReplayGrid({ label: say("workbench.skill-improve.replay-results"), columns: [editing], rows: [{ entry: say("workbench.common.assistant"), icon: "message", cells: [verdictCell(say, editing, "differs", [grouped])] }] });
   return section("replay-grid", say("workbench.catalog-kit.replay-grid"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.two-entries-two-versions"), both)}
     ${specimen(say("workbench.catalog-kit.a-new-skill-only-the-form"), fresh)}
@@ -182,10 +181,10 @@ export function replayGridSection(say: Say): string {
 }
 
 export function askRowSection(say: Say): string {
-  const row = (id: string, state: "idle" | "busy" | "changed") => renderAskRow({ id, label: improve(say, "ask-label"), placeholder: improve(say, "ask-placeholder"),
-    value: state === "idle" ? "" : say("workbench.catalog-kit.sample-ask"), go: renderButton({ label: improve(say, "ask-go"), size: "sm", type: "submit" }),
-    ...(state === "busy" ? { busy: renderStatusMark({ label: improve(say, "ask-busy"), tone: "progress", state: "running" }) } : {}),
-    ...(state === "changed" ? { after: renderBadge({ label: improve(say, "ask-changed", { n: 2 }), tone: "info" }) + renderButton({ label: improve(say, "see-change"), variant: "link", size: "sm" }) } : {}) });
+  const row = (id: string, state: "idle" | "busy" | "changed") => renderAskRow({ id, label: say("workbench.skill-improve.ask-label"), placeholder: say("workbench.skill-improve.ask-placeholder"),
+    value: state === "idle" ? "" : say("workbench.catalog-kit.sample-ask"), go: renderButton({ label: say("workbench.skill-improve.ask-go"), size: "sm", type: "submit" }),
+    ...(state === "busy" ? { busy: renderStatusMark({ label: say("workbench.skill-improve.ask-busy"), tone: "progress", state: "running" }) } : {}),
+    ...(state === "changed" ? { after: renderBadge({ label: say("workbench.skill-improve.ask-changed", { n: 2 }), tone: "info" }) + renderButton({ label: say("workbench.skill-improve.see-change"), variant: "link", size: "sm" }) } : {}) });
   return section("ask-row", say("workbench.catalog-kit.ask-row"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.waiting-for-a-sentence"), row("board-ask-idle", "idle"))}
     ${specimen(say("workbench.catalog-kit.the-assistant-is-changing-it"), row("board-ask-busy", "busy"))}
@@ -195,11 +194,11 @@ export function askRowSection(say: Say): string {
 
 export function placeholderListSection(say: Say): string {
   const tracker = say("workbench.catalog-kit.sample-placeholder-tracker"), chat = say("workbench.catalog-kit.sample-placeholder-chat");
-  const list = (id: string, left: number) => renderPlaceholderList({ id, title: improve(say, "placeholders-title"), lead: improve(say, "placeholders-lead"),
-    ...(left ? { badge: renderBadge({ label: improve(say, "placeholders-left", { n: left }), tone: "neutral" }) } : {}),
-    rows: [{ placeholder: tracker, label: improve(say, "placeholder-name", { p: tracker }), value: left > 1 ? "" : "Linear", hint: improve(say, "placeholder-hint") },
-      { placeholder: chat, label: improve(say, "placeholder-name", { p: chat }), value: left ? "" : "Slack", hint: improve(say, "placeholder-hint") }],
-    ...(left ? {} : { after: renderCheckbox({ label: improve(say, "turn-off-source"), checked: true }) }) });
+  const list = (id: string, left: number) => renderPlaceholderList({ id, title: say("workbench.skill-improve.placeholders-title"), lead: say("workbench.skill-improve.placeholders-lead"),
+    ...(left ? { badge: renderBadge({ label: say("workbench.skill-improve.placeholders-left", { n: left }), tone: "neutral" }) } : {}),
+    rows: [{ placeholder: tracker, label: say("workbench.skill-improve.placeholder-name", { p: tracker }), value: left > 1 ? "" : "Linear", hint: say("workbench.skill-improve.placeholder-hint") },
+      { placeholder: chat, label: say("workbench.skill-improve.placeholder-name", { p: chat }), value: left ? "" : "Slack", hint: say("workbench.skill-improve.placeholder-hint") }],
+    ...(left ? {} : { after: renderCheckbox({ label: say("workbench.skill-improve.turn-off-source"), checked: true }) }) });
   return section("placeholder-list", say("workbench.catalog-kit.placeholder-list"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.some-left"), list("board-placeholders-left", 2))}
     ${specimen(say("workbench.catalog-kit.all-replaced-and-the-original"), list("board-placeholders-done", 0))}
@@ -220,7 +219,9 @@ export function stickyDetailSection(say: Say): string {
   const open = (item: string) => ({ "data-list-open": `${id}-${item}` });
   const roles = `<ul class="mw-item-groups">${renderItemGroup({ glyph: "user", name: say("workbench.catalog-kit.writing-editor"), description: say("workbench.catalog-kit.edits-drafts-trims-length-evens-the-tone"), where: say("workbench.catalog-kit.applies-in-assistant-pages"), end: inUse(say("workbench.appearance-picker.use")), label: say("workbench.kit.its-prompts"),
     attrs: open("editor"), children: [renderPickRow({ glyph: "text", name: say("workbench.catalog-kit.writing-editors-brief"), sub: say("workbench.catalog-kit.writing-tools-default-version-2"), end: inUse(say("workbench.settings-prompts.default")), attrs: open("brief") })], empty: say("workbench.kit.no-own-prompts") })}</ul>`;
-  const skills = `<ul class="mw-items">${["workbench.catalog-skill-packs.write-the-weekly-review", "workbench.catalog-kit.meeting-notes", "workbench.catalog-kit.schedule-meetings"].map((name, index) => renderPickRow({ glyph: "book", name: say(name), sub: say("workbench.catalog-kit.writing-tools-2-0"),
+  const skillNames = ["workbench.catalog-skill-packs.write-the-weekly-review", "workbench.catalog-kit.meeting-notes", "workbench.catalog-kit.schedule-meetings"];
+  const toolNames = { read: "workbench.catalog-kit.read-a-file", write: "workbench.catalog-kit.write-file", search: "workbench.catalog-kit.search-the-web" };
+  const skills = `<ul class="mw-items">${skillNames.map((_, index) => renderPickRow({ glyph: "book", name: say(skillNames[index]!), sub: say("workbench.catalog-kit.writing-tools-2-0"),
     end: index === 2 ? hold(say("workbench.settings-skills.unavailable-for-now")) : renderStatusMark({ label: say("workbench.skill-picks.state-auto"), tone: "idle", state: "ready" }), attrs: open(index === 2 ? "meetings" : `skill-${index}`) })).join("")}</ul>`;
   const toolCells = renderCells([{ name: say("workbench.catalog-kit.read-a-file"), code: "read_file", tag: renderBadge({ label: say("workbench.characters.execution-read-only"), tone: "neutral" }), attrs: open("read") },
     { name: say("workbench.catalog-kit.write-file"), code: "write_file", tag: renderBadge({ label: say("workbench.kit.writes"), tone: "warning" }), attrs: open("write") },
@@ -235,22 +236,22 @@ export function stickyDetailSection(say: Say): string {
     item("brief", "workbench.catalog-kit.writing-editors-brief", "workbench.catalog-kit.what-the-writing-editor-reads-before-every", `${renderNowBlock({ status: statusLine(inUse(say("workbench.settings-prompts.default")), say("workbench.catalog-kit.using-the-default-version-2")), note: say("workbench.kit.prompts-edit-elsewhere"), actions: go(say, "workbench.kit.edit-prompts") })}${sec(say("workbench.assistant-side-context.usage"), usage)}`, "workbench.catalog-kit.writing-editor"),
     item("editor", "workbench.catalog-kit.writing-editor", "workbench.catalog-kit.edits-drafts-trims-length-evens-the-tone", `${renderNowBlock({ status: statusLine(inUse(say("workbench.appearance-picker.use")), say("workbench.kit.applies-here")), actions: go(say, "workbench.catalog-kit.go-to-roles") })}${sec(say("workbench.assistant-side-context.usage"), usage)}`),
     item("meetings", "workbench.catalog-kit.schedule-meetings", "workbench.catalog-skill-packs.suggests-meeting-times-from-everyone-s-free-time", `${renderNowBlock({ status: statusLine(hold(say("workbench.settings-skills.unavailable-for-now")), say("workbench.settings-skills.connect-the-required-service-first")), actions: go(say, "workbench.settings-skills.manage-connections") })}`),
-    ...["read", "write", "search"].map((tool) => item(tool, ({ read: "workbench.catalog-kit.read-a-file", write: "workbench.catalog-kit.write-file", search: "workbench.catalog-kit.search-the-web" } as Record<string, string>)[tool]!, "workbench.kit.origin-runtime",
+    ...(["read", "write", "search"] as const).map((tool) => item(tool, toolNames[tool], "workbench.kit.origin-runtime",
       `${renderNowBlock({ status: statusLine(renderBadge({ label: say(tool === "write" ? "workbench.kit.writes" : "workbench.characters.execution-read-only"), tone: tool === "write" ? "warning" : "neutral" }), say("workbench.kit.tools-cannot-be-switched")) })}${sec(say("workbench.assistant-side-context.usage"), renderUsage({ head: say("workbench.kit.last-use"), last: say("workbench.catalog-kit.last-used-3-days-ago-coding"), scope: say("workbench.catalog-kit.for-tools-only-the-time-of-the") }))}`)),
-    ...[0, 1].map((index) => item(`skill-${index}`, ["workbench.catalog-skill-packs.write-the-weekly-review", "workbench.catalog-kit.meeting-notes"][index]!, "workbench.catalog-kit.a-skill-in-writing-tools", sec(say("workbench.assistant-side-context.usage"), usage))),
+    ...[0, 1].map((index) => item(`skill-${index}`, skillNames[index]!, "workbench.catalog-kit.a-skill-in-writing-tools", sec(say("workbench.assistant-side-context.usage"), usage))),
   ].join("");
   // The list is longer than the frame, so scrolling it shows the detail staying in view.
   const more: ReadonlyArray<readonly [string, string, string, Parameters<typeof packCounts>[1], "on" | "off"]> = [
-    ["workshop", "Workshop", "workbench.catalog-kit.the-roles-mcp-and-tools-used-while", { role: 2, prompt: 2, skill: 0, mcp: 1, tool: 6 }, "on"],
-    ["digest", "Digest", "workbench.catalog-kit.message-summaries-and-sorting", { role: 0, prompt: 2, skill: 0, mcp: 0, tool: 1 }, "on"],
-    ["builtin", say("workbench.kit.builtin"), "workbench.catalog-kit.the-personal-assistant-every-agent-tool-and", { role: 1, prompt: 1, skill: 1, mcp: 1, tool: 12 }, "on"],
-    ["roles", say("workbench.catalog-kit.your-roles"), "workbench.catalog-kit.roles-you-wrote-yourself", { role: 2, prompt: 0, skill: 0, mcp: 0, tool: 4 }, "on"],
-    ["roadmap", "Roadmap", "workbench.catalog-kit.planning-and-splitting-goals", { role: 1, prompt: 3, skill: 0, mcp: 0, tool: 2 }, "on"],
-    ["legal", say("workbench.catalog-skill-packs.legal-review"), "workbench.catalog-kit.reviews-contracts-compares-versions", { role: 1, prompt: 1, skill: 2, mcp: 0, tool: 1 }, "off"],
-    ["local", say("workbench.catalog-kit.imported-here-claude-code"), "workbench.catalog-kit.skills-brought-in-from-local-agents", { role: 0, prompt: 0, skill: 4, mcp: 0, tool: 0 }, "on"],
+    ["workshop", "Workshop", say("workbench.catalog-kit.the-roles-mcp-and-tools-used-while"), { role: 2, prompt: 2, skill: 0, mcp: 1, tool: 6 }, "on"],
+    ["digest", "Digest", say("workbench.catalog-kit.message-summaries-and-sorting"), { role: 0, prompt: 2, skill: 0, mcp: 0, tool: 1 }, "on"],
+    ["builtin", say("workbench.kit.builtin"), say("workbench.catalog-kit.the-personal-assistant-every-agent-tool-and"), { role: 1, prompt: 1, skill: 1, mcp: 1, tool: 12 }, "on"],
+    ["roles", say("workbench.catalog-kit.your-roles"), say("workbench.catalog-kit.roles-you-wrote-yourself"), { role: 2, prompt: 0, skill: 0, mcp: 0, tool: 4 }, "on"],
+    ["roadmap", "Roadmap", say("workbench.catalog-kit.planning-and-splitting-goals"), { role: 1, prompt: 3, skill: 0, mcp: 0, tool: 2 }, "on"],
+    ["legal", say("workbench.catalog-skill-packs.legal-review"), say("workbench.catalog-kit.reviews-contracts-compares-versions"), { role: 1, prompt: 1, skill: 2, mcp: 0, tool: 1 }, "off"],
+    ["local", say("workbench.catalog-kit.imported-here-claude-code"), say("workbench.catalog-kit.skills-brought-in-from-local-agents"), { role: 0, prompt: 0, skill: 4, mcp: 0, tool: 0 }, "on"],
   ];
   const offMark = () => renderStatusMark({ label: say("workbench.characters.disabled"), tone: "quiet", state: "paused" });
-  const others = more.map(([key, name, about, , state]) => detailOf(`${id}-${key}`, name, say(about), renderNowBlock({ status: state === "off"
+  const others = more.map(([key, name, about, , state]) => detailOf(`${id}-${key}`, name, about, renderNowBlock({ status: state === "off"
     ? statusLine(offMark(), say("workbench.kit.disabled-description")) : statusLine(inUse(say("workbench.appearance-picker.use")), say("workbench.kit.all-available")),
     actions: state === "off" ? renderButton({ label: say("workbench.home-plugin-page.enable-plugin"), variant: "primary", size: "sm" }) : "" }), false, back)).join("");
   const list = `<ul class="mw-items">${packRow(say, say("workbench.catalog-kit.writing-tools"), { role: 1, prompt: 1, skill: 3, mcp: 0, tool: 3 }, hold(say("workbench.catalog-kit.sample-1-needs-a-look")), true, { "data-list-pick": `${id}-writing` })}${

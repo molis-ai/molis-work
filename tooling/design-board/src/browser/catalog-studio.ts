@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { catalogBrowserSay as say } from "./catalog-say.js";
+import { catalogBrowserSay, type CatalogBrowserSay } from "./catalog-say.js";
 
-const word = (key: string) => say(`workbench.catalog-board.studio.${key}`);
+const say: CatalogBrowserSay = catalogBrowserSay;
 
 function wirePreviewSkin(): void {
   const body = document.body;
@@ -55,7 +55,7 @@ function wireSamples(root: HTMLElement): void {
   };
   glyph(send, "arrow");
   glyph(attach, "paperclip");
-  attach.title = word("attachment");
+  attach.title = say("workbench.catalog-board.studio.attachment");
   attach.setAttribute("aria-label", attach.title);
   attach.removeAttribute("aria-haspopup");
   attach.removeAttribute("aria-expanded");
@@ -87,13 +87,19 @@ function wireSamples(root: HTMLElement): void {
   const add = (text: string) => {
     const row = template.cloneNode(true) as HTMLElement;
     label(row).textContent = text;
-    row.querySelector("[data-demo=date]")!.textContent = word("today");
+    row.querySelector("[data-demo=date]")!.textContent = say("workbench.catalog-board.studio.today");
     tasks.prepend(row);
     update();
   };
-  const open = (kind: string, row: HTMLElement | null) => {
+  const dialogTitles = {
+    new: "workbench.catalog-board.studio.new",
+    preview: "workbench.catalog-board.studio.preview",
+    rename: "workbench.catalog-board.studio.rename",
+    move: "workbench.catalog-board.studio.move",
+  } as const;
+  const open = (kind: keyof typeof dialogTitles, row: HTMLElement | null) => {
     editing = kind === "new" ? null : row;
-    get("#board-dialog-title").textContent = word(kind);
+    get("#board-dialog-title").textContent = say(dialogTitles[kind]);
     projects.hidden = kind !== "move";
     preview.hidden = kind !== "preview";
     title.hidden = save.hidden = !projects.hidden || !preview.hidden;
@@ -124,7 +130,7 @@ function wireSamples(root: HTMLElement): void {
     if (show) {
       const file = document.createElement("span");
       file.className = "mw-tag";
-      file.textContent = word("attachment");
+      file.textContent = say("workbench.catalog-board.studio.attachment");
       composer.prepend(file);
     }
     attach.setAttribute("aria-pressed", String(show));
@@ -135,7 +141,7 @@ function wireSamples(root: HTMLElement): void {
     setFile(false);
     draft.value = "";
     draft.dispatchEvent(new Event("input", { bubbles: true }));
-    window.molisToast?.(word("sent"));
+    window.molisToast?.(say("workbench.catalog-board.studio.sent"));
     draft.focus();
   });
   root.addEventListener("click", event => {
@@ -150,7 +156,7 @@ function wireSamples(root: HTMLElement): void {
       case "edit": open("rename", row); break;
       case "date":
         button.dataset.day = button.dataset.day === "tomorrow" ? "today" : "tomorrow";
-        button.textContent = word(button.dataset.day);
+        button.textContent = say(button.dataset.day === "tomorrow" ? "workbench.catalog-board.studio.tomorrow" : "workbench.catalog-board.studio.today");
         break;
       case "more": action("rename").focus(); break;
       case "project":
@@ -169,7 +175,7 @@ function wireSamples(root: HTMLElement): void {
         if (!row) break;
         row.remove();
         update();
-        window.molisToast?.(word("archived"), {
+        window.molisToast?.(say("workbench.catalog-board.studio.archived"), {
           undoLabel: say("workbench.catalog-board.ex.pat-undo"),
           undo: () => { tasks.prepend(row); update(); },
         });

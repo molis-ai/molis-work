@@ -1,5 +1,5 @@
 import type { WorkflowLink, WorkflowLinkKind } from "../model.js";
-import { DEFAULT_BODY_TOKEN, TOKEN_LABELS, WORKFLOW_PAYLOAD_FIELDS } from "../template-fields.js";
+import { DEFAULT_BODY_TOKEN, tokenLabel, WORKFLOW_PAYLOAD_FIELDS } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ico, kindHelp, kindName, required, settle } from "./dom.js";
@@ -30,7 +30,7 @@ export function linkView(page: WorkflowsPage, link: WorkflowLink) {
         open: customized,
         body: field("title_template", uiText.text("workflows.rule.title"), link.title_template, 1, uiText.text("workflows.rule.title-placeholder", { title: "{title}" }))
           + field("body_template", uiText.text("workflows.rule.body"), link.body_template, 5, uiText.text("workflows.rule.body-placeholder", { source: "{source}", link: "{url}", body: "{body}" }))
-          + `<p class="wf-tokens"><span>${esc(uiText.text("workflows.rule.insert"))}</span>` + WORKFLOW_PAYLOAD_FIELDS.map((token) => `<button type="button" class="wf-token" data-wf-token="{${token}}" title="${esc(uiText.text("workflows.rule.insert-into-body"))}">${esc(uiText.text(TOKEN_LABELS[token]))}</button>`).join("") + "</p>"
+          + `<p class="wf-tokens"><span>${esc(uiText.text("workflows.rule.insert"))}</span>` + WORKFLOW_PAYLOAD_FIELDS.map((token) => `<button type="button" class="wf-token" data-wf-token="{${token}}" title="${esc(uiText.text("workflows.rule.insert-into-body"))}">${esc(tokenLabel(token, uiText.text))}</button>`).join("") + "</p>"
           + `<p class="wf-hint">${esc(uiText.text("workflows.rule.title-empty-note"))}</p>`,
       });
   }

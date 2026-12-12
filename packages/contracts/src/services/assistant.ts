@@ -752,6 +752,8 @@ export interface AssistantFollowUp {
   label: string;
   text: string;
   repeat: "none" | "daily" | "weekly";
+  /** The requested first occurrence (ISO). Recurrences keep its local clock time even after a skipped hour. */
+  first_at: string;
   /** The next time it is due (ISO); absent once a one-time follow-up has run or been missed. */
   next_at?: string;
   time_zone: string;

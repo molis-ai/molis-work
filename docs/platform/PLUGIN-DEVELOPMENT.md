@@ -580,6 +580,8 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 成果与过程项的固定版本是平台集合（`PLATFORM_SYNC_COLLECTIONS` 的 `artifacts` 主人，`store:'library'|'process'`），属于分区主库平台表（`partition-platform`），不是插件绑定。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验，但**从不创建目标分区**：分区只由目录集合建立，目标分区未到时这条内容记为暂时不可用、等目录同步后自动重试。同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
 
+插件自存的固定版本（`molis_fixed_versions`）由平台另外同步，插件不用声明：每个这样的插件有一个平台集合 `@fixed_versions`，随「成果及固定版本」这一个选择一起开关，后装的插件自动加入。每条记录的正文作为附件走；对象移到别的项目后，另一台设备上的记录和正文跟着走，不重新下载。
+
 同步范围按分区 3 种（`PARTITION_SYNC_SCOPES`：分区主库平台表、插件独立库、分区文件）+ Home 2 种（`HOME_SYNC_SCOPES`：`home-document` 归 `system.shelf`、`home-store` 归系统），定义在 `@molis-ai/molis-work-contracts/modules/sync-replication`。Shelf 的 `copies` 在 Manifest 声明 `owner_document`，由宿主目录的 `syncDocuments` 提供文件操作。发现不会建立分区、启用插件或自动勾选集合。每个集合有独立的日志和游标。
 
 插件在 Manifest 的 `sync.collections` 声明每个集合的键、可携带的表和列、依赖，以及 `adapter.conflict: "keep-both"`。分区库普通父子记录使用 `aggregates`，整组项目事实使用 `sections`。选择 `adapter.projection: "declared"` 时，平台按声明跟踪本机写入、生成增量和应用远端记录。安装外部插件后，当前分区立即可发现其集合，是否同步由本人选择。

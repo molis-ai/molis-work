@@ -18,7 +18,7 @@ import { openPartitionLibraryDatabase } from './fixtures/plugin-home-stores.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { syncRefusal } from './fixtures/sync-refusal.js';
 
-test('a plugin cannot claim the fixed-version collection, track its rows or declare the table as business data', () => {
+test('S-fixed-versions FXV-01 a plugin cannot claim the fixed-version collection, track its rows or declare the table as business data', () => {
   const database = pagesManifest.databases!.partition!, documents = pagesManifest.sync!.collections[0]!;
   const compile = (collection: typeof documents) => pluginSyncDatabaseDeclaration({
     ...pagesManifest, sync: { protocol_version: 1, collections: [collection] },
@@ -93,7 +93,7 @@ async function devices(t: TestContext) {
   return { source, target, run, sent: pair.sent, partition: source.project().project_id };
 }
 
-test('a live plugin can read its version through the service but cannot read or overwrite it through SQL', async t => {
+test('S-fixed-versions FXV-02 a live plugin can read its version through the service but cannot read or overwrite it through SQL', async t => {
   const { source } = await devices(t);
   const version = await pin(source, 'Protected');
   await inPages(source, async ({ client }, fixed) => {
@@ -202,7 +202,7 @@ test('offline pins converge by time then UUID, and only changed ordinals produce
   assert.equal(writes().length, count, 'settled replicas do not echo renumbering');
 });
 
-test('a withdrawal is retained with its bytes and a stale correction cannot reopen it', async t => {
+test('S-fixed-versions FXV-05 a withdrawal is retained with its bytes and a stale correction cannot reopen it', async t => {
   const { source, target, run, partition } = await devices(t);
   const version = await pin(source, 'Withdrawn');
   await run(source);
@@ -225,7 +225,7 @@ test('a withdrawal is retained with its bytes and a stale correction cannot reop
   assert.deepEqual(versions(target), [{ ...version, withdrawn_at }]);
 });
 
-test('receiving refuses foreign scope, grants, references and corrupt attachments before keeping anything', async t => {
+test('S-fixed-versions FXV-03 receiving refuses foreign scope, grants, references and corrupt attachments before keeping anything', async t => {
   const { source, target, partition } = await devices(t);
   const version = await pin(source, 'Restricted');
   const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id);
@@ -265,7 +265,7 @@ test('receiving refuses foreign scope, grants, references and corrupt attachment
   assert.equal(wire.projectId, partition);
 });
 
-test('removing the plugin during download refuses the late bytes and leaves the library empty', async t => {
+test('S-fixed-versions FXV-04 removing the plugin during download refuses the late bytes and leaves the library empty', async t => {
   const { source, target, partition } = await devices(t);
   const version = await pin(source, 'No longer shared');
   const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id);
@@ -345,7 +345,7 @@ test('a version that moved with its object leaves the old project and arrives in
   assert.equal(sent().filter(row => row.url.endsWith('/v1/changes') && row.body).length, count, 'a settled move is not sent again');
 });
 
-test('an arrival that comes before the departure waits and takes nothing from the old project', async t => {
+test('S-fixed-versions FXV-06 an arrival that comes before the departure waits and takes nothing from the old project', async t => {
   const { source, target, from, to, version, at } = await moved(t);
   const upload = await source.bind(PAGES_PLUGIN_ID, selection.collection_id), download = await target.bind(PAGES_PLUGIN_ID, selection.collection_id);
   const [arrival, departure] = [to, from].map(partition => JSON.stringify([partition, version.version_uuid])) as [string, string];

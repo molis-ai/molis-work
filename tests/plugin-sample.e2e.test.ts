@@ -275,7 +275,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.match(japanese, /ローカルプラグインサンプル/);
     assert.match(japanese, /保存済みの結果：1/);
     assert.match(japanese, /1 件の結果を保存しました/);
-    assert.ok(japanese.includes("出典：Tom&#039;s R&amp;D notes"), japanese);
+    assert.ok(japanese.includes("出典：Tom&#039;s R&amp;D notes、Team digest"), japanese);
     assert.equal(inEnglish.status, 0, inEnglish.stderr);
     assert.equal(inChinese.status, 0, inChinese.stderr);
     const english = JSON.parse(inEnglish.stdout).rendered_ui[0].html as string, chinese = JSON.parse(inChinese.stdout).rendered_ui[0].html as string;
@@ -285,9 +285,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.match(chinese, /本地插件样例/);
     assert.match(chinese, /已保存的结果：1/);
     assert.match(chinese, /已保存 1 个结果/);
-    // A name with ' and & is escaped once, by `t`: never left raw, never twice.
-    assert.ok(english.includes("Source: Tom&#039;s R&amp;D notes"), english);
-    assert.ok(chinese.includes("来源：Tom&#039;s R&amp;D notes"), chinese);
+    // A name with ' and & is escaped once, by `t`: never left raw, never twice; the list is joined the way each language joins one.
+    assert.ok(english.includes("Sources: Tom&#039;s R&amp;D notes, Team digest"), english);
+    assert.ok(chinese.includes("来源：Tom&#039;s R&amp;D notes、Team digest"), chinese);
     for (const html of [english, chinese, japanese]) assert.equal(/&amp;(?:amp|#039);/u.test(html), false, html);
     const undeclared = devIn("fr", "state-fr");
     assert.equal(undeclared.status, 1, undeclared.stderr);
@@ -297,8 +297,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
     // FSS-60 FSS-62 (#1976 review ① item 4): dev compares the language it draws in with the default, as validate does. Arguments that differ
-    // would leave `{name}` on the page, so the run stops and names both files; a language short of a key only shows the default's word.
-    writeFileSync(zhPath, zhSource.replace("来源：{name}", "来源：{who}"));
+    // would leave `{names}` on the page, so the run stops and names both files; a language short of a key only shows the default's word.
+    writeFileSync(zhPath, zhSource.replace("来源：{names}", "来源：{who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
     assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
@@ -390,7 +390,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const copyWords = registerPluginText(pluginLocaleReader(copy.default.manifest, path => existsSync(join(repositorySample, path)) ? readFileSync(join(repositorySample, path), "utf8") : null)!, { t: true, activation });
     try {
       assert.equal(runWithLocale("zh", () => runWithPluginText(activation, () => copy.t("notes.main.title"))), "本地插件样例");
-      assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { name: "Tom's" }))), "Source: Tom&#039;s");
+      assert.equal(runWithLocale("en", () => runWithPluginText(activation, () => copy.t("notes.main.source", { names: "Tom's" }))), "Sources: Tom&#039;s");
     } finally { copyWords(); }
     assert.ok(existsSync(join(repositorySample, "node_modules/@molis-ai/molis-work-plugin-sdk/dist/page-globals.d.ts")));
     const repositoryRun = dev(join(directory, "repository-state"), repositorySample);

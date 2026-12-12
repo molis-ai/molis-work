@@ -31,7 +31,9 @@ function resolveToolbarLabel(label: string | TextRef, fallback: string, readText
         ? arg.text
         : arg.kind === "number"
           ? { kind: "number" as const, number: arg.number, ...(arg.style ? { style: arg.style } : {}) }
-          : { kind: "date" as const, at: arg.at, style: arg.style, ...(arg.time_zone ? { time_zone: arg.time_zone } : {}) },
+          : arg.kind === "list"
+            ? { kind: "list" as const, items: arg.items }
+            : { kind: "date" as const, at: arg.at, style: arg.style, ...(arg.time_zone ? { time_zone: arg.time_zone } : {}) },
     ]))
     : undefined;
   try {

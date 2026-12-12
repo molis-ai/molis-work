@@ -7,13 +7,13 @@ import type {
   DatasetColumn,
   DatasetColumnInput,
   DatasetColumnType,
-  DatasetEditedCell,
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
   DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
+import type { DatasetCreate, DatasetEditedCell, DatasetUpdate } from "./action-schema.js";
 import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
 import { datasetErrors } from "./error.js";
 import { DATASET_DATABASE } from "./database.js";
@@ -89,7 +89,7 @@ export class DatasetStore {
     return fromRow(row, this.partition);
   }
 
-  create(input: { title?: string }): DatasetRecord {
+  create(input: DatasetCreate): DatasetRecord {
     const now = new Date().toISOString();
     const record: DatasetRecord = {
       id: crypto.randomUUID(),
@@ -109,18 +109,7 @@ export class DatasetStore {
     return record;
   }
 
-  update(id: string, patch: {
-    title?: string;
-    description?: string;
-    columns?: readonly DatasetColumnInput[];
-    rows?: readonly DatasetRowInput[];
-    /** The table version the page or tool read; columns and rows saved with it keep what was added or changed after it. */
-    read_version?: number;
-    /** The columns and rows the person added or changed since that read; without it, every sent one that differs counts. */
-    edited?: readonly string[];
-    /** The cells the person changed since that read: of a row another writer also changed, only these are the person's. */
-    edited_cells?: readonly DatasetEditedCell[];
-  }): DatasetRecord {
+  update(id: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;

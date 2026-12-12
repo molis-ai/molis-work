@@ -59,11 +59,14 @@ const ROOT_CONFIG = /^[^/]+$/;
  * What makes `native-checks` (rustfmt, clippy, cargo test, the Swift type check, on a macOS runner whose capacity is scarce) run: the
  * desktop shell, any Rust or Swift file (an added, changed, renamed or deleted one), the Swift helpers under
  * apps/local-host/native/, the workflows, the script and tests of the checks and of this selection, the Rust toolchain and its caches,
- * and any file at the root that is not a Markdown document. The list errs wide: a change outside it is one the job cannot see.
+ * the language table and design resources the shell's build script compiles in, and any file at the root that is not a Markdown
+ * document. The list errs wide: a change outside it is one the job cannot see. The Workbench's language files are read by the same build
+ * script, but only for their `workbench.native-*` words: `decideNative` runs the job when those words changed, not for every new phrase.
  */
 export const NATIVE_RUN_WHEN = {
   prefixes: ["apps/desktop/", "apps/local-host/native/", ".github/workflows/", ".github/actions/", ".cargo/"],
-  files: ["scripts/gates/native-checks.mjs", "scripts/script-paths.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs"],
+  files: ["scripts/gates/native-checks.mjs", "scripts/script-paths.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs",
+    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/soft-workbench.json", "packages/design-system/resources/fonts/system-sans.json"],
   extensions: [".rs", ".swift"],
   names: ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", "clippy.toml", ".clippy.toml", "rustfmt.toml", ".rustfmt.toml"],
 };
@@ -137,14 +140,29 @@ export function ciYmlTouchesNative(baseText, headText) {
   return before.header !== after.header || before.nativeBlock !== after.nativeBlock;
 }
 
-function readCiWorkflowPair(root, base) {
+/** A changed file as it was at the merge base with `base` and as it is now; null when either side cannot be read (callers fail closed). */
+function readPair(root, base, file) {
   if (!root || !base) return null;
   try {
     const mergeBase = execFileSync("git", ["merge-base", "HEAD", base], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
     if (!mergeBase) return null;
-    const baseText = execFileSync("git", ["show", `${mergeBase}:${CI_WORKFLOW}`], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, stdio: ["ignore", "pipe", "pipe"] });
-    const headText = readFileSync(path.join(root, CI_WORKFLOW), "utf8");
+    const baseText = execFileSync("git", ["show", `${mergeBase}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 1 << 24, stdio: ["ignore", "pipe", "pipe"] });
+    const headText = readFileSync(path.join(root, file), "utf8");
     return { baseText, headText };
+  } catch {
+    return null;
+  }
+}
+
+/** The Workbench's language files; the desktop shell's build script compiles their `workbench.native-*` words (decision 97, 127-4b). */
+const WORKBENCH_LOCALE = /^apps\/workbench\/resources\/locales\/[^/]+\.json$/u;
+
+/** The shell's words in one language file, in file order, or null when the text is not a language file. */
+function nativeWords(text) {
+  try {
+    const messages = JSON.parse(text).messages;
+    if (!messages || typeof messages !== "object") return null;
+    return JSON.stringify(Object.entries(messages).filter(([key]) => key.startsWith("workbench.native-")));
   } catch {
     return null;
   }
@@ -153,9 +171,11 @@ function readCiWorkflowPair(root, base) {
 /**
  * The decision for `native-checks`: `none` only when affected-tests answered and no changed path (a rename counts by both names) is one the
  * job reads — or, when `.github/workflows/ci.yml` is the sole matching file, its top-level header and `native-checks:` block are
- * provably unchanged against `base`. `whole` (the job runs) for every other way out, a failure of affected-tests or git diff included.
+ * provably unchanged against `base`. A changed Workbench language file counts when its desktop words differ from `base`. `whole` (the job
+ * runs) for every other way out, a failure of affected-tests or git diff, or a language file unreadable on either side, included.
+ * `pairs` stands in for git in tests: each file's `{ baseText, headText }`.
  */
-export function decideNative({ affected, failure, root, base, ciYmlBase, ciYmlHead }) {
+export function decideNative({ affected, failure, root, base, pairs }) {
   const whole = (reasons) => ({ mode: "whole", reasons });
   if (!affected) return whole([failure ?? "affected-tests gave no answer"]);
   const changed = changedPaths(affected);
@@ -163,11 +183,15 @@ export function decideNative({ affected, failure, root, base, ciYmlBase, ciYmlHe
   const reads = (file) => NATIVE_RUN_WHEN.prefixes.some((prefix) => file.startsWith(prefix)) || NATIVE_RUN_WHEN.files.includes(file)
     || NATIVE_RUN_WHEN.extensions.some((extension) => file.endsWith(extension)) || NATIVE_RUN_WHEN.names.includes(file.split("/").pop())
     || (ROOT_CONFIG.test(file) && !file.endsWith(".md"));
-  const touched = [...new Set(changed.filter(reads))];
+  const pairOf = (file) => (pairs ? pairs[file] ?? null : readPair(root, base, file));
+  const wordsChanged = (file) => {
+    const pair = pairOf(file);
+    const before = pair && nativeWords(pair.baseText), after = pair && nativeWords(pair.headText);
+    return before === null || after === null || before !== after;
+  };
+  const touched = [...new Set(changed.filter((file) => reads(file) || (WORKBENCH_LOCALE.test(file) && wordsChanged(file))))];
   if (touched.length === 1 && touched[0] === CI_WORKFLOW) {
-    const pair = (ciYmlBase !== undefined || ciYmlHead !== undefined)
-      ? { baseText: ciYmlBase, headText: ciYmlHead }
-      : readCiWorkflowPair(root, base);
+    const pair = pairOf(CI_WORKFLOW);
     if (!pair) return whole([`the job reads these changed files: ${CI_WORKFLOW} (base diff unavailable; fail-closed)`]);
     if (!ciYmlTouchesNative(pair.baseText, pair.headText)) {
       return { mode: "none", reasons: [`only non-native jobs in ${CI_WORKFLOW} changed (top-level header and native-checks block unchanged)`] };

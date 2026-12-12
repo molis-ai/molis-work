@@ -251,6 +251,7 @@ test("schema failures keep the complete paid reply in the review draft, includin
   const value = { title: "Model title", body: "From the source [S1]", cited: ["S1"] };
   const replies = [
     JSON.stringify({ ...value, cited: "S1" }),
+    JSON.stringify({ ...value, body: "  \n " }),
     `  Here is the answer:\n${JSON.stringify(value)}\nEnd of answer.\n`,
   ];
   let next = 0;

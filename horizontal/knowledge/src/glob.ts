@@ -4,11 +4,12 @@
  * caller's text, so no pattern can stall the Host.
  */
 
-const MAX_ALTERNATIVES = 32;
+// Bound the Cartesian product of brace groups. Explicit alternatives are never a reason to drop a name.
+const PRODUCT_BUDGET = 32;
 const WILD = /[*?{]/u;
 
-/** `{a,b}` written out, innermost last; at most `MAX_ALTERNATIVES` patterns, and an unclosed brace is literal. */
-function expand(pattern: string): string[] {
+/** `{a,b}` written out, innermost last; stop at the first unseen result, and an unclosed brace is literal. */
+function expand(pattern: string, limit: number): string[] {
   const open = pattern.indexOf("{");
   if (open < 0) return [pattern];
   let depth = 0, close = -1;
@@ -23,9 +24,8 @@ function expand(pattern: string): string[] {
   const bounds = [open, ...cuts, close];
   const head = pattern.slice(0, open), tail = pattern.slice(close + 1);
   const out: string[] = [];
-  for (let index = 0; index < bounds.length - 1 && out.length < MAX_ALTERNATIVES; index += 1) {
-    for (const each of expand(head + pattern.slice(bounds[index]! + 1, bounds[index + 1]) + tail)) {
-      if (out.length >= MAX_ALTERNATIVES) break;
+  for (let index = 0; index < bounds.length - 1 && out.length < limit; index += 1) {
+    for (const each of expand(head + pattern.slice(bounds[index]! + 1, bounds[index + 1]) + tail, limit - out.length)) {
       out.push(each);
     }
   }
@@ -49,6 +49,8 @@ export function nameMatches(segment: string, name: string): boolean {
 const segmentMatches = (segment: string, name: string) => (!name.startsWith(".") || segment.startsWith(".")) && nameMatches(segment, name);
 
 export interface PathPattern {
+  /** Further combinations remain outside this walk. */
+  readonly more: boolean;
   /** The pattern's alternatives, each split into folder segments. */
   readonly alternatives: readonly (readonly string[])[];
   /** The folders a walk starts from: each alternative's leading names that have no wildcard. */
@@ -80,7 +82,9 @@ function walkMatch(segments: readonly string[], path: readonly string[], prefix:
 
 /** Null when the pattern names nothing a relative path could be (empty, absolute, or climbing out with `..`). */
 export function pathPattern(pattern: string): PathPattern | null {
-  const alternatives = expand(pattern.trim()).map(each => each.split("/").filter(segment => segment && segment !== "."))
+  const limit = Math.max(PRODUCT_BUDGET, pattern.split(",").length);
+  const expanded = expand(pattern.trim(), limit + 1);
+  const alternatives = expanded.slice(0, limit).map(each => each.split("/").filter(segment => segment && segment !== "."))
     .map(segments => segments.filter((segment, index) => segment !== "**" || segments[index - 1] !== "**"));
   if (!alternatives.length || alternatives.some(segments => !segments.length || segments.includes("..")) || pattern.trim().startsWith("/")) return null;
   const starts = alternatives.map(segments => {
@@ -92,6 +96,7 @@ export function pathPattern(pattern: string): PathPattern | null {
   const outer = starts.filter((start, index) => !starts.some((other, at) => at !== index && other.length <= start.length
     && other.every((name, k) => start[k] === name) && (other.length < start.length || at < index)));
   return {
+    more: expanded.length > limit,
     alternatives,
     starts: outer,
     matches: path => alternatives.some(segments => walkMatch(segments, path, false)),

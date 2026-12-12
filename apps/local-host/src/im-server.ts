@@ -84,6 +84,7 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
             const member = current.identity.requireMember(session);
             if (!stored) current.continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
             current.identity.access(session,project.id);
+            if (stored) current.continuity.syncProjectTitle(project);
           }
           // A new project without an owner still needs the normal name form.
           response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});

@@ -73,6 +73,12 @@ function stateOf(event: WorkLineEvent): LineEventState {
   return FAILED.has(ring) ? "failed" : CHECK.has(ring) ? "verify" : STOPPED.has(ring) ? "stopped" : RUNNING.has(ring) ? "running" : QUEUED.has(ring) ? "queued" : DONE.has(ring) ? "done" : "";
 }
 
+function drawIfChanged(node: HTMLElement, html: string): void {
+  if (node.dataset.drawn === html) return;
+  node.innerHTML = html;
+  node.dataset.drawn = html;
+}
+
 /** A plugin's hue on the tab strip is its hue on the line; one that declares none is drawn in the neutral ink. */
 function hues(): Map<string, string> {
   try {
@@ -199,10 +205,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
         slot.innerHTML = renderParkedList({ id, rows: "" });
       }
       const rows = slot.querySelector<HTMLElement>("[data-parked-rows]")!, html = rowsOf(id, true, () => false);
-      if (rows.dataset.drawn !== html) {
-        rows.dataset.drawn = html;
-        rows.innerHTML = html;
-      }
+      drawIfChanged(rows, html);
     }
     read.parkedChanged();
   };
@@ -255,10 +258,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     // 信息 with no event in front says how the place stands, from the same read.
     if (place) {
       const html = renderPlaceCard({ waiting: read.waiting(), counts: { done: read.wing("done").length, now: read.wing("now").length, next: read.wing("next").length }, tasks: read.unplaced() });
-      if (place.dataset.drawn !== html) {
-        place.dataset.drawn = html;
-        place.innerHTML = html;
-      }
+      drawIfChanged(place, html);
     }
     titled();
     paintParked();
@@ -394,7 +394,7 @@ function installStack({ line, counts, stack }: FootParts & { readonly stack: HTM
     if (chip) { chip.hidden = !all.length; chip.querySelector("[data-n]")!.textContent = String(all.length); chip.setAttribute("aria-label", uiText.text("workbench.work-line.your-turn-n", { n: all.length })); }
     if (!all.length) {
       const hadFocus = stack.contains(document.activeElement);
-      front = ""; close(); stack.innerHTML = renderStackEmpty(); stack.removeAttribute("data-count");
+      front = ""; close(); drawIfChanged(stack, renderStackEmpty()); stack.removeAttribute("data-count");
       // The keys inside the input are away while the conversation is open: then the column's chosen tab, else the input.
       const seen = (node: HTMLElement) => node.getClientRects().length > 0;
       if (hadFocus) ([...counts.querySelectorAll<HTMLElement>("[data-work-list]"), ...line.querySelectorAll<HTMLElement>('[data-info-tab][aria-selected="true"]')].find(seen) ?? line.querySelector<HTMLElement>(".mw-composer__input"))?.focus({ preventScroll: true });
@@ -404,10 +404,7 @@ function installStack({ line, counts, stack }: FootParts & { readonly stack: HTM
     const item = (!held && prefer ? all.find(one => one.id === prefer) : undefined) ?? all.find(one => one.id === front) ?? all[0]!;
     front = item.id;
     const focusSelector = stackFocusTarget(document.activeElement, stack), html = item.draw(all.length - 1);
-    if (stack.dataset.drawn !== html) {
-      stack.dataset.drawn = html;
-      stack.innerHTML = html;
-    }
+    drawIfChanged(stack, html);
     stack.dataset.count = String(all.length);
     if (focusSelector && !stack.contains(document.activeElement)) (stack.querySelector<HTMLElement>(focusSelector) ?? stack.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   };
@@ -537,7 +534,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const direct = directOf(qs);
     return direct ? { decision: { task: direct.task, id: direct.id, busy: direct.busy || line.hasAttribute("data-checking"), answers: direct.answers as ("approve" | "reject")[] } } : {};
   };
-  const waitingEvents = () => [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+  const waitingEvents = () => {
+    const ranked = [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank);
+    const bySubject = new Map<string, WorkLineEvent>();
+    for (const event of ranked) {
+      const key = keyOf(event.subject);
+      if (!bySubject.has(key)) bySubject.set(key, event);
+    }
+    return [...bySubject.values()];
+  };
   // What wants a look and is not already a card here: one object is never two cards. (An event about another object — an
   // Inbox entry about a source — does not cover that object: its row in the list is where it is corrected or put away.)
   const covered = (subject: ActionSubject) => waitingEvents().some(event => keyOf(event.subject) === keyOf(subject)) || tasks.loose().some(task => keyOf(task.subject) === keyOf(subject));

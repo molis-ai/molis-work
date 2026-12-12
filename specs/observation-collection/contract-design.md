@@ -33,15 +33,15 @@
 | `actor` | `{ actor_id, actor_kind, audience, delegated_by }` | 调用上下文 |
 | `entry` | `workbench`、`cli`、`mcp`、`agent`、`workflow`、`plugin`、`schedule`、`background`、`desktop`、`assistant`、`host` | 调用上下文：本人的调用只经本机网页传输或管理命令进来，所以 `user` 受众是 `workbench`，`user_action.source = "management"` 是 `cli`；其余按受众；后台来源由装配给定；推不出是 `host` |
 | `project_id`、`install_id` | 在哪个项目、哪个安装 | 调用上下文 |
-| **`subjects`** | `{ kind, id, version? }[]`，至多 16 个 | 写入方；本批不核主人能否解析（design §2 写了要核，挪到 29 读取时核，见 §13 偏离） |
+| **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts) | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
 | **`occurred_at`** | 真实发生时间；缺省为收到时间；晚于收到时间按收到时间记并标 `clock_adjusted` | 写入方 |
 | `received_at` | 收到时间 | 采集层 |
 | `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围 |
 | **`stage`**、**`outcome`** | 阶段；结果九种：`succeeded`、`failed`、`refused`、`cancelled`、`waiting`、`no_action`、`no_response`、`taken_over`、`unknown` | 写入方 |
 | `source_class` | §5 的八类 | §5 |
 | **`conditions`** | 插件、提示词、Skill、模型的版本引用；`platform_version` 采集层盖 | 写入方给引用 |
-| **`detail`** | 这种事实自己的标量：至多 32 个键，字符串至多 512 字；放错误码、耗时、计数，不放正文 | 写入方 |
-| **`evidence`** | `{ role, ref }[]`，至多 16 条，§6 | 写入方给内容或引用 |
+| **`detail`** | 结构化标量，例如错误码、耗时、计数。正文放证据 | 写入方，内容预算见 §4 |
+| **`evidence`** | `{ role, ref }[]`，见 §6 | 写入方，内容预算见 §4 |
 | `coalesced` | 合并的条数与最后时间（只用于 §7 声明过的读取） | 采集层 |
 
 正文都走 `evidence`：好按内容去重、加密、随保留期删、受用途开关管；记录本身保持小而可数（OCL-10）。
@@ -118,7 +118,7 @@
 | 成功的命令 | `outcome: succeeded`，`detail.duration_ms` | 输入与结果快照 |
 | 成功的读取，调用方是 agent、mcp、workflow、plugin | 同上 | 输入与结果快照（这是模型或流程实际拿到的材料，OCL-05） |
 | 成功的读取，调用方是本人的页面 | 同上 | 输入快照；结果按规则不存，只记摘要与长度（`missing: by_rule`），覆盖登记计入「按规则不记」并声明「页面读取只留结果摘要」 |
-| 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：答不了一分钟内每次读取的精确时刻」（OCL-10） |
+| 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：保留首条调用编号、次数与末次时间，无法逐次还原其余编号和时刻」（OCL-10） |
 | 预期中的拒绝（`refusalExpected`）、`observation.*` 自己的调用 | 不记 | — |
 
 嵌套的同步调用若在外层事务里、外层随后回滚，它自己的记录仍是 `succeeded`；`parent_invocation_id` 连着外层那次失败的调用，读的人据此判断，本批不另加标记（§13）。
@@ -126,7 +126,7 @@
 ## 8 覆盖登记
 
 - 表 `coverage` 以 `(owner, fact, entry, project_id)` 为一行，记现在的状态、从何时起、起始的平台版本、截断／脱敏／按规则不记的计数；`coverage_gaps` 记时间段（状态、起止、条数、原因键）。十种状态：`complete`、`not_connected`、`unavailable`、`lost`、`truncated`、`redacted`、`expired`、`purged`、`not_applicable`、`by_rule`。
-- **接入清单**：observation 包里的 `OBSERVATION_COVERAGE_PLAN` 列出这一版每个入口、事实、主人与状态（没接上的写 `not_connected` 与原因键）；29 的页签照它显示，测试核它与真实装配一致。
+- **接入清单。** `OBSERVATION_COVERAGE_PLAN` 维护平台入口。插件通过 Manifest 的 `observation.coverage` 声明自己的事实，宿主按安装情况汇总。登记、实际写入和消费者的判断分别验证，见[接入说明](../../docs/horizontal/observation.md#integration)。
 - **写失败**：批量落盘失败（磁盘满、库坏）时，那一批按行键计数，记一段 `lost`；登记本身也写不进去时留在内存，下次写成功时补上；进程没来得及写进去就退出的，下次启动记一段「原因未知的丢失」，从上次最后落盘时间到这次启动。业务调用照常完成，不因记录失败报错（OCL-15，EC-10）。
 - 原因存文字键，不存译好的句子。
 
@@ -237,7 +237,7 @@
 | --- | --- | --- | --- | --- |
 | `observation.records.query@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`work_ref?`、`call_id?`、`invocation_id?`、`runtime_session_id?`、`run_id?`、`subject?`、`fact?`、`owner_kind?`、`owner_id?`、`entry?`、`actor_id?`、`outcomes?`、`source_classes?`、`include_simulated?`、`kinds?`、`since?`、`until?`、`platform_version?`、`after_seq?`、`limit?`、`resolve_subjects?` | `records`（含 `kind`、`late`、`subject_status?`）、`next_seq`、`has_more`、`recording`（含 `state`、`paused_at?`、`complete_since`） |
 | `observation.evidence.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_id`、`role?`、`use?` | `record_id`、`items`（每项 `status: "available" \| "owner_ref" \| "missing"`，快照解封后给 `text`、`media_type`、`bytes`、`redacted`；主人引用给 `owner_resolvable`；缺失给七种 `reason` 之一） |
-| `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝；BL-evaluation-read-cost） |
+| `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝，见 [#2934](https://github.com/molis-ai/molis-work/pull/2934)） |
 | `observation.coverage.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`scope_filter?`、`platform_version?`、`since?`、`until?` | `recording`、`entries`（合并 `OBSERVATION_COVERAGE_PLAN` 与库内 `coverage`）、`gaps`、`versions`、`activity_summary`（区分「无活动」与「缺数据」） |
 | `observation.settings.get@1` | `query` / `read` | `user` | 无 | `recording`、`uses`、`retention`（含 `mode`、三项 `requirements`、`shortfall`、上次清理摘要）、`space_reminder_bytes`、`evaluation_holds` |
 | `observation.settings.set@1` | `command` / `write` | `user` | `paused?`、`uses?`（`assistant?`、`evaluation?`、`export?`）、`retention_mode?`、`space_reminder_bytes?` | 更新后的 `ObservationSettingsView` |
@@ -256,7 +256,7 @@
 3. **暂停记录（OCL-09、design §6）**：
    - 本人调 `observation.settings.set@1({ paused: true })` 时，先刷完队列中暂停前已发生的记录，记下 `paused_at`；暂停期间新的写入不再落库，所有读取动作返回的 `recording` 状态均带 `state: "paused"` 与 `paused_at`（消费者可见「记录截至何时」）；恢复记录时写入一段 `state: "by_rule", reason: "recording_paused"` 的覆盖缺口。
 4. **保留期限、手动清理与容量提醒（OCL-12、PWA-111、PWA-112）**：
-   - 自动清理期限默认 `"keep"`（一直保留），可选 `"365"`、`"180"`、`"90"`、`"30"`、`"manual"`。对比周报依据（7 天）、跨两个月比较（60 天）、评测样本原始记录（120 天，与定样 `docs/design/archive/work-records/data.js` 一致）给出 `requirements` 与 `shortfall`，绝不静默延长用户所选期限。
+   - 自动清理按[现行默认值](../../horizontal/observation/src/management-state.ts)和[需求 §2.6](spec.md#26-覆盖保留与性能)执行。根据 `OBSERVATION_RETENTION_NEEDS` 对比周报、跨周期比较与评测样本所需期限，给出 `requirements` 与 `shortfall`。这些是期限提示，实际可取范围还受磁盘上限和清理影响。
    - 手动与自动清理在同一个 SQLite 事务中：删除命中范围的 `records` 与 `record_evidence`、回收不再被任何剩余记录引用的 `evidence_blobs`、在 `coverage_gaps` 记一段 `state: "expired"` 的缺口；绝不删除业务原对象、成果库版本、Pages 版本、已存简报及已留存评测样本。
    - 容量提醒线存于 `writer_state`（重启后保持），达到或超过提醒线只返回 `reminder_status: "near" | "exceeded"`，绝不自动删记录或阻断写入。
 5. **读取时核对对象主人可解析性（§13 偏离落地）**：

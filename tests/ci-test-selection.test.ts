@@ -9,7 +9,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ciYmlTouchesNative, decideJob as rawDecideJob, decideNative as rawDecideNative, extractNativeCiSlice, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
 const decideJob = rawDecideJob as (input: { job: string; list: unknown; affected?: unknown; failure?: string; weights?: Record<string, number> }) => { mode: string; shards: number[]; files: string[]; reasons: string[] };
-const decideNative = rawDecideNative as (input: { affected?: unknown; failure?: string; root?: string; base?: string; ciYmlBase?: string; ciYmlHead?: string }) => ReturnType<typeof rawDecideNative>;
+const decideNative = rawDecideNative as (input: { affected?: unknown; failure?: string; root?: string; base?: string; pairs?: Record<string, { baseText: string; headText: string }> }) => ReturnType<typeof rawDecideNative>;
 import { decideChecks as rawDecideChecks } from "../scripts/ci-check-selection.mjs";
 const decideChecks = rawDecideChecks as (input: { affected?: unknown; failure?: string }) => ReturnType<typeof rawDecideChecks>;
 import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, workflow } from "./fixtures/ci-workflow.js";
@@ -473,6 +473,7 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
     "apps/local-host/native/materials/build.sh", "crates/elsewhere/src/lib.rs", "other/Cargo.toml", "other/Cargo.lock",
     "rust-toolchain.toml", "sub/rust-toolchain", "clippy.toml", "rustfmt.toml", ".cargo/config.toml", ".github/workflows/ci.yml", ".github/workflows/full-suite.yml", ".github/actions/setup-work/action.yml",
     "scripts/gates/native-checks.mjs", "scripts/script-paths.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "package.json", ".nvmrc", "pnpm-lock.yaml",
+    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/soft-workbench.json", "packages/design-system/resources/fonts/system-sans.json",
   ]) {
     const decision = change("docs/guide.md", file);
     assert.equal(decision.mode, "whole", `${file}: ${JSON.stringify(decision)}`);
@@ -496,6 +497,20 @@ test("RAC-1766 the Rust and Swift checks run when a changed file is one they rea
   const wholeJob = (job: keyof typeof wholeShards) => decideJob({ job, list: LIST, affected: null });
   assert.deepEqual(outputLines({ security: wholeJob("security"), product: wholeJob("product"), macos: wholeJob("macos"), native: none }).filter((line: string) => line.startsWith("native")), ["native_mode=none"]);
   assert.ok(NATIVE_RUN_WHEN.extensions.includes(".rs") && NATIVE_RUN_WHEN.extensions.includes(".swift"));
+});
+
+test("127-4b the Rust checks run when a Workbench language file's desktop words change, and not for its other words", () => {
+  const file = "apps/workbench/resources/locales/en.json";
+  const pack = (messages: Record<string, string>) => JSON.stringify({ owner: "workbench", locale: "en", messages });
+  const before = pack({ "workbench.native-app.quit": "Quit", "workbench.home.title": "Home" });
+  const run = (headText: string, pairs: Record<string, { baseText: string; headText: string }> = { [file]: { baseText: before, headText } }) =>
+    decideNative({ affected: affected({ changes: [{ path: file }] }), pairs }).mode;
+  assert.equal(run(pack({ "workbench.native-app.quit": "Quit", "workbench.home.title": "Start" })), "none", "a page's words: the shell does not compile them");
+  assert.equal(run(pack({ "workbench.native-app.quit": "Quit", "workbench.native-app.unused": "Unused", "workbench.home.title": "Home" })), "whole", "an added desktop word");
+  assert.equal(run(pack({ "workbench.home.title": "Home" })), "whole", "a removed desktop word");
+  assert.equal(run(pack({ "workbench.native-app.quit": "Exit", "workbench.home.title": "Home" })), "whole", "a reworded desktop word");
+  assert.equal(run("{"), "whole", "a file that is not a language file now fails closed");
+  assert.equal(run(before, {}), "whole", "no base to compare with fails closed");
 });
 
 test("D85 native-checks skips Linux-only ci.yml edits and fails closed on header, native-checks, or unreadable base", () => {
@@ -536,18 +551,19 @@ test("D85 native-checks skips Linux-only ci.yml edits and fails closed on header
   assert.equal(ciYmlTouchesNative(null as unknown as string, baseWorkflow), true);
   assert.equal(extractNativeCiSlice("name: CI\n"), null);
 
+  const workflowPair = (headText: string) => ({ ".github/workflows/ci.yml": { baseText: baseWorkflow, headText } });
   const ciOnlyAffected = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "tests/ci-test-selection.test.ts" }] });
   // (a) Linux-only ci.yml edit skips native-checks so macos-latest is not starved.
-  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "none");
+  assert.equal(decideNative({ affected: ciOnlyAffected, pairs: workflowPair(linuxOnlyEdit) }).mode, "none");
   // (b) Edits inside native-checks: or top-level header trigger whole fail-closed.
-  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: nativeJobEdit }).mode, "whole");
-  assert.equal(decideNative({ affected: ciOnlyAffected, ciYmlBase: baseWorkflow, ciYmlHead: headerEdit }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, pairs: workflowPair(nativeJobEdit) }).mode, "whole");
+  assert.equal(decideNative({ affected: ciOnlyAffected, pairs: workflowPair(headerEdit) }).mode, "whole");
   // (c) Unreadable base or missing base/root fails closed to whole.
   assert.equal(decideNative({ affected: ciOnlyAffected }).mode, "whole");
   assert.equal(decideNative({ affected: ciOnlyAffected, root: repoRoot, base: "refs/heads/no-such-base-ref" }).mode, "whole");
   // (d) Any co-changed native trigger alongside a Linux-only ci.yml edit still runs whole.
   const withRust = affected({ changes: [{ path: ".github/workflows/ci.yml" }, { path: "apps/desktop/src-tauri/src/lib.rs" }] });
-  assert.equal(decideNative({ affected: withRust, ciYmlBase: baseWorkflow, ciYmlHead: linuxOnlyEdit }).mode, "whole");
+  assert.equal(decideNative({ affected: withRust, pairs: workflowPair(linuxOnlyEdit) }).mode, "whole");
 
   // End-to-end via real git repository + ci-test-selection.mjs CLI.
   const { root, put, commit } = scratch();

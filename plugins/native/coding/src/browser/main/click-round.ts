@@ -120,7 +120,8 @@ async function archive(page: Page, target: HTMLButtonElement) {
 /** The title becomes a field: Enter saves the name, Escape puts the old one back. */
 function rename(page: Page) {
   const { host, lifetime, q, s } = page, title = q("[data-coding-title]");
-  if (!s.current || title.querySelector("input")) return;
+  const id = s.current;
+  if (!id || title.querySelector("input")) return;
   const field = document.createElement("input");
   field.className = "mw-input";
   field.value = title.textContent || "";
@@ -129,17 +130,20 @@ function rename(page: Page) {
   field.focus();
   field.select();
   const save = async () => {
-    const id = s.current, result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
+    const result = await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title: field.value });
+    if (s.current !== id || !title.contains(field)) return;
     title.textContent = sessionTitle(result.session);
     await refreshState(page);
+    if (s.current !== id) return;
     host.openItem("coding", id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
   lifetime.listen(field, "keydown", event => {
-    const key = (event as KeyboardEvent).key;
+    const { key, isComposing, keyCode } = event as KeyboardEvent;
+    if (isComposing || keyCode === 229) return;
     if (key === "Enter") {
       event.preventDefault();
-      void save().catch(error => status(page, errorMessage(error), true));
+      void save().catch(error => { if (s.current === id) status(page, errorMessage(error), true); });
     }
     if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });

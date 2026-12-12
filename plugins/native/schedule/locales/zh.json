@@ -86,7 +86,7 @@
     "schedule.job.skipped-note": "错过了原定时间，已跳过。可以给它定一个新时间。",
     "schedule.job.install-first": "请先安装并启用对应插件，再刷新查看当前安装。",
     "schedule.job.last-wake": "上次唤醒",
-    "schedule.job.never-woken": "还没运行",
+    "schedule.job.never-woken": "暂无运行记录",
     "schedule.job.note": "说明",
     "schedule.job.object-key": "对象标识",
     "schedule.job.repeat": "重复",

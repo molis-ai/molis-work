@@ -64,6 +64,15 @@ export class ProjectDeletionService {
       const replay = catalog.recycle.check(input);
       if (replay) return replay;
       const observed = catalog.recycle.inspect(input.project_id);
+      if (observed.recycled === input.recycled) {
+        // Save a receipt without stopping the project. If it changed while waiting for the lock, take the normal path.
+        const receipt = await catalog.commit(() => catalog.recycle.inspect(input.project_id).recycled === input.recycled
+          ? catalog.recycle.change(input, beforeEffect) : null, async () => {
+          beforeEffect();
+          (await readCatalogAccess(catalog.homeDirectory)).require(ability, options);
+        });
+        if (receipt) return receipt;
+      }
       const assertReady = () => {
         beforeEffect();
         access.require(ability, options);

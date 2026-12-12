@@ -63,7 +63,10 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
     async startContinuation({ continuation, scope }) {
       const starter = starts.current();
       if (!starter) return { later: { code: "agent.continuation_no_starter" } };
-      const sessionId = continuation.target.session.id, owner = await starts.ownerOf(sessionId).catch(() => undefined);
+      const sessionId = continuation.target.session.id;
+      let owner;
+      try { owner = await starts.ownerOf(sessionId); }
+      catch { return { later: { code: "agent.storage_busy" } }; }
       if (!owner) return { refused: { code: "agent.continuation_unknown", note: "接着做的会话已经不在了" } };
       const done = starts.mark(continuation.requestKey);
       try {

@@ -5,6 +5,8 @@ import type { StorageSpace, SpaceAssetRef } from '@molis-ai/molis-work-contracts
 
 export type { StorageSpace, SpaceAssetRef };
 const FILE = 'storage-space.json';
+// Apply the same descriptor read budget before publishing the file.
+const SPACE_METADATA_BYTES = 4096;
 const SPACE_TABLE_DEFINITION = 'molis_storage_space (singleton INTEGER PRIMARY KEY CHECK(singleton=1), space_id TEXT NOT NULL, descriptor TEXT NOT NULL)';
 export const STORAGE_SPACE_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SPACE_TABLE_DEFINITION};`;
 
@@ -40,20 +42,22 @@ export function teamStorageSpace(issuer: string, applicationId: string, teamId: 
 
 /** A Home is one immutable ownership scope. Existing Homes become local in place. */
 export function ensureStorageSpace(home: string, expected?: StorageSpace): StorageSpace {
-  if (expected) validate(expected);
+  const requested = expected && validate(expected);
   fs.mkdirSync(home,{recursive:true,mode:0o700});
   const file=path.join(home,FILE);
-  const value=expected ?? {spaceId:'space_'+randomUUID(),kind:'local',ownerUserId:null,teamId:null,issuer:null,applicationId:null};
+  const value=requested ?? {spaceId:'space_'+randomUUID(),kind:'local',ownerUserId:null,teamId:null,issuer:null,applicationId:null};
   // Publish a fully written file atomically without replacing a competing owner.
   if (!fs.existsSync(file)) {
+    const contents=JSON.stringify(value)+'\n';
+    if(Buffer.byteLength(contents)>SPACE_METADATA_BYTES)throw new Error('SPACE_METADATA_INVALID');
     const temp=path.join(home,`.space-${randomUUID()}.tmp`);
     try {
-      fs.writeFileSync(temp,JSON.stringify(value)+'\n',{flag:'wx',mode:0o600});
+      fs.writeFileSync(temp,contents,{flag:'wx',mode:0o600});
       try { fs.linkSync(temp,file); } catch(error) { if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error; }
     } finally { if(fs.existsSync(temp))fs.unlinkSync(temp); }
   }
   const stored=readStorageSpace(home);if(!stored)throw new Error('SPACE_METADATA_INVALID');
-  if(expected && JSON.stringify(stored)!==JSON.stringify(validate(expected)))throw new Error('SPACE_OWNERSHIP_MISMATCH');
+  if(requested && JSON.stringify(stored)!==JSON.stringify(requested))throw new Error('SPACE_OWNERSHIP_MISMATCH');
   return stored;
 }
 
@@ -61,7 +65,7 @@ export function ensureStorageSpace(home: string, expected?: StorageSpace): Stora
 export function readStorageSpace(home:string):StorageSpace|null {
  const file=path.join(home,FILE);let fd:number;
  try{fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);}catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='ENOENT')return null;throw error;}
- try{const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size>4096)throw new Error('SPACE_METADATA_INVALID');return validate(JSON.parse(fs.readFileSync(fd,'utf8')));}finally{fs.closeSync(fd);}
+ try{const stat=fs.fstatSync(fd);if(!stat.isFile()||stat.size>SPACE_METADATA_BYTES)throw new Error('SPACE_METADATA_INVALID');return validate(JSON.parse(fs.readFileSync(fd,'utf8')));}finally{fs.closeSync(fd);}
 }
 
 export interface SpaceDatabase {

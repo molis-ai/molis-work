@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { build, transform } from "esbuild";
 
@@ -10,7 +10,10 @@ const external = [
 ];
 
 /** Resolve the server's dependency graph in the staged package, once at build time. */
-export async function bundleDesktopWeb(runtime) {
+export async function bundleDesktopWeb(stagedRuntime) {
+  // esbuild resolves symlinks before onLoad. Use the same root for entry
+  // identity and relative URLs, including macOS /var -> /private/var.
+  const runtime = await realpath(stagedRuntime);
   const entry = join(runtime, "dist/web/server.js");
   await build({
     // Keep dynamic imports as ESM. In a single file esbuild wraps even the

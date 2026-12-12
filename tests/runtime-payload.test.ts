@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { copyFile, lstat, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ import { createMolisWorkRuntimePayload, exists, releaseProfile } from "@molis-ai
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
 import { workSettings } from "../scripts/account-environments.mjs";
+import { bundleDesktopWeb } from "../apps/desktop/tooling/bundle-web.mjs";
 
 const exec = promisify(execFile);
 const devDistribution = { profile: "dev", ...workSettings("dev", undefined, { publicOnly: true, installed: true }) };
@@ -49,6 +50,33 @@ test("AC-03 payload creation preserves a dangling destination link and propagate
   const invalid = join(target, "child");
   await assert.rejects(prepare(invalid), { code: "ENOTDIR" });
   await assert.rejects(exists(invalid), { code: "ENOTDIR" });
+});
+
+test("desktop packaging through a temporary directory link keeps resource URLs valid after relocation", async t => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-bundle-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const stage = join(root, "volume", "temporary", "payload");
+  const link = join(root, "alias");
+  const installed = join(root, "installed app");
+  await mkdir(join(stage, "dist", "web"), { recursive: true });
+  await symlink(join(root, "volume", "temporary"), link, "dir");
+  await writeFile(join(stage, "package.json"), JSON.stringify({ type: "module" }));
+  await writeFile(join(stage, "dist", "web", "server.js"), `
+    import { readFileSync } from "node:fs";
+    export const local = readFileSync(new URL("./entry.txt", import.meta.url), "utf8");
+    export const load = () => import("../reader.js");
+  `);
+  await writeFile(join(stage, "dist", "reader.js"), `
+    import { readFileSync } from "node:fs";
+    export const asset = readFileSync(new URL("./asset.txt", import.meta.url), "utf8");
+  `);
+  await writeFile(join(stage, "dist", "web", "entry.txt"), "entry");
+  await writeFile(join(stage, "dist", "asset.txt"), "module");
+  await bundleDesktopWeb(join(link, "payload"));
+  await rename(stage, installed);
+  const server = await import(pathToFileURL(join(installed, "dist", "web", "server.js")).href);
+  assert.equal(server.local, "entry");
+  assert.equal((await server.load()).asset, "module");
 });
 
 test("real release payload installs offline, preserves vendor sources and ignores developer model credentials", async () => {

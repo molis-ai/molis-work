@@ -111,6 +111,17 @@ test("RAC-2610 a package installed in a project asks the project's instance: the
   assert.match(h.systems[0]!, /PROJECT_SUMMARY/, "with the project's registration");
 });
 
+test("a reopened project registers the worker's instruction on first use and the next call uses the person's edit", sandboxTimeout, async t => {
+  const h = await modelHome(t);
+  const pluginId = await h.install();
+  await h.home.host.closeProject(h.project.reference);
+  assert.equal(await h.ask("summary"), "GENERATED");
+  assert.match(h.systems[0]!, /Summarize the notes/);
+  await h.home.web.post("/api/agent-definitions/prompt", { key: `${pluginId}/summary`, body: "Use my outline." });
+  assert.equal(await h.ask("summary"), "GENERATED");
+  assert.match(h.systems[1]!, /Use my outline/);
+});
+
 test("RAC-2611 each installation asks with the instructions it registered itself: a sibling's same-named instruction is the sibling's text, and one only the sibling registered is refused", sandboxTimeout, async t => {
   const h = await modelHome(t);
   await h.install(PACKAGE_PLUGIN_ID, [{ id: "summary", body: "FIRST_SUMMARY" }, { id: "only-first", body: "FIRST_ONLY" }]);

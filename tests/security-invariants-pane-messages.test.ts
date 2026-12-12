@@ -118,10 +118,10 @@ test("S-30 07-S2 the right side's pane page frame and workbench-pane-solo pass t
 
 test("S-30 a pane passes on the page's ask for a record only from the page around it, and only in its exact shape", () => {
   const { around, self, panes } = pane();
-  const ask = { type: "workbench-select-item", plugin: "dataset", itemId: "record-1", quiet: false };
+  const ask = { type: "workbench-select-item", plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: false };
   // Copied out of the script's realm so the comparison is of the fields alone.
-  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: ask }) }, { plugin: "dataset", itemId: "record-1", quiet: false });
-  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: { ...ask, quiet: true } }) }, { plugin: "dataset", itemId: "record-1", quiet: true });
+  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: ask }) }, { plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: false });
+  assert.deepEqual({ ...panes.recordAsk({ origin: ORIGIN, source: around, data: { ...ask, quiet: true } }) }, { plugin: builtinPluginUuid("dataset"), itemId: "record-1", quiet: true });
   // Not from the page around it.
   assert.equal(panes.recordAsk({ origin: ORIGIN, source: self, data: ask }), null, "the pane's own window");
   assert.equal(panes.recordAsk({ origin: ORIGIN, source: { name: "a sibling pane" }, data: ask }), null, "another frame");

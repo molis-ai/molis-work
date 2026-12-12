@@ -44,7 +44,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
   async function openDocument(browser: NonNullable<typeof first>, user: string) {
     // The two otherwise unmodified Pages frames use a deterministic transport instead of a remote Worker.
     await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+      target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
         window.MolisWorkPagesEditor={...editor,mount(dom,options){
           const handle=editor.mount(dom,options);
           const participant={kind:'human', userId:${JSON.stringify(user)}, id:${JSON.stringify(user)}};
@@ -127,7 +127,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-    target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+    target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
       window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
   }});`);
   const pages = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));

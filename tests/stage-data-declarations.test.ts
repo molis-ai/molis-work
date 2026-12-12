@@ -61,7 +61,7 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
   assert.equal(stageDataAction(scheduleManifest), scheduleManifest.actions!.find(action => action.capability_id === scheduleActions.list.capability_id));
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, "schedule.tasks.list");
   const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => stageDataAction(entry.manifest)).map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual([...declaring].sort(), ["feed", "goals", "inbox", "schedule"], "each owner declares its own stage read");
+  assert.deepEqual(declaring.sort(), ["feed", "goals", "inbox", "schedule"].map(builtinPluginUuid).sort(), "each owner declares its own stage read");
 });
 
 /** A binder that records the action each stage read is bound for, and answers through `answer`. */

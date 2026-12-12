@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
+import { REGISTERED_PLUGINS } from "../scripts/workspace-packages.mjs";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "@molis-ai/molis-work-service-observation";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
@@ -38,9 +39,11 @@ const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join
   .map(({ rel, path }) => ({ rel, text: stripComments(readFileSync(path, "utf8")) }));
 
 const code = writeSourceFiles.map(file => file.text).join("\n");
-const pluginDirs = new Map<string, string>(
-  PLATFORM_PLUGIN_REGISTRATIONS.map(registration => [`plugin:${registration.manifest.plugin_uuid}`, `plugins/native/${registration.manifest.plugin_uuid}/src/`]),
-);
+const pluginDirs = new Map<string, string>(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => {
+  const entry = REGISTERED_PLUGINS.find(item => item.name === package_name);
+  assert.ok(entry, package_name);
+  return [`plugin:${manifest.plugin_uuid}`, `${entry.path}/src/`] as const;
+}));
 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {
   if (owner === "shell") return writeSourceFiles.filter(file => file.rel.startsWith("apps/workbench/src/"));

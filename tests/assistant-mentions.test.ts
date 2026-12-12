@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -153,7 +154,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     // Which kind an open tab is, from what plugins declare for their searchable objects.
     // M8: the kind of a surface's tab item and the kind's icon both come from what the plugin declares, never a list in the shell.
     const { kinds, glyphs } = await service.reads.surfaceKinds(reference);
-    assert.equal(kinds.lingguang, "lingguang_spark");
+    assert.equal(kinds[builtinPluginUuid("lingguang")], "lingguang_spark");
     assert.equal(glyphs.lingguang_spark, "idea");
     assert.equal(kinds[found.open?.surface ?? ""], found.subject.kind);
   } finally {

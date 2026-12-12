@@ -210,7 +210,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       if (closed || switchedOff.has(manifest.plugin_uuid) || !isHere(manifest.plugin_uuid)) return undefined;
       return installedLocalAccess(homeDirectory, projectId, manifest, revoke);
     },
-    holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platformNow(definition.manifest.plugin_uuid).runtime.get(installId)) });
+    holdAgentDefinitions: (definition, context) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, context.install_id, context) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
     const record = recordFor(release.pluginId);

@@ -105,31 +105,33 @@ async function startProfile(file) {
 }
 
 async function run({ enabled, project, profile }) {
-  const { MolisWorkLocalHost, PluginPackageStore, readKeptPackage, openHomePluginStore, existingPartitionPluginHost,
+  const { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, existingPartitionPluginHost,
     ExtensionHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const homeDirectory = process.env.MOLIS_WORK_HOME;
   if (!project) {
-    await new MolisWorkLocalHost({ homeDirectory, completeText: null }).close();
-    const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
-    const { ISOLATED_OWNERS } = await import("../tests/fixtures/isolated-host.ts");
-    const created = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.createProject({ display_name: "Bench", actor_id: "test-user" }));
-    const store = new PluginPackageStore(homeDirectory), { db } = openHomePluginStore(homeDirectory);
+    const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
+    const host = new MolisWorkLocalHost({ homeDirectory, completeText: null });
     try {
-      const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS });
+      const withCatalog = host.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
+      // Install in a separate project so the measured project starts with only the selected memberships.
+      const setup = await withCatalog({ homeDirectory }, catalog => catalog.createProject({ display_name: "Setup", actor_id: LOCAL_PERSON_ACTOR_ID }));
+      const client = host.actionClient(molisWorkHostProjectReference({ databasePath: setup.database_path, projectId: setup.project_id }));
+      const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+        project_id: setup.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS,
+        user_action: { source: "management", conversation_ref: "bench:install", message_ref: "bench:confirm" } };
       for (const [i, id] of ids.entries()) {
-        const payload = fixture(id, i);
-        const release = store.save({ payload }, readKeptPackage(payload));
-        runtime.install({ definition: { execution: "sandbox", manifest: release.packaged.manifest, package_digest: release.digest,
-          async start() { return {}; } }, deployment: "local", grants: [] });
+        const { preview_id } = await client.invoke(caller, pluginInstallActions.preview, { bundle: { payload: fixture(id, i) } });
+        await client.invoke(caller, pluginInstallActions.confirm, { preview_id, consent: true });
       }
-    } finally { db.close(); }
-    await withMolisWorkProjectCatalog({ homeDirectory }, catalog => {
-      for (const plugin_id of ids.slice(0, enabled)) catalog.setProjectPlugin(created.project_id, "test-user", {
-        plugin_id, enabled: true, expected_revision: catalog.projectPluginMembershipWithRevision(created.project_id).revision,
+      return await withCatalog({ homeDirectory }, async catalog => {
+        const created = await catalog.createProject({ display_name: "Bench", actor_id: LOCAL_PERSON_ACTOR_ID });
+        for (const plugin_id of ids.slice(0, enabled)) catalog.setProjectPlugin(created.project_id, LOCAL_PERSON_ACTOR_ID, {
+          plugin_id, enabled: true, expected_revision: catalog.projectPluginMembershipWithRevision(created.project_id).revision,
+        });
+        return created;
       });
-    });
-    return created;
+    } finally { await host.close(); }
   }
   const load = ExtensionHost.prototype.load;
   let loaded = 0;

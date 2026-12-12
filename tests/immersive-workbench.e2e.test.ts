@@ -60,12 +60,13 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
     }
     return out;
   })()`);
-  assert.ok(homeRail.goals && homeRail.feed && homeRail.inbox && homeRail.market, "demo rail has work plugins and market: " + JSON.stringify(homeRail));
+  const goalsColor = homeRail[builtinPluginUuid("goals")], feedColor = homeRail[builtinPluginUuid("feed")], inboxColor = homeRail[builtinPluginUuid("inbox")];
+  assert.ok(goalsColor && feedColor && inboxColor && homeRail.market, "demo rail has work plugins and market: " + JSON.stringify(homeRail));
   // Colour says selection, not identity: the current entry reads darker, every idle glyph shares one neutral.
-  assert.notEqual(homeRail.goals, homeRail.home, "the current entry reads darker than the rest");
-  assert.equal(homeRail.goals, homeRail.feed, "idle glyphs stay neutral; position and name say which tool it is");
-  assert.equal(homeRail.feed, homeRail.inbox);
-  assert.equal(homeRail.goals, homeRail.market);
+  assert.notEqual(goalsColor, homeRail.home, "the current entry reads darker than the rest");
+  assert.equal(goalsColor, feedColor, "idle glyphs stay neutral; position and name say which tool it is");
+  assert.equal(feedColor, inboxColor);
+  assert.equal(goalsColor, homeRail.market);
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]').getAttribute('aria-current') === 'page'`);
   await goals.clientReady();

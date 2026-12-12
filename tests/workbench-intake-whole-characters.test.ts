@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
@@ -71,7 +72,7 @@ function contextPage() {
     HTMLIFrameElement: class {}, Element: PageElement, molisPlacement: { card() {} },
     molisWorkRequest: (path: string, options: { body?: unknown } = {}) => {
       requests.push({ path, body: JSON.parse(JSON.stringify(options.body ?? {})) as Request["body"] });
-      if (path.endsWith("/surfaces")) return Promise.resolve({ surfaces: { lingguang: { plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", kind: "lingguang_spark" } } });
+      if (path.endsWith("/surfaces")) return Promise.resolve({ surfaces: { [LINGGUANG_PLUGIN_ID]: { plugin_id: LINGGUANG_PLUGIN_ID, kind: "lingguang_spark" } } });
       if (path.endsWith("/create")) return Promise.resolve({ created: true, draft: { summary: "", title: "" } });
       return Promise.resolve(path.endsWith("/candidates") || path.endsWith("/judge") ? { plan, receipt: {} } : {});
     },
@@ -79,7 +80,7 @@ function contextPage() {
   const factory = vm.runInContext(`${pageTextScript("zh")}\n(${CONTEXT_ACTIONS_FACTORY_SCRIPT})`, context) as (host: unknown) => unknown;
   factory({ translate: pageText("zh"), route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, context) });
   const settle = async () => { for (let round = 0; round < 6; round += 1) { await new Promise(resolve => setImmediate(resolve)); timers.splice(0).forEach(fn => fn()); } };
-  const surface = { getAttribute: (name: string) => name === "data-work-surface" ? "lingguang" : null };
+  const surface = { getAttribute: (name: string) => name === "data-work-surface" ? LINGGUANG_PLUGIN_ID : null };
   const control = Object.setPrototypeOf(element({ closest: (selector: string) => selector === "[data-work-surface]" ? surface : null }), PageElement.prototype);
   return {
     settle, asked: (path: string) => requests.filter(request => request.path === path),
@@ -121,7 +122,7 @@ test("RAC-1870 the intake handler asks the Host to make it with the title and te
 test("RAC-1871 the starters ask the Host for the candidates with the whole text of the object in hand", async t => {
   for (const [name, given] of WORDS) await t.test(name, async () => {
     const page = contextPage();
-    page.starters({ plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", object: { kind: "lingguang_spark", id: "spark-1", title: "标题" }, draft_text: given });
+    page.starters({ plugin_id: LINGGUANG_PLUGIN_ID, object: { kind: "lingguang_spark", id: "spark-1", title: "标题" }, draft_text: given });
     await page.settle();
     const asked = page.asked("/api/contextual/candidates");
     assert.equal(asked.length, 1, "one request for the candidates");

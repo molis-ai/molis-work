@@ -441,8 +441,8 @@ function mountGitClientHarness(
 
   const body = new MiniElement("body", notifyMutated);
   const root = new MiniElement("section", notifyMutated);
-  root.setAttribute("data-work-surface", "git");
-  root.setAttribute("data-companion", "git");
+  root.setAttribute("data-work-surface", gitManifest.plugin_uuid);
+  root.setAttribute("data-companion", gitManifest.plugin_uuid);
   installHostUiText();
   const gitWords = registeredBuiltinText(gitManifest)!;
   const markup = runWithLocale("zh", () => runWithRegisteredText(gitWords, () => renderGitBrowserDirectory() + renderGitBrowserResult()));

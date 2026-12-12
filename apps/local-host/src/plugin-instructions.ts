@@ -94,7 +94,7 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
  * that names an owner other than itself.
  */
 export function registerPluginAgentDefinitions(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, installId: string,
-  projectRecord?: PluginInstanceRecord | null): (() => void) | undefined {
+  projectRecord?: Pick<PluginInstanceRecord, "installation_generation"> | null): (() => void) | undefined {
   if (!home) return undefined;
   // A disabled project package stays invisible until its own installation generation finishes enabling.
   const pendingGeneration = pendingEnable.getStore();
@@ -111,23 +111,29 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const installation = holders.get(key) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
   const previous = newestHeld(installation);
   const revision = contentOf(definition);
-  const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
-  if (hold.pendingGeneration === undefined && newerThan(row, previous)) activateHeld(home, installId, installation, row);
+  // A session can hold the Manifest before the worker supplies this same release's model instructions.
+  const current = installation.versions.get(revision);
+  const addsInstructions = current && definition.instructions?.length && !current.registration?.prompts.some(prompt => prompt.kind === "instruction");
+  const row = addsInstructions ? { ...current, registration } : current ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
+  if (hold.pendingGeneration === undefined && (newerThan(row, previous) || (addsInstructions && previous === current))) {
+    activateHeld(home, installId, installation, row);
+  }
   row.holds.add(hold);
   installation.versions.set(revision, row);
   holders.set(key, installation);
 
   return () => {
     const before = newestHeld(installation);
-    if (!row.holds.delete(hold)) return;
-    if (!row.holds.size) installation.versions.delete(revision);
+    const version = installation.versions.get(revision);
+    if (!version?.holds.delete(hold)) return;
+    if (!version.holds.size) installation.versions.delete(revision);
     if (!installation.versions.size) holders.delete(key);
     const remaining = newestHeld(installation);
-    if (before !== row || remaining === before) return;
+    if (before !== version || remaining === before) return;
     // The departing instance has stopped even when the durable write fails. Uninstall retries the surviving declaration.
     if (remaining) showDeclaration(home, owner, installId, remaining.registration);
-    else if (row.registration) showDeclaration(home, owner, installId, notRunning(row.registration));
-    rememberHeld(home, installId, installation, remaining ?? row);
+    else if (version.registration) showDeclaration(home, owner, installId, notRunning(version.registration));
+    rememberHeld(home, installId, installation, remaining ?? version);
   };
 }
 

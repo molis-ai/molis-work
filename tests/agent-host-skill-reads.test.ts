@@ -9,9 +9,9 @@ import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView, AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
@@ -161,6 +161,42 @@ test("SKC-13: the Prologue registration of a catalog Skill names only the role's
   assert.ok(!offered[0]!.some(name => name.includes("change-capability")), "the Skill's other tool is not");
   assert.match(systems.join(""), /Use the review template\./, "the Skill's body reaches the round");
   assert.deepEqual(handle.frozen.host_tools, ["ask-user"]);
+});
+
+test("a long selected Skill survives the catalog, freeze, registration and scoped SDK read without changing its tools or substituting author text", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "agent-skill-long-"));
+  const before = "技能方法\n".repeat(23_000), last = "最后一句 $ARGUMENTS {{original}}";
+  const requests: Array<{ tools: { name: string }[]; system: unknown; messages: unknown }> = [];
+  const endpoint = await loopbackModel(t, async (input, init) => {
+    requests.push(await new Request(input, init).json());
+    return requests.length === 1 ? cogniaScriptedResponse({ name: "read-role-prompt",
+      input: { prompt: "method:1", offset: before.length - 50, characters: 512 } }) : cogniaModelResponse("Done.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "c4adb8d0-db3a-429c-9385-aa9ffce62491", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only" });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const host = new AgentHost({ reviews: queue });
+  host.register(adapter);
+  const owner = { project_id: "skills", plugin_id: PLUGIN, install_id: "test", actor_id: "person" };
+  const directory = { canonical_path: home, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Read last page" });
+  const { catalog } = countingCatalog(() => ["ask-user", "read-file"], item => ({ ok: true, ref: item, name: item.skill_id, body: before + last }));
+  const handle = await host.start("prologue", { ...owner, directory, session, task: "Read the last sentence", role_id: "reader", skills: [ref(1)] },
+    { manifest, authorizedDirectories: [home], skillCatalog: catalog });
+  const terminal = await new Promise<AgentRunView>(resolve => {
+    const off = adapter.observe(handle.ref, view => {
+      if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }
+    });
+  });
+  assert.equal(terminal.phase, "completed", terminal.stop_reason);
+  assert.ok(!JSON.stringify(requests[0]).includes(last));
+  assert.ok(requests[0]!.tools.some(tool => tool.name === "read-role-prompt"));
+  assert.ok(!requests[0]!.tools.some(tool => tool.name === "ask-user"));
+  assert.ok(requests.slice(1).some(request => JSON.stringify(request.messages).includes(last)));
+  assert.deepEqual(handle.frozen.host_tools, ["read-file"]);
 });
 
 // SKL-16 (the basic layer): the round says every Skill it could not read, each with its own reason, that it did not start and that

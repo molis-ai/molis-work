@@ -1,3 +1,4 @@
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -129,11 +130,17 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
 // fixtures alone cannot detect truncation or a stale persona on the next run.
 test("packed SDK sends full Coding prompts and the current Character on consecutive runs", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coding-character-wire-"));
+  const start = "文".repeat(68_000), last = "项目说明最后一句📚";
+  let fetchProject = false;
   const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(request.system).includes(codingPrompts.find(prompt => prompt.prompt_id === "coding-compaction")!.body.split("\n")[0]!)) return completionResponse(JSON.stringify({ selections: [] }));
     requests.push(request);
+    if (fetchProject) {
+      fetchProject = false;
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "project-long", offset: start.length, characters: 100 } });
+    }
     return completionResponse();
   }));
   const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
@@ -181,12 +188,19 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
       assert.deepEqual(view.frozen.host_tools, codingAgentManifest.roles.find(role => role.role_id === "builder")!.host_tools);
       assert.ok(["board-read", "board-report"].every(name => requests.at(-1).tools.some((tool: { name: string }) => tool.name === name)), "ordinary Character runs keep the board tools");
     }
-    const beforeRejected = requests.length;
-    const runsBeforeRejected = await adapter.readSession(session);
-    await assert.rejects(host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [resolvedPrompt("project-long", "文".repeat(instructionChars))] }), { code: "agent.capability_unavailable" });
-    assert.equal(requests.length, beforeRejected, "oversize composition never reaches the model");
-    assert.deepEqual(await adapter.readSession(session), runsBeforeRejected, "rejected instructions do not create an unfinished execution");
+    const beforeLong = requests.length;
+    fetchProject = true;
+    const paged = await host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
+      { ...authority, project_prompts: [resolvedPrompt("project-long", start + last)] });
+    const finished = await new Promise<AgentRunView>(resolve => {
+      const off = adapter.observe(paged.ref, view => {
+        if (["completed", "failed", "cancelled"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }
+      });
+    });
+    assert.equal(finished.phase, "completed", finished.stop_reason);
+    assert.ok(JSON.stringify(requests[beforeLong].system).includes(instructions[1]!));
+    assert.ok(!JSON.stringify(requests[beforeLong]).includes(last));
+    assert.ok(requests.slice(beforeLong + 1).some(r => JSON.stringify(r.messages).includes(last)), "project guidance is available through its last sentence");
     assert.equal(host.reviews.list("b", "pending").length, 0);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

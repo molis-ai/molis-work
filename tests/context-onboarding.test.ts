@@ -1,3 +1,4 @@
+import { readStagedNote } from "../apps/local-host/dist/context-onboarding-staging.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
@@ -150,17 +151,22 @@ test('large materials keep their ending and resume completed model batches after
   const long=randomUUID();withContextJourneys(dir,s=>s.create(long));
   selectContextSources(dir,long,{sources:[{kind:'files',selected:true,files:[await staged(dir,long,'long.md','# Long material\n\n'+'Ordinary work context.\n'.repeat(12000))]}]});
   const batchOf=(prompt:string)=>prompt.split('\n').at(-2)!;
+  const keptNote='# Evidence\n'+'Kept fact. '.repeat(1000)+'The launch date moved to October 10. [S1]';
   const asked:string[]=[];let swell=true;
   const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:PromptCall)=>{const prompt=input.data;
-    if(input.prompt_id!=='onboarding.notes')return onboardingProposal("Work", "Work facts retained", ["S1"]);
+    if(input.prompt_id!=='onboarding.notes'){
+      assert.ok(prompt.includes('The launch date moved to October 10. [S1]'), "the proposal receives the kept note's last sentence after resume");
+      return onboardingProposal("Work", "Work facts retained", ["S1"]);
+    }
     asked.push(batchOf(prompt));
     // The first batch's note is long (over the old 8,000) and still far shorter than its batch; the others, while swelling, are not.
-    return onboardingText(asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
+    return onboardingText(asked.length===1?keptNote:swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
   }})};
   startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'failed','a round that did not get shorter stops');
   const batches=asked.length;assert.ok(batches>=3,'the material went through several batches');
   // Decision 70: every note the model wrote stays staged, the swollen ones too; those are only marked to be asked for again.
+  assert.equal((await readStagedNote(dir,long,j.synthesis!.notes[0]!))?.body,keptNote);
   assert.equal(j.synthesis!.notes.length,batches,'every note stays staged, the ones no shorter than their batch included');
   assert.equal(j.synthesis!.redo?.length,batches-1,'the notes no shorter than their batch are the ones a retry asks for again');
   assert.equal((await fs.readdir(join(dir,CONTEXT_ONBOARDING_HOME_STORE.path,'journeys',long,'notes'))).length,batches,'no note was deleted');

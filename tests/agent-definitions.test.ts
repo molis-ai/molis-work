@@ -10,7 +10,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, WORK_POLICIES, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
 import {
   AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
@@ -51,7 +51,7 @@ test("FSS-35 an Agent display preview's cold lookup does not create an Agent sto
 
 function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
-  for (const owner of builtinRegistrations()) if (owner.roles.length) definitions.register(owner);
+  for (const owner of builtinRegistrations()) if (owner.roles.length || owner.owner_id === "system:agent-host") definitions.register(owner);
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
   definitions.register(pluginAgentRegistration(createCodingPlugin())!, "coding-install");
   return definitions;
@@ -78,13 +78,14 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.equal(delegated[0]!.subagent, true);
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
+    ...WORK_POLICIES.map(policy => `${policy.owner_id}/${policy.prompt_id}`),
   ]);
   assert.ok(roles.some(role => role.owner_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8" && role.subagent), "child roles are listed");
   // Every role's prompts are registered, so nothing a role runs with escapes the settings.
   const keys = new Set(prompts.map(prompt => prompt.key));
   for (const role of roles) for (const key of role.prompt_keys) assert.ok(keys.has(key), `${role.key} → ${key}`);
   // The system's Agents and the running plugin's, nothing else.
-  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), codingManifest.plugin_uuid].sort());
+  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), "system:agent-host", codingManifest.plugin_uuid].sort());
 });
 
 const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:contextual/contextual.surface";

@@ -15,7 +15,6 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
@@ -73,7 +72,7 @@ function methodsMaterial(raw: string): { text: string; rows: Array<Record<string
 
 const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
-test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id and version while it runs", async () => {
+test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id while it runs", async () => {
   const declared = (methods: unknown[]) => manifestProblems(declarationManifest({ methods }));
   const when = { description: "用户要整理时使用。", applies_to: "assistant" };
   assert.equal(declared([{ skill_id: "notes", name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
@@ -84,19 +83,17 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions(testPluginPlatformHome(home), createPagesPlugin(), "pages-install");
+    const pages = createPagesPlugin();
+    registerPluginAgentDefinitions(testPluginPlatformHome(home), pages, "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
-    assert.equal(listed.name, "会议纪要整理");
-    // ADH-14: whether writing the page asks first is the Host's, by the action's effect; the method no longer stops for it.
-    assert.equal(listed.summary, "把一段会议记录或一篇会议文档整理成结论、待办（谁、做什么、何时）和待定问题，每条注明依据；用户要时写成 Pages 文档。");
-    // The body the shared catalog reads is the one this installation registered.
-    const method = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === "meeting-notes");
-    assert.ok(method);
-    assert.match(method.body, /待定问题/);
-    assert.match(method.body, /\n5\. 用户要写成 Pages 文档时，新建文档写入；不覆盖已有文档，除非用户明确要求。$/);
-    assert.doesNotMatch(method.body, /确认/);
+    const declared = pages.manifest.methods!.find(entry => entry.skill_id === "meeting-notes")!;
+    assert.equal(listed.name, declared.name);
+    assert.equal(listed.summary, declared.summary);
+    const installed = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === declared.skill_id);
+    assert.ok(installed);
+    assert.equal(installed.body, pages.methods!.find(item => item.skill_id === declared.skill_id)!.body);
     assert.equal(registry.diagnostics().owners.find(owner => owner.owner_id === PAGES_ID)?.methods, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -151,7 +148,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const listedSkill = secondMethods.rows.find(row => row.kind === "skill" && row.name === skill.name);
     assert.ok(listedSkill && typeof listedSkill.handle === "string" && /^s[1-9]\d*$/u.test(listedSkill.handle), `expected compact handle for ${skill.name}, got ${JSON.stringify(listedSkill)}`);
     assert.equal("ref" in listedSkill, false, "verbose SkillSelection is omitted from methods catalog rows");
-    assert.ok(!second.includes(skill.ref.install_id), "verbose SkillSelection internals do not bloat the methods catalog");
+    assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
+    assert.ok(secondMethods.rows.filter(row => row.kind === "skill").every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
     assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}`),
       "and points to the shared catalog read capability");
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
@@ -305,23 +303,17 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(complete.materials.filter(item => item.material_id.startsWith("material-extra-")).map(item => item.text.split("\n\n").at(-1)), flood.map(item => item.text));
   assert.equal(complete.materials.at(-1)?.text, "完整角色");
   assert.deepEqual(complete.skillHandles, first.skillHandles);
-  // U-LIM: a plugin role and its header must still fit one runtime material.
+  // A complete plugin role stays inline until its header and text no longer fit together.
   const roleRoom = AGENT_TEXT_MATERIAL_CHARS - JSON.stringify({ title: "角色", material_id: "role-r1" }).length - 2;
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
   assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
   assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
   assert.ok(roleRoom + 1 < DEFAULT_ASSISTANT_BUDGETS.materialChars, "a role longer than one material is still within brought text's bound");
-  // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
-  await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
-    assert.ok(e instanceof ActionError);
-    assert.deepEqual([e.code, e.kind], ["agent.material_too_large", "too_large"]);
-    for (const [locale, advice] of [["zh", /片段/u], ["en", /smaller excerpt/u], ["ja", /必要な部分/u]] as const) {
-      const { status, body } = hostErrorResponse(t, e, locale);
-      assert.equal(status, 413);
-      assert.match(body.error, advice);
-    }
-    return true;
-  }, "one unit more is refused as it is, not cut and not left to fail in the runtime");
+  const longRole = "角色".repeat(35_000) + "原文末句";
+  const paged = (await roundMaterials([role(longRole)])).materials.find(m => m.material_id === "role-r1");
+  assert.equal(paged?.text, longRole);
+  assert.equal(paged?.read_by_range, true);
+  assert.ok(!agentTextMaterialContent(paged!).includes("原文末句"));
   await assert.rejects(roundMaterials([role("")]), (e: unknown) => {
     assert.ok(e instanceof ActionError);
     assert.deepEqual([e.code, e.text_key], ["assistant.invalid", "workbench.brought-text.empty-role"]);
@@ -484,7 +476,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   let capturedMaterials: AgentTextMaterial[] = [];
   const joinedParts = (id: string) => capturedMaterials.filter(item => item.material_id === id || item.material_id.startsWith(id + ".")).map(item => item.text).join("");
   const deliveredUndoTitles = () => Array.from(joinedParts("undone").matchAll(/^- 「([^」]+)」/gmu), match => match[1]);
-  const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(MAX_SKILL_BODY_CHARS, "做");
+  const methodBody = (ref: SkillRef) => ref.skill_id.padEnd(20_001, "做") + "最后一句";
   let currentMethods: SkillCatalogEntry[] = manyMethods;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async () => reply("收到。")));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews: queue });

@@ -1,7 +1,7 @@
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
-import { PROMPT_TABLES_SQL, PromptRegister, promptHash } from "@molis-ai/molis-work-service-prompts";
+import { PROMPT_TABLES_SQL, PromptRegister, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -31,7 +31,7 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const WINDOW = 64_000;
 
 async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister) {
-  const root = await mkdtemp(join(tmpdir(), "molis-sai-"));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-sai-")));
   const requests: Wire[] = [], errors: unknown[] = [];
   const server = createServer(async (request, response) => {
     try {
@@ -49,7 +49,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
   let adapter = await make(), host = new AgentHost({ reviews: queue, prompts }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
@@ -87,6 +87,10 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
   let directory: string;
   const snapshots: number[][] = [];
   const f = await fixture(body => {
+    const replyRule = replyLanguageLine("English");
+    const sections = body.system as { text: string }[];
+    assert.equal(sections.flatMap(block => block.text.split(replyRule).slice(1)).length, 1, "one rule per actual dispatch including tools, continuations and retries");
+    assert.ok(!sections[0]!.text.includes(replyRule) && sections.at(-1)!.text.endsWith(replyRule), "the language is the last dynamic instruction");
     if (userTexts(body).some(text => text.startsWith("Check item"))) {
       assert.ok(JSON.stringify(body.system).includes("Frozen instructions."));
       children++;
@@ -210,7 +214,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     const nextText = "Continue this same child: SAI_NEXT_59.";
     const next: AgentSubagentCommand = { kind: "continue", text: nextText, child_run: child.child_run, request_id: "original-continue" };
     const continued = await port().command!(parent.ref, child.subagent_id, next, { ...control, original_text: nextText });
-    assert.equal(continued.state, "applied");
+    assert.equal(continued.state, "applied", JSON.stringify(continued));
     assert.deepEqual(await port().command!(parent.ref, child.subagent_id, next, { ...control, original_text: nextText }), continued);
     await f.until(async () => (await port().list(parent.ref))[0]?.state === "completed");
     const [after] = await port().list(parent.ref); assert.ok(after?.child_run);
@@ -628,7 +632,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
       try {
         await f.until(() => blocked);
         const continued = await port.command!(parent.ref, b.subagent_id, { kind: "continue", child_run: b.child_run, request_id: "continue-only-B", text: continuationText }, { ...control, original_text: continuationText });
-        assert.equal(continued.state, "applied");
+        assert.equal(continued.state, "applied", JSON.stringify(continued));
         await f.until(() => bCalls === 3);
         releaseRead.resolve();
         const old = await reading;

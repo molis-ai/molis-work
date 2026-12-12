@@ -93,9 +93,9 @@ export class CogniaStore {
     return workspacePage(this.db, filters, request);
   }
   read(id: string, revision?: number): Material { const row = revision === undefined ? this.db.get("SELECT body FROM cognia_materials WHERE id=?", [id]) : this.db.get("SELECT body FROM cognia_versions WHERE material_id=? AND revision=?", [id, revision]); const value = parse<Material>(row); requireCognia(value, "资料或版本不存在", cogniaErrors.not_found); return value; }
-  detail(id: string, revision?: number): { material: Material; etag:string; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
+  detail(id: string, revision?: number): { material: Material; outgoing: ReturnType<typeof linksFor>; incoming: Material[]; references: Draft["references"] } {
     const material = this.read(id, revision), all = this.materials(); const draft = allDrafts(this.db).find(d => adoptedFrom(d, id));
-    return { material,etag:contentHash(JSON.stringify(material)), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
+    return { material, outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
   }
   download(id: string, revision?: number): { material: Material; bytes: Buffer } { const material = this.read(id, revision); const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [id, material.revision]) as { data: string }; return { material, bytes: Buffer.from(row.data, "base64") }; }
   private directorySource(locator: string): Source | undefined {
@@ -172,9 +172,8 @@ export class CogniaStore {
       this.put(material, bytes.toString("base64")); return material;
     });
   }
-  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id" | "etag">, _expectedEtag?: string): Material { return this.transaction(()=>{
+  updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id">): Material { return this.transaction(()=>{
     // An imported material may be edited here too: it is marked as changed here, and importing its source again keeps this version.
-    // D6 non-interference: single-user local saves use LWW; `_expectedEtag` is accepted as an optional observation baseline.
     const current = this.read(id), imported = !["manual", "knowledge"].includes(current.source_id);
     requireCognia(current.role !== "attachment", "附件不是文字，请在来源中修改后重新导入");
     const title = stringField(input.title, "请输入标题");

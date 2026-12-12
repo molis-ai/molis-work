@@ -24,21 +24,17 @@ function fixture(t: { after(fn: () => Promise<void>): void }, completeText: Host
 }
 const file = (path: string, text: string) => ({ path, data: Buffer.from(text).toString("base64") });
 
-test("D6 Cognia local edits succeed LWW with or without stale etag and return previous for undo", async t => {
+test("D6 Cognia local edits save over the latest and return previous for undo", async t => {
   const f = fixture(t);
   assert.equal(actions.read.capability_id, "cognia.material.get"); assert.equal(actions.updateMaterial.capability_id, "cognia.material.update");
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Original", body: "Original body" });
-  const opened = await f.bound.invoke(actions.read, { id: material.id });
-  const first = await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "No token", body: "Saved without etag" });
+  const first = await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "First edit", body: "First edit body" });
   assert.equal(first.previous.body, "Original body");
-  const second = await f.bound.invoke(actions.updateMaterial, { id: material.id, etag: opened.etag, title: "Stale editor", body: "Saved LWW with stale etag" });
+  const second = await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Second edit", body: "Second edit body" });
   assert.deepEqual(second.previous, first.material);
   assert.equal(second.material.revision, 3);
-  const afterStale = await f.bound.invoke(actions.read, { id: material.id });
-  const third = await f.bound.invoke(actions.updateMaterial, { id: material.id, etag: afterStale.etag, title: "Matched etag", body: "Saved with current etag" });
-  assert.deepEqual(third.previous, second.material);
   const current = await f.bound.invoke(actions.read, { id: material.id });
-  assert.equal(current.material.body, "Saved with current etag"); assert.equal(current.material.revision, 4); assert.notEqual(current.etag, opened.etag);
+  assert.equal(current.material.body, "Second edit body"); assert.equal(current.material.revision, 3);
 });
 
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
@@ -197,7 +193,7 @@ test("model wait permits real edits; generated draft uses selected fixed snapsho
   await f.bound.invoke(actions.createMaterial, { title: "Private", body: "UNSELECTED" });
   const pending = f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
   await started.promise;
-  await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Changed title", body: "Latest evidence" });
+  await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Changed title", body: "Latest evidence" });
   assert.equal((await f.read()).drafts.length, 0);
   release.resolve(JSON.stringify({ title: "Finding", body: "Selected evidence [S1]", cited: ["S1"] }));
   const { draft } = await pending;
@@ -282,7 +278,7 @@ test("prose around a catalog selection surfaces the full reply and stops before 
 test("explicit material versions select what the user saw, including deleted current records, and reject ambiguous selections", async t => {
   const f = fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return JSON.stringify({ title: "Historical answer", body: "Source at the selected revision [S1]", cited: ["S1"] }); });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Historical evidence" });
-  await f.bound.invoke(actions.updateMaterial, { id: material.id,etag:(await f.bound.invoke(actions.read,{id:material.id})).etag, title: "Source", body: "Latest evidence" });
+  await f.bound.invoke(actions.updateMaterial, { id: material.id, title: "Source", body: "Latest evidence" });
   const material_refs = [{ id: material.id, revision: 1 }];
   await f.bound.invoke(actions.deleteMaterial, { id: material.id });
   const { draft } = await f.bound.invoke(actions.synthesize, { material_refs });

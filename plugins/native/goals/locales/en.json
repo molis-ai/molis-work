@@ -1183,7 +1183,7 @@
     "goals.actions.events-report.title": "Report goal work",
     "goals.actions.events-report.description": "Saves a validated batch of work records and optional progress with supporting evidence. Reporting doesn’t replace your decisions or completion sign-off.",
     "goals.actions.progress-record.title": "Record goal progress",
-    "goals.actions.progress-record.description": "Records goal progress and next steps against the latest record and version, with optional artifact links.",
+    "goals.actions.progress-record.description": "Records goal progress and next steps, noting which record they are based on, with optional artifact links.",
     "goals.actions.concerns-apply.title": "Update goal concerns",
     "goals.actions.concerns-apply.description": "Raises, resolves, withdraws, or accepts concerns on a goal, linking related items and citing supporting events or your decisions.",
     "goals.actions.decisions-request.title": "Request goal decision",

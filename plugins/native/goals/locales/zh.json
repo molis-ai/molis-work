@@ -1111,7 +1111,7 @@
     "goals.actions.events-report.title": "报告目标工作",
     "goals.actions.events-report.description": "一次保存多条已登记类型的工作记录和可选进展，整批校验后写入，可附核对依据；报告不代替你的决定或收尾。",
     "goals.actions.progress-record.title": "记录目标进展",
-    "goals.actions.progress-record.description": "基于当前最新记录保存目标进展与下一步，核对目标版本后写入，可附成果引用。",
+    "goals.actions.progress-record.description": "保存目标进展与下一步，并记下依据的是哪条记录，可附成果引用。",
     "goals.actions.concerns-apply.title": "处理目标问题",
     "goals.actions.concerns-apply.description": "提出、解决、撤销或接受目标上的问题；可关联相关对象，解决或接受风险时需引用相应记录或你的决定。",
     "goals.actions.decisions-request.title": "请求目标决定",

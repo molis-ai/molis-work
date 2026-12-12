@@ -2396,7 +2396,7 @@
     "coding.action.plans-read.title": "コーディング計画を読み取り",
     "coding.action.plans-read.description": "セッションの現在の計画、または確定済みの固定リビジョンを読み取ります",
     "coding.action.plans-save.title": "コーディング計画を保存",
-    "coding.action.plans-save.description": "読み取ったリビジョンに合わせて、計画ターンから計画を作成するか編集後の計画を保存します",
+    "coding.action.plans-save.description": "計画ターンから計画を作成するか、編集後の計画を保存します",
     "coding.action.plans-confirm.title": "コーディング計画を確定",
     "coding.action.plans-confirm.description": "現在の計画を固定版として確定し、この計画に沿って実行できるようにします",
     "coding.action.background-stop.title": "バックグラウンドコマンドを停止",

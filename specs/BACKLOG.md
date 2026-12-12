@@ -54,7 +54,7 @@
 
 [BL-docs-code-divergence-1211](backlog/BL-docs-code-divergence-1211.md) 记 12-11 文档与代码对账查出、尚未有人覆盖的 40 余处背离（插件一视同仁、写死上限、Context over Control、死代码），按负责会话分组；裁定见[决定 92](post-anticorruption-roadmap/reference/decisions.md#decision-92)。
 
-[BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批逐包迁移动作输入时查出的声明与实际行为不一致，逐条待你决定。
+[BL-action-input-declared-vs-actual](backlog/BL-action-input-declared-vs-actual.md) 记第 56-3 批查出的动作声明与实际行为不一致里还没处理的三处，等助理规则与判断规则的修复合入后做。
 
 [BL-assistant-rules-cancel-and-revoke](backlog/BL-assistant-rules-cancel-and-revoke.md) 记第 56-3 批收口复查复现的四处原有缺陷：助理提醒规则、定时和判断规则在取消或撤权后仍写入，提醒规则的设置页入口不按 schema 检查。
 

@@ -493,7 +493,6 @@
     "git.error.writer.running": "この実行、またはセッションの後の実行がまだ続いているか確認待ちです。終わってから取り込んでください",
     "git.error.writer.child-running": "親タスクまたは子タスクがまだ続いているか確認待ちです。終わってから取り込んでください",
     "git.error.request-invalid": "Git のリクエストが無効です。更新してからもう一度お試しください",
-    "git.error.select-conflict-file": "競合しているファイルを選んでください",
     "git.error.no-default-folder": "このプロジェクトにはまだ既定のフォルダがありません。プロジェクト設定の「フォルダ」で指定してください",
     "git.error.result-unreadable": "保存した結果を読み取れなくなりました。再生成や上書きはしません",
     "git.error.result-mismatch": "保存した結果が元の操作と一致しません",

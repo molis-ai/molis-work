@@ -1171,7 +1171,7 @@
     "goals.actions.events-report.title": "目標の作業を報告",
     "goals.actions.events-report.description": "登録済みの種類で複数の作業記録と進捗をまとめて検証・保存します。根拠も添付できますが、あなたの決定や完了承認の代わりにはなりません。",
     "goals.actions.progress-record.title": "目標の進捗を記録",
-    "goals.actions.progress-record.description": "最新の記録位置とバージョンを確認したうえで目標の進捗と次のステップを保存します。成果物への参照も付けられます。",
+    "goals.actions.progress-record.description": "目標の進捗と次のステップを、根拠にした記録とともに保存します。成果物への参照も付けられます。",
     "goals.actions.concerns-apply.title": "目標の懸念事項を処理",
     "goals.actions.concerns-apply.description": "目標に関する懸念事項の起票、解決、取り下げ、リスク受容を行います。関連対象や根拠となる記録・決定を紐付けます。",
     "goals.actions.decisions-request.title": "目標の決定を依頼",

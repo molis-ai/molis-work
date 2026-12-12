@@ -456,7 +456,6 @@
     "todo.work-event.planned-today": "Planned for today",
     "todo.organize.relative-day-no-time": "The material has no time written on it; counted from today, “{phrase}” is {date}",
     "todo.organize.dates-differ": "“{phrase}” means different days in different materials ({dates}). Please confirm",
-    "todo.organize.raw-reply": "The reply for materials {materials} couldn’t be turned into items. Here’s the original reply:",
     "todo.organize.day-estimated": "“{phrase}” doesn’t name a specific day; {date} is only an estimate",
     "todo.organize.due-guessed": "The original doesn’t state a due date; this one is a guess",
     "todo.organize.owner-unstated": "The original doesn’t say who is responsible"

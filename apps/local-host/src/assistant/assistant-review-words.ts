@@ -19,7 +19,7 @@ export function describeReview(document: Document): RawReview {
     case "text-edit": {
       const change = reviewTextChange(document);
       return { summary: (document.exists ? "修改文件" : "新建文件") + " " + document.target_path,
-        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent?.length ? [{ label: "注意", value: uiText.text("workbench.assistant-review.overlap-warning", { sessions: listArg(document.concurrent) }) }] : [])] };
+        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent?.length ? [{ label: "注意", value: "另有会话正在改这个文件：" + document.concurrent.join("、") }] : [])] };
     }
     case "command": return { summary: document.background ? "在后台运行命令" : "运行命令",
       fields: [{ label: "命令", value: [document.command, ...document.args].join(" ") }, { label: "目录", value: document.cwd || "." }, ...(document.escalate ? [{ label: "注意", value: "需要更高权限" }] : []),

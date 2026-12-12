@@ -2,7 +2,6 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choices, date, decision, id, materialInput, open, subject, text, time } from "./action-schema.js";
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
@@ -86,7 +85,7 @@ export function batchText(batch: TodoBatch): string {
     lines.push(`- [${KIND[candidate.kind]}] ${candidate.title}${state}${candidate.due_date ? `，截止 ${candidate.due_date}` : ""}${candidate.existing ? `，与已有「${candidate.existing.title}」：${candidate.existing.relation}` : ""}`);
     for (const entry of candidate.evidence) lines.push(`  依据（${batch.materials[entry.material - 1]?.title ?? "材料"}${candidate.unverified ? "，原文里没找到这段，未核实" : ""}）：${entry.excerpt}`);
   }
-  for (const reply of batch.raw_replies ?? []) lines.push(uiText.text("todo.organize.raw-reply", { materials: listArg(reply.materials.map(String)) }), reply.text);
+  for (const reply of batch.raw_replies ?? []) lines.push(`模型对材料 ${reply.materials.join("、")} 的回答没能读成整理结果，原文如下：`, reply.text);
   return lines.join("\n");
 }
 

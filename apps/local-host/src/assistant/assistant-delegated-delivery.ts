@@ -1,4 +1,3 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegatedAcceptance, AgentDelivery, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -87,7 +86,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
     if (!checks.length) throw assistantErrors.invalid("报告的各项都不在这一轮动到的要求里：什么都没有记。touched 写这一轮动到的项，checks 逐项报告它们");
     const latest = await ports.latestRun(await ports.host(), now), version = `v${before.round + 1}`;
     const made = ports.store.relations.forWork(identity(now)).filter(row => row.relation === "result").map(row => `${row.object.kind} ${row.object.id}${row.object.revision ? `@${row.object.revision}` : ""}`);
-    await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? uiText.text("workbench.acceptance.delivered-objects", { items: listArg(made) }) : ""].filter(Boolean).join("\n"),
+    await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? `产出的对象：${made.join(", ")}` : ""].filter(Boolean).join("\n"),
       ...(before.round ? { touches: [...touched] } : {}), ...(latest ? { made_in: { run_id: latest.ref.run_id } } : {}) });
     const view = await port.invoke(acceptanceActions.report, { subject, reports: checks.map(check => {
       const evidence = [...(check.artifacts ?? []).map(one => ({ kind: "artifact_version" as const, version_uuid: one.version_uuid })),

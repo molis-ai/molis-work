@@ -466,7 +466,7 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
     const purpose = named?.purpose ?? side?.purpose;
     const overridePolicy = declared.get(text.prompt_id)?.override_policy ?? text.override_policy;
     const prompt: AgentPromptRegistration = { prompt_id: text.prompt_id, version: text.version, kind: "agent", layer, title,
-      purpose: purpose ?? (users.length ? readWorkbenchText(users.length === 1 ? "workbench.settings-prompts.composes-role" : "workbench.settings-prompts.composes-roles", undefined, textArgs({ roles: listArg(users) })) : "未被任何角色使用"),
+      purpose: purpose ?? (users.length ? `组成角色：${users.join("、")}` : "未被任何角色使用"),
       used_by: side ? [side.used_by] : users.map(literal => ({ literal })),
       ...(overridePolicy ? { override_policy: overridePolicy } : {}),
       body: text.body, ...(text.body_by_locale ? { body_by_locale: text.body_by_locale } : {}) };

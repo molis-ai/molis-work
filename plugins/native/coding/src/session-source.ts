@@ -1,4 +1,3 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { roundRequest, withRound } from "./rounds.js";
 import { defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -45,7 +44,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
       const task = roundRequest(run);
       const reply = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
       const changed = [...new Set(run.activity.filter(item => ["write", "edit", "edit-file"].includes(item.name) && item.state === "completed").map(item => item.target))];
-      lines.push("", `一轮（${run.phase}）：${task}`, ...(changed.length ? [uiText.text("coding.sub.files", { files: listArg(changed) })] : []), ...(reply ? [`结果：${reply.slice(0, 1200)}`] : []));
+      lines.push("", `一轮（${run.phase}）：${task}`, ...(changed.length ? [`改动的文件：${changed.join("、")}`] : []), ...(reply ? [`结果：${reply.slice(0, 1200)}`] : []));
     }
   }
   current();

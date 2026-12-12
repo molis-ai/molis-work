@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
@@ -111,7 +111,8 @@ const afterOf = (text: string): number[] | undefined => {
   return value ? value.split(/[\s,，、]+/).filter(Boolean).map(Number) : undefined;
 };
 const stepAfter = (step: StepFields): number[] | undefined => step.noWait.checked ? [] : afterOf(step.after.value);
-const afterText = (after: readonly number[] | undefined) => after?.length ? format.list.text(after.map(String)) : "";
+// The field is read back by `afterOf`: a data separator, not a formatted list.
+const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(", ") : "";
 
 function validateEditor(editor: Editor): string | null {
   for (const [index, step] of editor.steps.entries()) {

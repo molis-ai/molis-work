@@ -32,7 +32,6 @@ export const ACTION_TEXT = {
 export const PERMISSION_REASONS = {
   "storage:private": { reason: "在这台电脑上保存当前项目的问卷与答卷", key: "form.permission.storage-private.reason" },
   "artifact:write": { reason: "把问卷保存为成果库里的固定版本", key: "form.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的问卷版本，用于版本编号或恢复未完成的保存", key: "form.permission.artifact-read.reason" },
   "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
   "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
   "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },

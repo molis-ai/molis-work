@@ -1,4 +1,4 @@
-import { escapeHtml as esc, icon, renderAlert, renderButton, renderCard, renderFrame, renderMenu, renderMenuItem, renderPopover }
+import { listArg, escapeHtml as esc, icon, renderAlert, renderButton, renderCard, renderFrame, renderMenu, renderMenuItem, renderPopover }
   from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDraftForm } from "./form.js";
 import { act, levelBadge, prose, section, severityGrid, statusMark, text, when } from "./parts.js";
@@ -31,7 +31,10 @@ const EVENT_ICON: Record<RiskEvent["kind"], Parameters<typeof icon>[0]> = { crea
 function eventText(event: RiskEvent): string {
   const detail = event.detail;
   if (event.kind === "status" && detail.status) return text("event.status", { from: text(`status.${detail.previous_status ?? "open"}`), to: text(`status.${detail.status}`) });
-  if (event.kind === "updated") return text("event.updated", { fields: (detail.fields ?? []).map(field => text(`field.${field === "owner_name" ? "owner" : field}`)).join(text("list.separator")) });
+  if (event.kind === "updated") {
+    const keys = { title: "risk.field.title", statement: "risk.field.statement", impact: "risk.field.impact", likelihood: "risk.field.likelihood", treatment: "risk.field.treatment", owner_name: "risk.field.owner" };
+    return globalThis.t.text("risk.event.updated", { fields: listArg((detail.fields ?? []).map(field => globalThis.t.text(keys[field]))) });
+  }
   return text(`event.${event.kind}`);
 }
 

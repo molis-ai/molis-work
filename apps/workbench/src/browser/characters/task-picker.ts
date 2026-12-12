@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterDefaultSelection, CharacterRoleAvailability, CharacterRoleCatalog, CharacterRoleContent, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
-import { escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
 import { messageOf, pageRequest, partsOf, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
@@ -19,7 +19,7 @@ const toolSet: ReadonlySet<string> = new Set(BUSINESS_HOST_TOOLS);
 function reason(row: Row): string {
   if (!row.availability.available) return label("role-reason-" + row.availability.reason);
   const missing = row.host_tools?.filter(tool => !toolSet.has(tool));
-  return missing?.length ? say("workbench.kit.unsupported-run") + " · " + missing.join(", ") : "";
+  return missing?.length ? globalThis.t.text("workbench.characters.unsupported-tools", { tools: listArg(missing) }) : "";
 }
 
 function rowsOf(catalog: CharacterRoleCatalog, layer: "project" | "personal"): Row[] {

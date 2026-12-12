@@ -9,7 +9,7 @@ import { LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, ope
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
-import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 
@@ -90,7 +90,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;
     const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).dataset;
-    db.exec("CREATE UNIQUE INDEX fail_dataset_mcp_publication ON datasets ((1)) WHERE artifact_version > 0");
+    db.exec("CREATE UNIQUE INDEX fail_dataset_mcp_publication ON molis_fixed_versions ((1))");
     assert.equal((await answer(writer, "promote", { id: dataset.id })).isError, true);
     const unchanged = (await call(reader, "get", { id: dataset.id })).dataset;
     assert.deepEqual(unchanged, dataset);
@@ -99,19 +99,24 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     await call(writer, "delete", { id: fixedSentinel.id });
   } finally { db.close(); }
 
+  const fixed = await call(writer, "promote", { id: dataset.id });
+  assert.deepEqual([fixed.ordinal, fixed.recovered, fixed.dataset], [1, false, dataset]);
+
   // The Host object is closed and rebuilt in this process; the tools reconnect to it.
   await stop(); await start();
   writer = connect("writer", a.project_id); reader = connect("reader", a.project_id);
   const recovered = await call(writer, "promote", { id: dataset.id });
-  assert.equal(recovered.recovered, false); assert.equal(recovered.artifact.version, 1);
-  assert.equal(recovered.dataset.title, "发布后继续编辑"); assert.equal(recovered.dataset.publication_pending, undefined);
+  assert.deepEqual(recovered, { ...fixed, recovered: true });
+  assert.equal((await call(reader, "list")).items[0].fixed_ordinal, 1);
   const project = new LocalProjectDatabase(a.database_path);
   try {
     const library = openProjectVersionStores(project);
     const artifact = library.artifacts.query.getArtifactVersion(a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
-    assert.equal((artifact.payload as { title: string }).title, "发布后继续编辑");
-    assert.deepEqual((artifact.payload as { rows: unknown[] }).rows, datasetContent(original).rows);
-    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, recovered.artifact.artifact_id), [artifact]);
+    assert.deepEqual([artifact.title, artifact.content_kind, artifact.content_ref, artifact.payload],
+      ["发布后继续编辑", "reference", fixed.artifact.version_uuid, null]);
+    const bytes = openAssetBlobStore(home).bytesSync(fixed.artifact.version_uuid);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)).rows, [["一骏", 'first\r\nsecond, "quote"']]);
+    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, artifact.artifact_id), [artifact]);
   } finally { project.close(); }
   const store = openDatasetStore(home, a.project_id);
   try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }

@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -77,12 +79,19 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal(published.status, "published"); assert.ok(published.share_id);
   assert.equal((await invoke("publish", { id })).form.share_id, published.share_id);
   assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1).title, "本地追加");
+  const before = (await invoke("get", { id })).form;
   const promoted = await invoke("promote", { id });
+  assert.deepEqual(await invoke("get", { id }), { form: before, fixed_ordinal: 1 });
+  assert.equal((await invoke("list")).items[0].fixed_ordinal, 1);
+  const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(promoted.artifact.version_uuid)));
+  assert.deepEqual(content, { title: "原问卷", description: "", questions: [
+    { type: "text", title: "新问题", required: false }, { type: "text", title: "本地追加", required: false },
+  ] });
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: promoted.artifact.version_uuid })!;
     // A pinned form belongs to the Home's person; the actor who pinned it is its producer.
-    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner"); assert.equal((artifact.payload as any).questions.length, 2);
-    assert.equal((artifact.payload as any).answers, undefined);
+    assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner");
+    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", promoted.artifact.version_uuid, null]);
   });
   const store = openFormStore(f.home, f.ref.project_id!), elsewhere = openFormStore(f.home, "b");
   let foreign: string;
@@ -115,7 +124,8 @@ test("a question list saved with the version it read keeps what another writer a
   // A pinned version holds the questions without the store's stamps, and compares the same as the form it came from.
   const pinned = await invoke("promote", { id });
   const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: pinned.artifact.version_uuid })!);
-  assert.deepEqual(Object.keys((artifact.payload as { questions: object[] }).questions[0]!).sort(), ["id", "order", "required", "title", "type"]);
+  const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid)));
+  assert.deepEqual(content.questions, [{ title: "只留这一题", required: false, type: "text" }]);
   assert.equal((await invoke("artifactCompare", { artifact })).state, "same");
 });
 
@@ -138,29 +148,28 @@ test("Form deletion rolls back earlier rows when an undeclared trigger refuses t
   } finally { db.close(); }
 });
 
-test("BSH-03 Form refuses the joined row write and the next pin uses the edited draft", async t => {
+test("BSH-03 Form refuses a failed fixed version and the next pin uses the edited draft", async t => {
   const { bound, home, host, ref } = await fixture(t);
   const { form } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = form.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).form;
   await bound.invoke(actions.promote, { id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, FORM_PLUGIN_ID);
   try {
-    db.exec("CREATE UNIQUE INDEX fail_publication ON forms ((1)) WHERE artifact_version > 0");
+    db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
     await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).form, form);
-    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "form-" + id)), null);
+    assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(FORM_PLUGIN_ID, "form", id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);
-  assert.equal(pinned.artifact.version, 1);
+  assert.equal(pinned.ordinal, 1);
   assert.equal(pinned.form.title, "Later edit");
-  assert.equal(pinned.form.publication_pending, undefined);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, { version_uuid: pinned.artifact.version_uuid }));
   assert.equal(first?.title, "Later edit");
-  assert.equal((await bound.invoke(actions.promote, { id })).artifact.version, 2);
+  assert.deepEqual(await bound.invoke(actions.promote, { id }), { ...pinned, recovered: true });
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {

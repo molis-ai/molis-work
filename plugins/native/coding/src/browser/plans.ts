@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
@@ -93,7 +93,7 @@ function describe(parent: HTMLElement, content: CodingPlanContent) {
       const line = [uiText.text("coding.board.points", { points: step.story_points }), src, step.estimate_reason || "", isValidFibonacciStoryPoints(step.story_points) ? "" : uiText.text("coding.board.points-off-scale"), step.story_points >= 13 ? uiText.text("coding.board.split-hint") : ""].filter(Boolean).join(" · ");
       item.append(el("p", line, "coding-plan-points-line"));
     }
-    if (index && step.after) item.append(el("p", step.after.length ? uiText.text("coding.plan.after", { steps: step.after.join(uiText.text("coding.list.joiner")) }) : uiText.text("coding.plan.after-none-long"), "coding-plan-after"));
+    if (index && step.after) item.append(el("p", step.after.length ? uiText.text("coding.plan.after", { steps: listArg(step.after.map(String)) }) : uiText.text("coding.plan.after-none-long"), "coding-plan-after"));
     list.append(item);
   }
   parent.append(list);
@@ -111,7 +111,8 @@ const afterOf = (text: string): number[] | undefined => {
   return value ? value.split(/[\s,，、]+/).filter(Boolean).map(Number) : undefined;
 };
 const stepAfter = (step: StepFields): number[] | undefined => step.noWait.checked ? [] : afterOf(step.after.value);
-const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(uiText.text("coding.list.joiner")) : "";
+// The field is read back by `afterOf`: a data separator, not a formatted list.
+const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(", ") : "";
 
 function validateEditor(editor: Editor): string | null {
   for (const [index, step] of editor.steps.entries()) {

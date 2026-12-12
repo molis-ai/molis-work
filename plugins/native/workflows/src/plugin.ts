@@ -33,7 +33,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
     const model = context.services?.model, ui = context.services?.ui;
-    const ports: WorkflowsActionPorts = { ...stores,
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),

@@ -53,7 +53,8 @@ function rowOf(input: unknown, columns: readonly string[]): { row: PublishingRow
 function validSnapshot(raw: PublishingRow[string]): boolean {
   try {
     const snapshot: unknown = JSON.parse(raw ?? "");
-    return isRecord(snapshot) && typeof snapshot.title === "string" && text(snapshot.type) && time(snapshot.at);
+    return isRecord(snapshot) && typeof snapshot.title === "string" && text(snapshot.type) && time(snapshot.at)
+      && (snapshot.related_lineages === undefined || Array.isArray(snapshot.related_lineages) && snapshot.related_lineages.every(id => id === null || isUuid(id)));
   } catch { return false; }
 }
 

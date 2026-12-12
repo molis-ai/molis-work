@@ -48,7 +48,7 @@ const fields = {
   title: (content: CharacterRoleContent) => [content.title],
   work_style: (content: CharacterRoleContent) => [content.instructions],
   capabilities: (content: CharacterRoleContent) => [
-    content.host_tools === null ? say("workbench.characters.inherit-caller") : content.host_tools.join(", ") || say("workbench.characters.no-builtins"),
+    content.host_tools === null ? say("workbench.characters.inherit-caller") : globalThis.format.list.text(content.host_tools) || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task") : content.action_tools
       .map(ref => ref.capability_id + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
   ],

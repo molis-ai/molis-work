@@ -1,15 +1,15 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workBriefActions } from "./actions.js";
 import { WORK_BRIEF_DATABASE } from "./database.js";
-import { briefArtifactPreview } from "./fix.js";
-import { BRIEF_ARTIFACT_SCHEMA_VERSION, BRIEF_ARTIFACT_TYPE_ID, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
+import { briefPublication } from "./fix.js";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workBriefSync } from "./replication.js";
 import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
 
-const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, briefArtifactPreview];
+const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, ...briefPublication.actions];
 
 /**
  * Work Brief: a partition's brief (how each source stands, sentences with what they stand on, what waits for the person, next steps), its
@@ -30,7 +30,6 @@ export const workBriefManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存简报正文、历史版本、人工修改与下一步处理记录", reason_text: { key: "work-brief.permission.storage-private.reason" } },
     { permission: "actions:delegate", reason: "按你的权限读取各来源概况与依据，并在你点击下一步时执行对应操作", reason_text: { key: "work-brief.permission.actions-delegate.reason" } },
     { permission: "artifact:write", reason: "把固定下来的简报版本存为成果", reason_text: { key: "work-brief.permission.artifact-write.reason" } },
-    { permission: "artifact:read", reason: "核对固定简报版本对应的成果", reason_text: { key: "work-brief.permission.artifact-read.reason" } },
   ],
   presentation: workBriefPresentation,
   actions: localizeManifestActions(PROJECT_ACTIONS, ACTION_TEXT),
@@ -43,9 +42,9 @@ export const workBriefManifest: PluginManifest = {
   home: { refresh: {} },
   sync: workBriefSync,
   capabilities: { provides: [] },
+  push: { kinds: [briefPublication.push] },
   artifacts: {
-    produces: [{ artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION, title: "简报", title_text: { key: "work-brief.artifacts.type-title" },
-      preview: { capability_id: briefArtifactPreview.capability_id } }],
+    produces: [briefPublication.produces],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },

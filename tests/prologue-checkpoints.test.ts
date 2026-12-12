@@ -1,10 +1,11 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -16,6 +17,8 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 const requireSdk = createRequire(new URL('../horizontal/agent-host/package.json', import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve('@prologue/sdk'));
 const { createNodeHost } = await import(requireSdk.resolve('@prologue/sdk/node'));
+
+after(installTextForTest({ locale: "zh", packs: [] }));
 
 async function waitUntil(check: () => boolean) {
   for (let tries = 0; tries < 100; tries++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); }

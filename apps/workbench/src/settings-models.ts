@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, renderButton, renderCard, renderChoice, renderSettingRow, renderStateRing, renderStatusMark, renderSwitch, type MwStatusTone, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ModelApiFormat,
   ModelProviderCheck,
@@ -294,7 +294,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
   const connections = model.connections ?? [], keys = model.selected_connection_ids ?? {};
   const key = connections.find((connection) => connection.connection_id === keys[provider.provider_id]);
   const enabled = provider.models.filter((entry) => entry.enabled).map((entry) => entry.model_id);
-  const named = enabled.slice(0, 2).join(uiText.text("common.list.separator"));
+  const named = listArg(enabled.slice(0, 2));
   const models = enabled.length === 0 ? uiText.text("workbench.settings-models.no-model-turned") : enabled.length <= 2 ? uiText.text("workbench.settings-models.uses-list", { list: named })
     : uiText.text("workbench.settings-models.uses-list-more-count-count", { list: named, count: enabled.length });
   const ready = (one: ModelProviderRecord) => model.health.find((entry) => entry.provider_id === one.provider_id)?.status === "ready";
@@ -306,7 +306,7 @@ function renderFacts(provider: ModelProviderRecord, health: ModelProviderHealth 
       : key ? p.escape(key.display_name) : uiText("workbench.settings-models.no-key-yet")}</strong>`),
     row(uiText.text("workbench.settings-models.reachable"), uiText.text("workbench.settings-models.checked-before-each-save"), reachability(health, p)),
     row(uiText.text("workbench.settings-models.what-can-do"), uiText.text("workbench.settings-models.each-call-billed-account-service"), `<span>${p.escape(models)}</span>`),
-    row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: sharing.join(uiText.text("common.list.separator")) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
+    row(uiText.text("workbench.settings-models.used"), sharing.length ? uiText.text("workbench.settings-models.same-key-also-serves-names", { names: listArg(sharing) }) : uiText.text("workbench.settings-models.changing-key-turning-off-affects-these"), `<span>${users}</span>`),
   ].join("") });
 }
 

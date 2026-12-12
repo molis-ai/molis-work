@@ -1,5 +1,6 @@
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -413,7 +414,7 @@ test("insert after returns the inserted range, which a quiet freeze can later re
   assert.equal(view.state.doc.child(2).textContent, "竞品普遍提供 14 天试用。");
 });
 
-test("Pages prepares complete writing-assistant inputs for a fragment and a generation request for several documents", () => {
+test("Pages prepares complete writing-assistant inputs for a fragment and a generation request for several documents", () => withPageText("zh", ["pages"], () => {
   const fragment = { object: { kind: "pages_document", id: "d1", version: 7 }, granularity: "range" as const, targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: "一段话" }] };
   const prepared = preparePagesFragmentOffers({ fragment, request_id: "r1" }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const concise = prepared.find(item => item.offer_id === "concise")!;
@@ -426,8 +427,9 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   const synthesize = objects.find(item => item.offer_id === "synthesize")!.input as { request_id: string; inputs: { item_id: string; revision: number }[]; title: string };
   assert.equal(synthesize.request_id, "r2");
   assert.deepEqual(synthesize.inputs.map(item => [item.item_id, item.revision]), [["d1", 2], ["d2", 5]]);
-  assert.match(synthesize.title, /A · B/);
-});
+  const titles = new Intl.ListFormat("zh", { style: "narrow" }).format(["A", "B"]);
+  assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
+}));
 
 test("整篇: a whole-object choice stays reachable from any part of the object, grouped last, never ranked or judged", () => {
   const withWhole = [...directory(), offers(pages, "pages.whole.offers", [
@@ -566,7 +568,7 @@ test("a surface that opens one kind is named from the plugins' search sources; a
   assert.deepEqual(map, { [INBOX_PLUGIN_ID]: { kind: "inbox_entry", plugin_id: INBOX_PLUGIN_ID }, [GOALS_PLUGIN_ID]: { kind: "goal", plugin_id: GOALS_PLUGIN_ID } });
 });
 
-test("every input Pages prepares passes the input contract of the action it names, for a passage and for several documents", () => {
+for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inputs and names the selected documents in " + locale, () => withPageText(locale, ["pages"], () => {
   const byCapability = new Map(Object.values(pagesActions).map(definition => [definition.capability_id, definition]));
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, granularity: "blocks",
     targets: [{ kind: "text_range", role: "paragraph", text: "第一段" }, { kind: "text_range", role: "paragraph", text: "第二段" }] } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
@@ -578,8 +580,11 @@ test("every input Pages prepares passes the input contract of the action it name
     const definition = byCapability.get(offer.action.capability_id)!;
     assert.doesNotThrow(() => assertActionInput(definition.action.input_schema, offer.input), `${offer.offer_id} → ${offer.action.capability_id}`);
   }
-  assert.match(documents.find(offer => offer.offer_id === "synthesize")!.summary!, /用 2 篇文档「A」「B」合成一篇新文档，原文不变/);
-});
+  const words = pageText(locale, "pages");
+  const names = new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"].map(title => words("pages.offer.item-name", { title })));
+  assert.equal(documents.find(offer => offer.offer_id === "synthesize")!.summary, words("pages.offer.synthesize-summary", { count: 2, names }));
+  assert.equal(documents.find(offer => offer.offer_id === "compare")!.summary, words("pages.offer.compare-summary", { count: 2, names }));
+}));
 
 // ---- P3: memory ---------------------------------------------------------------------------------------------------
 test("W3-02-G1-03 memory: recalled for this situation when the directory has it; signals carry the capability and title, never the content", async () => {

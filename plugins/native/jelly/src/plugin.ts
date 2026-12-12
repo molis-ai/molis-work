@@ -1,3 +1,4 @@
+import { publicationHandlers } from "./publication.js";
 import { jellyCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk";
@@ -67,7 +68,7 @@ export function createJellyPlugin(): PluginDefinition {
       return {
 
         views: [jellyUiContribution],
-        actions: createJellyActionHandlers(stores, ui),
+        actions: [...createJellyActionHandlers(stores, ui), ...publicationHandlers(services.fixedVersions!, stores)],
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) {
             const deliveredAt = entry.delivered_at ? Date.parse(entry.delivered_at) : Number.NaN;

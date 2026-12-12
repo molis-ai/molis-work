@@ -614,7 +614,7 @@ export interface UiSerializedFrameAsset {
 
 export type UiFrameBlockTarget =
   | { readonly kind: "stage"; readonly surface: string; readonly objectId: string }
-  | { readonly kind: "artifact"; readonly artifactId: string; readonly version: string };
+  | { readonly kind: "artifact"; readonly version_uuid: string };
 
 /** Cross-plugin frame-asset discovery and inert block reading mediated by the trusted Host shell. */
 export interface UiFrameAssetConsumer {

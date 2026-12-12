@@ -49,7 +49,7 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
         bindDeclaredDefaults(platform, projectId, actorId);
       }
     } else {
-      platform.wiring.bindArtifact({ target_plugin_id: input.plugin_id, target_port: input.port, artifact_id: artifact.artifact_id, version: artifact.version, actor_id: actorId });
+      platform.wiring.bindArtifact({ target_plugin_id: input.plugin_id, target_port: input.port, version_uuid: artifact.version_uuid, actor_id: actorId });
       platform.wiring.evaluate(input.plugin_id);
     }
   } catch (error) {

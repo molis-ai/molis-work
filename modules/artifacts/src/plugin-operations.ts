@@ -159,7 +159,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       requirePermission("artifact:read");
       checked("process-head", { artifact_id: artifactId });
       const latest = ownProcess(process.query.latestArtifactVersion(project_id, artifactId));
-      return latest ? { version: latest.version } : null;
+      return latest ? { version_uuid: latest.version_uuid, version: latest.version } : null;
     },
     readOwn(value) {
       requirePermission("artifact:read");

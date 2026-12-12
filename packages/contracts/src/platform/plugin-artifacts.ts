@@ -31,7 +31,7 @@ export interface PluginArtifactPublishInput extends PluginProcessItemInput {
 }
 
 /** A process line has fixed versions without a pinned work object's source revision. */
-export interface PluginProcessItemHead { version: number }
+export interface PluginProcessItemHead { version_uuid: string; version: number }
 
 /** A consumable fixed version's summary, without content, owner or storage details. */
 export interface PluginConsumableVersion extends ArtifactReference {

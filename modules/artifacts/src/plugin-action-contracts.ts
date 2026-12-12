@@ -17,11 +17,11 @@ const publishInput = object({ ...versionProperties, origin, title: id, media_typ
 /** One schema per operation, used by both the Kernel boundary and direct owner operations. */
 export const pluginArtifactContracts = {
   read: { input: reference, output: nullable({ anyOf: [record, processRecord] }) },
-  head: { input: object({ artifact_id: id }), output: nullable(object({ version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
+  head: { input: object({ artifact_id: id }), output: nullable(object({ version_uuid: uuid, version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
   own: { input: line, output: nullable(record) },
   publish: { input: publishInput, output: result(record) },
   record: { input: object(versionProperties, versionRequired), output: result(processRecord) },
-  "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version })) },
+  "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version_uuid: uuid, version })) },
   "process-own": { input: line, output: nullable(processRecord) },
   list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ version_uuid: uuid, artifact_id: id, version, kind: { enum: ["artifact", "process_item"] },
     artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },

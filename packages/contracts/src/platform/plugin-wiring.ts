@@ -117,14 +117,13 @@ export interface PluginPortArtifactBindingRecord {
   project_id: string;
   target_plugin_id: string;
   target_port: string;
-  artifact_id: string;
-  version: number;
+  version_uuid: string;
   actor_id: string;
   created_at: string;
 }
 
 export type PluginPortArtifactBindingInput = Pick<PluginPortArtifactBindingRecord,
-  "target_plugin_id" | "target_port" | "artifact_id" | "version" | "actor_id">;
+  "target_plugin_id" | "target_port" | "version_uuid" | "actor_id">;
 
 export interface PluginInputGroupSelectionRecord {
   project_id: string;
@@ -141,8 +140,8 @@ export interface PluginPortOutputRecord {
   project_id: string;
   plugin_id: string;
   port: string;
-  artifact_id: string | null;
-  version: number | null;
+  /** The version the port gives now, by its UUID; null before the first one. */
+  version_uuid: string | null;
   /** User-safe reason the producer withdrew this value. Null while it is usable. */
   invalidated_reason: string | null;
   /**
@@ -179,7 +178,7 @@ export interface PluginInputPortView {
   origin?: PluginPortBindingOrigin;
   source?: { source_plugin_id: string; source_port: string };
   /** The fixed 成果 version bound to this port, when that is its source instead of another plugin's output. */
-  artifact?: { artifact_id: string; version: number };
+  artifact?: ArtifactReference;
   reason?: string;
   candidates: PluginInputSourceCandidate[];
 }

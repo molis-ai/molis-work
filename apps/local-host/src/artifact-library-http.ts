@@ -279,7 +279,7 @@ export function createLocalArtifactHttp() {
         }
         const versions = [...latest.values()], words = await context.readArtifactDisplay(versions);
         page?.assertCurrent();
-        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { artifact_id: version.artifact_id, version: version.version },
+        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { version_uuid: version.version_uuid }, version: version.version,
           title: version.title, type_title: words(version)?.title ?? version.artifact_type_id, created_at: version.created_at })) });
         return true;
       }

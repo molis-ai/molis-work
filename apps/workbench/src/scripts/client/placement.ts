@@ -191,7 +191,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     if (detail.note && detail.verb !== "versioned") lines.push(detail.note);
     const actions = [];
     // A version just pinned opens in the 成果库, not the object it was pinned from (artifact-positioning walkthrough).
-    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/" + encodeURIComponent(detail.artifact.artifact_id) + "/versions/" + detail.artifact.version, project_id: here() } : null);
+    const open = detail.open || (detail.verb === "versioned" && detail.artifact ? { surface: "artifacts", id: "/artifacts/versions/" + encodeURIComponent(detail.artifact.version_uuid), project_id: here() } : null);
     if (open) actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(open, title) });
     else if (view && view.open && detail.verb !== "created") actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(view.open, title) });
     if (detail.verb !== "versioned") actions.push(...followUps(view));
@@ -657,7 +657,7 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
     const fixed = [...container.querySelectorAll("[data-placement-snapshot]:not([data-placement-filled])")];
     if (!fixed.length) return;
     fixed.forEach((row) => { row.dataset.placementFilled = "1"; });
-    const versions = fixed.map((row) => { try { const [artifact_id, version] = JSON.parse(row.dataset.placementSnapshot); return { artifact_id, version }; } catch { return null; } });
+    const versions = fixed.map((row) => row.dataset.placementSnapshot ? { version_uuid: row.dataset.placementSnapshot } : null);
     void molisWorkRequest(route("/api/materials/pinned"), { body: { versions: versions.filter(Boolean) }, fallback: readText("workbench.placement.can-t-read-right-now-2") }).then(({ items }) => {
       let at = 0;
       fixed.forEach((row, index) => {

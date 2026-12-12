@@ -316,7 +316,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
   const pinned = uiText.text("coding.material.pinned-note");
   const items: MwCodingRoundMaterialItem[] = [];
   for (const item of inline) {
-    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version_uuid ? " · " + item.source_version_uuid : "";
+    const ver = item.read_revision ? " · #" + item.read_revision : "";
     const name = (item.title || item.material_id) + ver;
     const clipped = item.delivery === "clipped";
     if ((clipped || item.delivery === "on-demand") && wasMaterialContinuedRead(run.activity, item)) {
@@ -354,7 +354,7 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput): stri
     }
   }
   for (const item of overflow) {
-    const ver = item.read_revision ? " · #" + item.read_revision : item.source_version_uuid ? " · " + item.source_version_uuid : "";
+    const ver = item.read_revision ? " · #" + item.read_revision : "";
     const name = (item.title || item.material_id || "") + ver;
     items.push(wasMaterialContinuedRead(run.activity, item)
       ? {

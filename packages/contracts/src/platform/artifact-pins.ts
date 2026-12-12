@@ -40,12 +40,12 @@ export function isArtifactPinAction(action: { input_type?: string; output_type?:
  * What a project's 成果库 holds of one work object's line of pinned versions: its newest version, and the revision of the
  * object that version pinned (null when the owner has no numeric source revision).
  */
-export interface ArtifactLineHead { version: number; source_revision: number | null }
+export interface ArtifactLineHead { version_uuid: string; version: number; source_revision: number | null }
 
 /** The head a line's newest version gives: a pinned origin whose revision is a number names the source revision. */
-export function artifactLineHeadOf(latest: { version: number; origin: ArtifactOrigin }): ArtifactLineHead {
+export function artifactLineHeadOf(latest: { version_uuid: string; version: number; origin: ArtifactOrigin }): ArtifactLineHead {
   const revision = latest.origin.kind === "pinned" && /^\d+$/u.test(latest.origin.revision) ? Number(latest.origin.revision) : null;
-  return { version: latest.version, source_revision: revision };
+  return { version_uuid: latest.version_uuid, version: latest.version, source_revision: revision };
 }
 
 /**

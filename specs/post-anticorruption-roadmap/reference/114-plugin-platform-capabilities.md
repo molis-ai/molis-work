@@ -55,7 +55,7 @@
 
 按[工作台分工](../../product-experience-polish/spec.md#workbench-directory)，`91B-1` 负责从已注册的 `workbench.directory` 表面归组。插件按[接入示例](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)提供集合或对象行，不创建第二个工作台侧栏。`navigator` 视图本身不生成目录内容。没有合适的条目就不贡献，关闭目录仍能用主页面。
 
-S11 的目录、成果声明和 S13 的原件发布分别选用。个人空间的「发布」和项目的「引用」由 `111-3a` 提供。把插件包安装到项目也不会自动发布包内的业务记录。只使用目标版本已经提供的接口。
+S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需要 `artifacts.produces` 和 `push.kinds`，JSON 对象可复用 [SDK 示例](../../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。个人空间的「发布」和项目的「引用」由 `111-3a` 提供。把插件包安装到项目也不会自动发布包内的业务记录。只使用目标版本已经提供的接口。
 
 ### 113 后新增的 5 项 Opt-In Manifest 与 SDK 扩展合同（[决定 78](decisions.md#decision-78)）
 

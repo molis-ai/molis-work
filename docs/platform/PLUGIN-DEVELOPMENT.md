@@ -136,7 +136,7 @@ host.openView({ surface: "workbench", id: "drafts", intent: "open" })
 host.openItem(host.pluginId, article.id, article.title)
 ```
 
-`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录、`artifacts.produces`、`push.kinds` 分别表达导航、成果和发布能力，彼此不推导。
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
 
@@ -226,7 +226,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。尚未换写法的插件仍经 `services.artifacts` 写进成果库（第 111 批过渡，`111-2` 逐个换完后删）。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)要等 Coding 执行报告和本人导入文件都切换后，才删除旧的正文写入接口。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 

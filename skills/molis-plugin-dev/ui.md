@@ -14,7 +14,7 @@ Keep the main view usable with the directory closed. Use `renderSelectionBar` fo
 
 Keep the `workbench` main surface. For a shortcut to a collection, add a surface targeting `workbench.directory` to the same UI contribution. Render a small projection of the same records. Use `host.mount?.surface` to bind each interactive surface within its own root. See the [mounting examples](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory) for built-in and installed plugins.
 
-For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. Directory, artifact and publishing declarations are independent.
+For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. The directory only provides navigation. An artifact can stay private. Publishing requires both the artifact type in `artifacts.produces` and a `push.kinds` entry. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
 
 ## Object presentation
 

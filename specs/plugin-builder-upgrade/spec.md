@@ -51,7 +51,7 @@
 | 持续迭代与恢复 | 从已安装版本回到创作，修改、验证并采用新版本，原有数据按明确合同保留；构建失败、模型超时、安装失败与中断后有继续入口，不靠重做整个任务恢复 |
 
 <a id="generated-view-navigation"></a>
-生成有页面的插件时，先让人能独立完成主任务。需要从别处直达集合或对象时，才按[插件开发示例](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)贡献目录。画布、编辑器和列表按任务布局。分别判断导航、成果和发布需要，不能因为接了其中一项就生成另外两项。可选能力及归属见[创作台能力表](../post-anticorruption-roadmap/reference/114-plugin-platform-capabilities.md#generated-navigation)。
+生成有页面的插件时，先让人能独立完成主任务。需要从别处直达集合或对象时，才按[插件开发示例](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)贡献目录。画布、编辑器和列表按任务布局。目录按导航需要接入。只产生成果时不生成发布入口。要发布时一并声明成果类型、可发布对象和动作，关目录也能发布。可选能力及归属见[创作台能力表](../post-anticorruption-roadmap/reference/114-plugin-platform-capabilities.md#generated-navigation)。
 
 工作台须对交付结果做实际验证并把发现的问题带回修正；验证失败时如实显示未完成。不得把“代码生成结束”“预览能打开”或“安装命令成功”直接显示为任务完成。端到端验收要求用户通过正常产品入口完成，不能依靠开发者在后台改源码、修数据库、补配置或补装产物才能过关；确需用户提供的授权、凭据和业务选择须有产品内入口。
 

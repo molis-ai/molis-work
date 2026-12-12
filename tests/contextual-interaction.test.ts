@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
-  FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
+  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -63,6 +63,17 @@ const focus = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
 const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => candidates.find(item => item.offer_id === offer)!.key;
 
 // ---- contract ----------------------------------------------------------------------------------------------------
+test("the More menu has a heading in every UI language for all ordered intents and the whole document", () => {
+  const ids = [...FRAGMENT_INTENTS.map(item => item.id), "whole"];
+  assert.deepEqual(ids, ["understand", "question", "expand", "organize", "relate", "rewrite", "combine", "capture", "advance", "whole"]);
+  for (const [locale, whole] of [["zh", "整篇"], ["en", "Whole document"], ["ja", "文書全体"]] as const) {
+    const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
+    const headings = ids.map(id => messages[`workbench.context-bar.group-${id}`]);
+    assert.ok(headings.every(text => typeof text === "string" && text.trim()));
+    assert.equal(headings.at(-1), whole);
+  }
+});
+
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
   const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
@@ -445,7 +456,7 @@ test("整篇: a whole-object choice stays reachable from any part of the object,
   const plan = planContextualLayout({ focus: focus({ granularity: "word" }), candidates: word });
   const wholes = word.filter(item => item.scope === "object").map(item => item.key);
   assert.ok(!plan.primary.some(key => wholes.includes(key)), "acting on all of it is never the first guess");
-  assert.deepEqual(plan.more.at(-1), { intent: "whole", title: "整篇", keys: wholes }, "last group, in declared order");
+  assert.deepEqual(plan.more.at(-1), { intent: "whole", keys: wholes }, "last group, in declared order");
   assert.ok(!judgedCandidates(word).some(item => item.scope === "object"), "the judgment is not asked about the whole");
 });
 

@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -35,5 +36,5 @@ export async function reaskMaterial(context: PluginStartContext, record: CodingS
   if (question.answerable !== false) throw codingReaskErrors.reask_question_open("这个问题还能回答，请直接回答");
   const drafts = (() => { try { return JSON.parse(context.services?.storage?.get(`question-drafts:${record.session_id}`) ?? "{}") as Record<string, unknown>; } catch { return {}; } })();
   const { title, text } = questionDraftMaterial(question, drafts[JSON.stringify([runId, pendingId, question.pending_revision])]);
-  return { material_id: `reask-${pendingId}`.slice(0, 240), title, text };
+  return { material_id: `reask-${pendingId}`.slice(0, 240), title: tryUiText("common.question.reask-draft") ?? title, text };
 }

@@ -98,7 +98,7 @@
       }
     },
     "shelf.panes.editing-a-copy-the-original": "Editing a copy. The original stays unchanged.",
-    "shelf.panes.material-coverage": "Material coverage",
+    "shelf.panes.material-coverage": "Material coverage · {items}",
     "shelf.panes.preview-here-then-use-the": "Preview here, then use the commands below on the copy.",
     "shelf.panes.put-materials-in-take-results": "Put materials in. Take results out.",
     "shelf.panes.reading-this-file": "Reading this file…",
@@ -295,7 +295,7 @@
     "shelf.settings-ui.works": "Works with",
     "shelf.settings.accessibility-off": "Accessibility: not granted yet. macOS asks the first time you add front-app files.",
     "shelf.settings.accessibility-on": "Accessibility: granted.",
-    "shelf.settings.browsers-found": "Browsers: ",
+    "shelf.settings.browsers-found": "Browsers: {browsers}",
     "shelf.settings.browsers-none": "No supported browser found.",
     "shelf.settings.clipboard-blocked": "Clipboard: this Mac does not let a background app read the clipboard. Open the Shelf panel and press ⌘V to shelve what you copied.",
     "shelf.settings.hotkey-occupied": "This shortcut is already in use.",

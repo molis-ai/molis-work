@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingText } from "./words.js";
 
@@ -23,7 +24,7 @@ export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: s
     const lines = [codingText("coding.report.doc.inputs-entry", { index: index + 1, fact: codingText(FACT[steer.state]) })];
     if (steer.about) lines.push(codingText("coding.report.doc.inputs-correction", { about: number.has(steer.about) ? codingText("coding.report.doc.inputs-name", { index: number.get(steer.about)! }) : codingText("coding.report.doc.inputs-earlier") }));
     const corrections = steers.filter(other => other.steer!.about === steer.id).map(other => codingText("coding.report.doc.inputs-name", { index: number.get(other.steer!.id)! }));
-    if (corrections.length) lines.push(codingText("coding.report.doc.inputs-corrected-by", { names: corrections.join(codingText("coding.list.joiner")) }));
+    if (corrections.length) lines.push(codingText("coding.report.doc.inputs-corrected-by", { names: listArg(corrections) }));
     const open = steer.questions?.filter(question => question.state === "open" || question.state === "unresolved").length ?? 0;
     if (open) lines.push(codingText("coding.report.doc.inputs-open-questions", { count: open }));
     lines.push(codingText("coding.report.doc.inputs-words"), literal(turn.text));

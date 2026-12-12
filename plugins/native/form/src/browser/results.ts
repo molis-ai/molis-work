@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import { pagePath } from "./directory.js";
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
 import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
@@ -90,7 +90,7 @@ const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: 
     const label = make("span", "", question?.title || questionId);
     const value = document.createElement("span");
     label.translate = false; value.translate = false;
-    value.textContent = !answer ? "—" : question?.type === "multiChoice" ? answer.split("\n").join(uiText.text("common.list.separator")) : answer;
+    value.textContent = !answer ? "—" : question?.type === "multiChoice" ? globalThis.format.list.text(answer.split("\n")) : answer;
     row.append(label, value);
     card.append(row);
   });
@@ -166,7 +166,7 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
     const parts = [uiText.text("form.import.done", { count: result.imported })];
     if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
     if (result.rejected.length) {
-      const items = result.rejected.map((item) => uiText.text("form.import.rejected-item", { name: item.name, reason: item.reason })).join(uiText.text("common.list.separator"));
+      const items = listArg(result.rejected.map((item) => uiText.text("form.import.rejected-item", { name: item.name, reason: item.reason })));
       parts.push(uiText.text("form.import.rejected-detail", { count: result.rejected.length, items }));
     }
     showNote(page, parts.join(" · "), result.rejected.length > 0);

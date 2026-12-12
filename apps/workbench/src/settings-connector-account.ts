@@ -1,4 +1,4 @@
-import { format, t as uiText, renderBadge, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, t as uiText, renderBadge, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { connectorCardText, CONNECTOR_SOURCE_MAX_CHARS, credentialInputs, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
 import { renderConnectionStatus } from "./settings-connection-status.js";
@@ -47,7 +47,7 @@ function abilities(card: ConnectorSettingsCardView | undefined, connection: Conn
   const tools = connection.status?.capabilities.entries.filter(entry => entry.available).length ?? 0;
   if (connection.auth_method === "mcp" && tools) return uiText.text("workbench.settings-connector-account.count-count-available", { count: tools });
   if (!can.length) return uiText.text("workbench.settings-connector-account.uses-what-service-grants");
-  return can.length > 3 ? uiText.text("workbench.settings-connector-account.list-more-count", { list: can.slice(0, 3).join(uiText.text("common.list.separator")), count: can.length }) : can.join(uiText.text("common.list.separator"));
+  return can.length > 3 ? uiText.text("workbench.settings-connector-account.list-more-count", { list: listArg(can.slice(0, 3)), count: can.length }) : format.list.text(can);
 }
 
 /** Who may use the connection and whether the person may change it here: theirs, a project's, or an account an official client keeps. */

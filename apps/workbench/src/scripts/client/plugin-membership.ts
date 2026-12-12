@@ -50,7 +50,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   };
   const showReceipt = (r) => {
     if (!r) return;
-    const list = (r.also || []).join(readText("common.list.separator")), k = r.kind;
+    const list = r.also?.length ? globalThis.listArg(r.also) : null, k = r.kind;
     if (k === 'removed') {
       const base = readText("workbench.plugin-membership.removed-data-stays", { name: r.name });
       showToast?.(list ? base + ' ' + readText("workbench.plugin-membership.also-removed-list", { list }) : base, false, { label: readText("workbench.plugin-membership.undo"), onClick: () => void change(r.id, 'add') });

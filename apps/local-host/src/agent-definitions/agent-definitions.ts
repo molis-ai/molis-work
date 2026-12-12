@@ -2,7 +2,7 @@ import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
 import { SkillCaseStore } from "./skill-cases.js";
@@ -342,7 +342,6 @@ export class AgentDefinitions {
   /** What each owner registered and what of it is not in effect, for developers; plus calls known to bypass the register. */
   diagnostics(locale?: string): AgentDefinitionsDiagnostics {
     const resolvedLocale = locale ?? activeLocale() ?? undefined;
-    const separator = readWorkbenchText("common.list.separator", resolvedLocale);
     const displayWords = agentDisplayModel([...this.owners.values()], resolvedLocale, "prompt");
     const used = new Set((this.db.prepare("SELECT DISTINCT key FROM prompt_uses").all() as Array<{ key: string }>).map(row => row.key));
     const owners = [...this.owners.values()].map(owner => {
@@ -358,7 +357,7 @@ export class AgentDefinitions {
           level: "warning",
           text: readWorkbenchText("workbench.agent-definitions.stale-overrides", resolvedLocale, textArgs({
             count: stale.length,
-            titles: stale.map(view => view.title).join(separator),
+            titles: listArg(stale.map(view => view.title)),
           })),
         });
       }
@@ -368,7 +367,7 @@ export class AgentDefinitions {
           level: "info",
           text: readWorkbenchText("workbench.agent-definitions.unused-prompts", resolvedLocale, textArgs({
             count: idle.length,
-            titles: idle.map(view => view.title).join(separator),
+            titles: listArg(idle.map(view => view.title)),
           })),
         });
       }

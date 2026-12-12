@@ -257,7 +257,7 @@ ${ASSISTANT_STRIP_PART}
       : nextExec !== "assistant" ? executorChoices().find((one) => one.id === nextExec)?.label || "" : nextChar?.title || readText("workbench.common.assistant");
     const carried = stripPending().map((one) => one.title || one.name || "").filter(Boolean);
     const place = work ? scopeLabel(work.scope, work.scope_title) : nextScope === "personal" ? readText("workbench.assistant-island.personal") : project ? project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
-    const values = { who, way: mode ? mode.label : leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? carried.join(readText("workbench.work-line.list-sep")) : readText("workbench.work-line.context-carry-none"), place };
+    const values = { who, way: mode ? mode.label : leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? globalThis.format.list.text(carried) : readText("workbench.work-line.context-carry-none"), place };
     for (const row of contextCard.querySelectorAll("[data-context-row]")) {
       const value = values[row.dataset.contextRow] || "", cell = row.querySelector("[data-context-value]");
       row.hidden = !value; if (cell.textContent !== value) { cell.textContent = value; cell.title = value; }

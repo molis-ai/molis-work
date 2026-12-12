@@ -7,7 +7,7 @@ import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/a
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextMaterial } from "./assistant-material-parts.js";
 import { takeBackAssistantWork } from "./assistant-work-control.js";
-import { numberArg, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, numberArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { readWorkbenchText, sanitizeErrorForNotice } from "../ui-error-words.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale } from "../web-locale.js";
@@ -89,7 +89,7 @@ function delegationRole(catalog: CharacterRoleCatalog | null, wanted: string): A
     ...(catalog.in_project ? [] : catalog.originals.map(item => ({ ref: item.ref, title: item.title, available: item.availability.available, character_id: item.ref.character_id })))] : [];
   const byId = all.filter(item => roleKey(item.ref) === wanted), named = byId.length ? byId : all.filter(item => item.title === wanted);
   if (!named.length) throw assistantErrors.not_found(`没有「${wanted}」这个专业角色（只能用「可委托的专业角色」里列出的）；没有换成别的角色`);
-  if (named.length > 1) throw assistantErrors.invalid(`叫「${wanted}」的角色不止一个，请用它的 id：${named.map(item => roleKey(item.ref)).join(t.text("common.list.separator"))}`);
+  if (named.length > 1) throw assistantErrors.invalid(`叫「${wanted}」的角色不止一个，请用它的 id：${format.list.text(named.map(item => roleKey(item.ref)!))}`);
   const found = named[0]!;
   if (!found.available) throw assistantErrors.character_unavailable(`所选角色「${found.title}」当前不可用，请重新选择`);
   return { ref: found.ref, title: found.title, character_id: found.character_id };

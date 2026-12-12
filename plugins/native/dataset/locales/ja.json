@@ -95,6 +95,7 @@
     "dataset.list.failed-title": "一覧を読み込めませんでした",
     "dataset.list.retry": "再試行",
     "dataset.list.size": "{columns} 列 × {rows} 行",
+    "dataset.search.columns": "列：{names}",
     "dataset.more.aria": "その他の操作",
     "dataset.more.label": "その他",
     "dataset.page.title": "データテーブル",

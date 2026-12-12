@@ -4,7 +4,7 @@ import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/a
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorKind } from "./errors.js";
-import { trySharedUiText } from "./ui/text.js";
+import { tryUiText } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 
 /**
@@ -386,7 +386,7 @@ const choices = (declared: unknown, value: unknown) => {
  * object it acts on by its title. This is the `AssistantCard` the platform draws (`services.interaction.cardHtml`).
  */
 export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
-  const readText: ActionFieldTextReader = reader ?? trySharedUiText;
+  const readText: ActionFieldTextReader = reader ?? tryUiText;
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -408,7 +408,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (listed) {
         const declared = properties[key] as Schema | undefined, now = picked(declared, value) ?? [];
         const labels = now.map(item => listed.find(choice => choice.value === item)?.label ?? item);
-        fields.push({ key, label: labelOf(properties, key, readText), value: labels.join(readText("common.list.separator") || "、"), editable, options: listed.map(choice => ({ ...choice })),
+        fields.push({ key, label: labelOf(properties, key, readText), value: actionFieldValue(key, labels, declared, readText), editable, options: listed.map(choice => ({ ...choice })),
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }

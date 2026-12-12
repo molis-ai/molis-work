@@ -325,7 +325,7 @@ export function drawSection(coop: Coop, value: Delegations) {
     const list = el("ul", "", "coding-coop-related");
     for (const item of others) {
       const entry = el("li");
-      entry.append(sessionLink(coop, item), el("span", item.relation.join(uiText.text("coding.list.joiner")) + (item.state ? " · " + (word.session[item.state] || item.state) : ""), "coding-coop-note"));
+      entry.append(sessionLink(coop, item), el("span", format.list.text(item.relation) + (item.state ? " · " + (word.session[item.state] || item.state) : ""), "coding-coop-note"));
       list.append(entry);
     }
     section.append(el("h4", uiText.text("coding.coop.related")), list);

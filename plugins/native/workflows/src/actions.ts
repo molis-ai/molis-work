@@ -11,7 +11,7 @@ import {
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { workflowsErrors } from "./error.js";
-import { t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { choicePage, pageFields, pageOutput } from "./pagination.js";
@@ -383,14 +383,13 @@ const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
 /** Every place in one workflow that names this capability, in the words the editor uses. */
 function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
   const usages: ActionUsage[] = [];
-  const list = (items: readonly string[]) => items.join(uiText.text("common.list.separator"));
   flow.stations.forEach((station, index) => {
     if (station.action && referencesAction(station.action.ref, action)) {
       const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
         ? uiText.text("workflows.usage.field-from", { name, source: uiText.text(TOKEN_LABELS[source.from]) })
         : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
       usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
-        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: list(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
+        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: listArg(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
     }
     for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [WorkflowContentRole, ActionReference | undefined][]) {
       if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
@@ -401,7 +400,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
     if (link.kind !== "judgment" || !link.judgment || !referencesAction(link.judgment, action)) return;
     const pass = link.pass ?? [];
     usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: uiText.text("workflows.usage.handoff", { workflow: flow.title, from: index + 1, to: index + 2 }), enabled: pass.length > 0,
-      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: list(pass) }) : uiText.text("workflows.usage.handoff-none") });
+      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: listArg(pass) }) : uiText.text("workflows.usage.handoff-none") });
   });
   return usages;
 }

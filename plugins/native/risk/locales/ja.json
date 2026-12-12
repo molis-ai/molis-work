@@ -56,7 +56,6 @@
     "risk.level.high": "高",
     "risk.level.low": "低",
     "risk.level.medium": "中",
-    "risk.list.separator": "、",
     "risk.overview.clear": "絞り込みを解除",
     "risk.overview.closed": "クローズ済み（{count}）",
     "risk.overview.count": "{count} 件",

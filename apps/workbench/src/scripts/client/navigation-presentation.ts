@@ -51,7 +51,7 @@ export const DOCK_SCRIPT = `(readText, projectId, host = {}) => {
   const current = dock.querySelector('[data-plugin-picker-current]');
   // The switcher is its glyph alone: its name says what the work area shows, so a screen reader hears where it is.
   const nameSwitcher = (names) => {
-    const label = globalThis.t.text("workbench.navigation-presentation.switch-plugin-now-now", { now: names.join(globalThis.t.text("common.list.separator")) });
+    const label = globalThis.t.text("workbench.navigation-presentation.switch-plugin-now-now", { now: globalThis.listArg(names) });
     if (pickerToggle && pickerToggle.getAttribute('aria-label') !== label) pickerToggle.setAttribute('aria-label', label);
   };
   // The start page says what the tab strip's own ＋ list did (PFG-23, PFG-24; specs/work-line §6.5): where a plugin already
@@ -203,7 +203,7 @@ ${TOP_CORNER_PART}
     if (toggle.dataset.state === 'available') { stopAsking(); void host.membership?.change(id, 'add'); return; }
     if (asking && asking.tile === tile) { stopAsking(); void host.membership?.change(id, 'remove'); return; }
     stopAsking();
-    const listed = (value) => (value || '').split('|').filter(Boolean).join(globalThis.t.text("common.list.separator"));
+    const listed = (value) => value ? globalThis.listArg(value.split('|').filter(Boolean)) : null;
     const list = listed(tile.dataset.dependents), affected = listed(tile.dataset.affected);
     const message = list && affected ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-also-removes-affects", { list, affected })
       : list ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-also-removes-list", { list })

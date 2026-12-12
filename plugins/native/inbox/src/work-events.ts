@@ -1,7 +1,7 @@
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineWorkEventsAction, assertWorkEventWindow, bindActionHandler, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 import { inboxStatusLabel } from "./projection.js";
 
@@ -17,13 +17,12 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
       try { related = await ports.readSubject?.({ kind: relatedKind, id: entry.subject_id }, caller); } catch { /* Keep the attention reference, without unavailable content. */ }
       // What the related object is attached to, by each owner's own title (any plugin's object, a Goal among them).
       const attached = related?.attached_to ?? [];
-      const list = (names: readonly string[]) => names.join(uiText.text("common.list.separator"));
-      let goalLabel = attached.length ? list(attached.map(subject => subject.id)) : uiText.text("inbox.work-event.attached-home");
+      let goalLabel = attached.length ? format.list.text(attached.map(subject => subject.id)) : uiText.text("inbox.work-event.attached-home");
       if (attached.length && ports.readSubject) {
         const titles = await Promise.all(attached.map(async subject => {
           try { return (await ports.readSubject!(subject, caller)).title; } catch { return subject.id; }
         }));
-        goalLabel = list(titles);
+        goalLabel = format.list.text(titles);
       }
       const key = attentionEntryKey(entry), current = ports.entry(key);
       if (current.revision !== entry.revision || (current.status !== "open" && current.status !== "in_progress")) return null;

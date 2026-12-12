@@ -1,5 +1,5 @@
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { escapeHtml, renderEnvCheckRow, t as uiText, type MwEnvCheckRowOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml, renderEnvCheckRow, t as uiText, type MwEnvCheckRowOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** R8 catalog data: language names are the languages' own; an id the Host does not know shows as it is. */
 const NAMES: Readonly<Record<string, string>> = { typescript: "TypeScript", javascript: "JavaScript", python: "Python", rust: "Rust", go: "Go" };
@@ -48,7 +48,7 @@ export function buildCodeIntelligenceHtml(found: AgentRunCodeIntelligence | unde
     : found.languages.map(languageRow);
   const trouble = found.problem !== undefined || missing.length > 0;
   const summary = found.problem !== undefined ? uiText.text("coding.code-intel.config-summary")
-    : missing.length ? uiText.text("coding.code-intel.not-ready", { languages: missing.map(row => languageName(row.language)).join(uiText.text("coding.list.joiner")) })
+    : missing.length ? uiText.text("coding.code-intel.not-ready", { languages: listArg(missing.map(row => languageName(row.language))) })
       : uiText.text("coding.code-intel.ready", { count: found.languages.length });
   const mark = `<span aria-hidden="true" data-mw-state="${trouble ? "blocked" : "done"}"></span>`;
   return `<details class="coding-activity coding-code-intel" data-coding-code-intel${trouble ? " open" : ""}><summary><span class="coding-tools-summary">${mark}<span>${escapeHtml(summary)}</span></span></summary><div class="mw-rec-list">${rows.map(renderEnvCheckRow).join("")}</div></details>`;

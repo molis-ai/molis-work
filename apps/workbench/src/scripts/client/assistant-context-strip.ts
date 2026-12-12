@@ -73,7 +73,7 @@ export const ASSISTANT_CONTEXT_STRIP_FACTORY_SCRIPT = String.raw`(input) => {
     const near = (at.position === "selection" ? ((at.targets || [])[0] || {}).text || "" : ((at.surroundings || {}).before || "").split("\n").pop().slice(-12)).replace(/\s+/g, " ").trim();
     const shownHeading = heading ? readText("workbench.assistant-context-strip.heading-quoted", { heading: heading.length > 10 ? heading.slice(0, 10) + "…" : heading }) : "";
     return { key: "landing", landing: true, label: name + " · " + shownHeading + where,
-      note: readText("workbench.assistant-context-strip.where-would-go-place", { place: [name, heading ? readText("workbench.assistant-context-strip.heading-quoted", { heading }) : "", where].filter(Boolean).join(globalThis.t.text("common.list.separator")) })
+      note: readText("workbench.assistant-context-strip.where-would-go-place", { place: globalThis.listArg([name, heading ? readText("workbench.assistant-context-strip.heading-quoted", { heading }) : "", where].filter(Boolean)) })
         + (near ? (at.position === "selection" ? readText("workbench.assistant-context-strip.replacing-text", { text: near.slice(0, 20) }) : readText("workbench.assistant-context-strip.after-text", { text: near })) : "") };
   };
   /** What the Send carries of the landing (contracts AssistantLanding; the Host bounds it): only while its chip is on the strip. */

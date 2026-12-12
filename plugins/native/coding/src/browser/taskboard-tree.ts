@@ -1,5 +1,5 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
 import { planKey, type PlanEntry, type StepNode } from "./shapes.js";
 import { clip, firstLine, oneLine, when } from "./taskboard-format.js";
@@ -177,7 +177,7 @@ function roundRow(input: TreeInput, index: number, entry: PlanEntry | undefined,
     : children.length ? { done: children.filter(item => item.child.state === "completed").length, total: children.length } : null;
   return {
     key: "run-" + id, label: span.length > 1 ? "#" + (span[0]! + 1) + "–" + (index + 1) : "#" + (index + 1), title: name,
-    hint: [entry ? uiText.text("coding.board.plan-revision", { revision: entry.revision ?? "?" }) : "", formatBoardProgressSummary(weighted, nodes), span.length > 1 ? uiText.text("coding.board.continued-turns", { turns: turns.join(uiText.text("coding.list.joiner")) }) : ""].filter(Boolean).join("\n"),
+    hint: [entry ? uiText.text("coding.board.plan-revision", { revision: entry.revision ?? "?" }) : "", formatBoardProgressSummary(weighted, nodes), span.length > 1 ? uiText.text("coding.board.continued-turns", { turns: listArg(turns) }) : ""].filter(Boolean).join("\n"),
     state: input.words.phase[run.phase] || unknown(readText),
     progress: roundProgress,
     executor, time: when(first.started_at), target: { kind: "run", run_id: id }, children: [...steps, ...loose.map(item => childRow(input, run, item))], note: entry?.error || group?.error || "",

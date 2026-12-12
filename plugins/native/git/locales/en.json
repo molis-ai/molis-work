@@ -177,7 +177,6 @@
     "git.index.preparing": "Preparing the review of the pinned version; the index isn’t changed yet…",
     "git.index.review": "Review the operation below; staged files update only after approval and execution.",
     "git.list.back": "Back to changes",
-    "git.list.joiner": ", ",
     "git.list.more-changes": "Show more changes",
     "git.list.reading": "Reading Git…",
     "git.list.reading-workspace": "Reading the Git workspace…",

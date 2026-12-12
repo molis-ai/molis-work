@@ -1,18 +1,17 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
- * Shared by the browser, report and HTML projection. No store or inferred billing. Injected into the browser with
- * `toString()`, so it is self-contained; `readText` is the page's translator, or `codingText` where the words stay Chinese data.
+ * Shared by the browser, report and HTML projection. No store or inferred billing. `readText` is the page's translator, or `codingText` where the words stay Chinese data.
  */
 export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string, values?: Record<string, string | number>) => string = uiText.text): string {
   const fields = [
-    ["input", usage.tokens.input], ["output", usage.tokens.output],
-    ["cached_input", usage.tokens.cached_input], ["cache_creation", usage.tokens.cache_creation],
-    ["cost_usd", usage.cost_usd],
+    ["input", "coding.usage-line.input", usage.tokens.input], ["output", "coding.usage-line.output", usage.tokens.output],
+    ["cached_input", "coding.usage-line.cached_input", usage.tokens.cached_input], ["cache_creation", "coding.usage-line.cache_creation", usage.tokens.cache_creation],
+    ["cost_usd", "coding.usage-line.cost_usd", usage.cost_usd],
   ] as const;
-  const rows = fields.map(([key, value]) => {
-    const label = readText(`coding.usage-line.${key}`);
+  const rows = fields.map(([key, labelKey, value]) => {
+    const label = readText(labelKey);
     // A runtime that reports no per-field provenance and gives a warning does not tell placeholders from known values.
     const coverage = usage.coverage?.[key] ?? (usage.unavailable_reason || value === undefined ? "unknown" : "reported");
     if (coverage === "unknown" || value === undefined || !Number.isFinite(value) || value < 0) return readText("coding.usage-line.unknown", { label });
@@ -20,8 +19,12 @@ export function codingUsageSummary(usage: AgentRunUsage, readText: (text: string
       : coverage === "estimated" ? readText("coding.usage-line.estimated") : usage.unavailable_reason ? readText("coding.usage-line.recorded") : "";
     return `${label} ${key === "cost_usd" ? `$${value.toFixed(4)}` : value}${qualifier}`;
   });
-  const joiner = readText("coding.list.semicolon");
-  const compaction = usage.compaction
-    ? `${joiner}${readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })}${usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""}` : "";
-  return `${usage.unavailable_reason ? readText("coding.usage-line.incomplete", { reason: readText("common.agent.usage." + usage.unavailable_reason) }) + joiner : ""}${rows.join(joiner)}${compaction}`;
+  if (usage.unavailable_reason) {
+    const reasons = { unreported: "common.agent.usage.unreported", partial: "common.agent.usage.partial",
+      estimated: "common.agent.usage.estimated", interrupted: "common.agent.usage.interrupted" };
+    rows.unshift(readText("coding.usage-line.incomplete", { reason: readText(reasons[usage.unavailable_reason]) }));
+  }
+  if (usage.compaction) rows.push(readText("coding.usage-line.compaction", { count: usage.compaction.recorded_calls })
+    + (usage.compaction.incomplete ? readText("coding.usage-line.compaction-incomplete") : ""));
+  return format.list.text(rows);
 }

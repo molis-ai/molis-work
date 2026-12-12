@@ -1,4 +1,4 @@
-import { escapeHtml as esc, icon, renderAlert, renderBadge, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard, renderTextarea } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml as esc, icon, renderAlert, renderBadge, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard, renderTextarea } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { act, actOptions, choices, nextMark, plainMark, section, said, slot, sourceMark, text, unavailableMark, when } from "./parts.js";
 import type { BriefChange, BriefPage, BriefProposal, BriefVersion, BriefView, Cite, Claim, NextMark, NextOption } from "./types.js";
 
@@ -127,7 +127,7 @@ function claims(page: BriefPage, view: BriefView): string {
     : `<p class="wb-muted">${esc(text("claim.none"))}</p>`;
   const read = version.sources.filter(row => row.read === "ok" || row.read === "none").length;
   const missing = version.sources.filter(row => row.read !== "ok" && row.read !== "none").map(row => said.text(row.name) + globalThis.t.text("common.punctuation.in-parens", { value: text(`read.${row.read}`) }));
-  const basis = `<p class="wb-basis">${icon("info")}<span>${esc(text("basis.line", { count: read, time: when(version.as_of) }) + (missing.length ? " · " + text("basis.missing", { names: missing.join(text("basis.joiner")) }) : ""))}</span></p>`;
+  const basis = `<p class="wb-basis">${icon("info")}<span>${esc(text("basis.line", { count: read, time: when(version.as_of) }) + (missing.length ? " · " + globalThis.t.text("work-brief.basis.missing", { names: listArg(missing) }) : ""))}</span></p>`;
   if (old) return list + basis;
   const proposal = view.proposal ? proposalFoot(page, view.proposal, version) : "";
   const own = view.proposal ? "" : state.editing === "+" ? claimEditor(null, Boolean(state.busy))

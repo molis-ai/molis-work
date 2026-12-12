@@ -395,7 +395,10 @@ test("search entries and the object reader read this partition's todos", async t
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
   await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
   const edited = (await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id })).content;
-  assert.match(edited, /你手动改过：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
+  const words = todoPack("zh").messages;
+  const fields = [words["todo.field.due-date"], words["todo.field.planned-date-long"]];
+  const listed = new Intl.ListFormat("zh", { style: "narrow" });
+  assert.ok([fields, fields.toReversed()].some(order => edited.includes(words["todo.search.edited-fields"].replace("{fields}", listed.format(order)))));
   assert.doesNotMatch(edited, /due_date|planned_date/u);
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });

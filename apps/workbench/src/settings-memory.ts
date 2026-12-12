@@ -172,15 +172,14 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       disabled: "workbench.settings-memory.switch-off", auto_disabled: "workbench.settings-memory.switched-off-automatically", enabled: "workbench.settings-memory.switch", resumed: "workbench.settings-memory.resumed", removed: "workbench.settings-memory.delete", accepted: "workbench.settings-memory.accepted-2", imported: "workbench.settings-memory.imported", cleared: "workbench.settings-memory.cleared" };
     const day = (iso) => { const date = new Date(iso); return !iso || isNaN(date) ? "" : (date.getMonth() + 1) + "/" + date.getDate(); };
     const appliesText = (applies, itemScope, classification) => {
-      const sep = readText("common.list.separator");
       const parts = classification?.lifecycle === "session" ? [readText("workbench.settings-memory.within-session")] : [];
-      if (applies?.plugin_ids?.length) parts.push(readText("workbench.settings-memory.plugins-list", { list: applies.plugin_ids.join(sep) }));
-      if (applies?.object_kinds?.length) parts.push(readText("workbench.settings-memory.object-list", { list: applies.object_kinds.join(sep) }));
+      if (applies?.plugin_ids?.length) parts.push(readText("workbench.settings-memory.plugins-list", { list: globalThis.listArg(applies.plugin_ids) }));
+      if (applies?.object_kinds?.length) parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(applies.object_kinds) }));
       // Associated objects: by name where their owner can still read them (labelled with the owner); the rest by plugin/kind:id.
       const objects = applies?.objects || [];
-      if (objects.length) parts.push(readText("workbench.settings-memory.object-list", { list: objects.map(o => {
+      if (objects.length) parts.push(readText("workbench.settings-memory.object-list", { list: globalThis.listArg(objects.map(o => {
         const key = o.plugin_id + "/" + o.kind + ":" + o.id, label = data?.labels?.objects?.[key];
-        return label ? readText("workbench.settings-memory.object-title", { owner: label.owner, title: label.title }) : readText("workbench.settings-memory.object-unreadable", { object: key }); }).join(sep) }));
+        return label ? readText("workbench.settings-memory.object-title", { owner: label.owner, title: label.title }) : readText("workbench.settings-memory.object-unreadable", { object: key }); })) }));
       if (applies?.task) parts.push(applies.task);
       if (applies?.until) parts.push(readText("workbench.settings-memory.until-date", { date: globalThis.format.date(applies.until, "date") }));
       return parts.length ? parts.join(" · ") : readText(itemScope === "character" ? "workbench.settings-memory.work-character-does-project" : scope === "project" ? "workbench.settings-memory.all-work-project" : "workbench.settings-memory.all-work");

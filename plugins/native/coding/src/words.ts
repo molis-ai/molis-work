@@ -1,12 +1,13 @@
+import type { TextArgValue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** A value is a word or number as it is, or another of Coding's keys worded in the same language (a field's name). */
-type Values = Readonly<Record<string, string | number | { readonly key: string }>>;
+/** A value is an SDK text argument or another of Coding's keys read in the same language (a field's name). */
+type Values = Readonly<Record<string, TextArgValue | { readonly key: string }>>;
 export type CodingText = (key: string, values?: Values) => string;
 
 /** Use the calling activation's SDK context; nested field labels are read in the same language. */
 export const codingText: CodingText = (key, values = {}) => t.text(key,
-  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" ? codingText(value.key) : value])));
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" && "key" in value ? codingText(value.key) : value])));
 
 /**
  * An error worded from one of Coding's stable keys: `make` builds it (a plain `Error`, an `ActionError`, one of the declared

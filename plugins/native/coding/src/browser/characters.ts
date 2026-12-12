@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -101,7 +101,7 @@ export function characterChoice(ports: CharacterPorts) {
           say(item.note);
         if (item.ref) {
           const hostTools = item.host_tools ?? null;
-          say(uiText.text('coding.character.tools', { tools: hostTools === null ? uiText.text('coding.character.tools-inherit') : hostTools.length ? hostTools.join(uiText.text('coding.list.joiner')) : uiText.text('coding.character.tools-none') }));
+          say(uiText.text('coding.character.tools', { tools: hostTools === null ? uiText.text('coding.character.tools-inherit') : hostTools.length ? listArg(hostTools) : uiText.text('coding.character.tools-none') }));
         }
         if (item.imported_skills?.length) {
           const skills = document.createElement('details'), summary = document.createElement('summary');

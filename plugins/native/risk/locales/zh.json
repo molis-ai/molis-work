@@ -56,7 +56,6 @@
     "risk.level.high": "高",
     "risk.level.low": "低",
     "risk.level.medium": "中",
-    "risk.list.separator": "、",
     "risk.overview.clear": "清除筛选",
     "risk.overview.closed": "已关闭（{count}）",
     "risk.overview.count": "{count} 条",

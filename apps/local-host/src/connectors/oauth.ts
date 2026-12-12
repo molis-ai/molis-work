@@ -19,7 +19,7 @@ import type { OAuthClientAuth, OAuthContextDeclaration, OAuthGrant, OAuthIdentit
 import { type ConnectorCallControl, type ConnectorMethodOption, type ConnectorRequestService, connectorErrors, connectorGatewayBase } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDeclarableHeader, oauthFillPlaceholders, oauthPathPlaceholders, oauthPathSegment, oauthPlaceholder, oauthPointerTokens, oauthPublicHostName, oauthSettingValueFault, oauthTenantOriginUnder, oauthUrlTemplate, oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
 import { builtinMailboxDrivers, builtinOAuthCallbackAliases, mailboxDriver } from "../builtin-drivers.js";
@@ -532,7 +532,7 @@ export function resolveOAuthSettings(serviceId: string, method: PluginOAuthMetho
       continue;
     }
     switch (oauthSettingValueFault(setting, value, service(serviceId)?.tenant?.domain)) {
-      case "enum": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-enum", { label: word(setting.label), values: setting.enum!.join(t.text("common.list.separator")) }));
+      case "enum": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-enum", { label: word(setting.label), values: listArg(setting.enum!) }));
       case "pattern": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-pattern", { label: word(setting.label) }));
       case "path": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-path", { label: word(setting.label) }));
       case "tenant": throw oauthDeclarationErrors.target_refused(t.text("workbench.connector-oauth.setting-tenant", { label: word(setting.label) }));

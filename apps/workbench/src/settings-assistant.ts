@@ -253,7 +253,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
       data.contributions.forEach((item) => {
         const row = el("li", "prompt-diagnostics-owner");
         const facts = [globalThis.t.text("workbench.settings-assistant.capabilities") + " " + item.actions + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text("workbench.settings-assistant.read") + " " + item.reads + " · " + globalThis.t.text("workbench.settings-assistant.change") + " " + item.changes }),
-          item.readable_kinds.length ? globalThis.t.text("workbench.settings-assistant.readable-objects") + globalThis.t.text("common.punctuation.label-separator") + item.readable_kinds.join(globalThis.t.text("common.list.separator")) : globalThis.t.text("workbench.settings-assistant.objects-cannot-be-read-back"),
+          item.readable_kinds.length ? globalThis.t.text("workbench.settings-assistant.readable-objects", { kinds: globalThis.listArg(item.readable_kinds) }) : globalThis.t.text("workbench.settings-assistant.objects-cannot-be-read-back"),
           item.changes ? globalThis.t.text("workbench.settings-assistant.linked-changes") + " " + item.linked_changes + "/" + item.changes : "", item.searchable ? globalThis.t.text("workbench.settings-assistant.search") : ""].filter(Boolean).join(" · ");
         row.append(el("strong", "", item.title), el("span", "settings-muted", facts));
         if (item.gaps.length) {
@@ -296,13 +296,18 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     });
     paintChosen();
   };
-  const describe = (rule) => (rule.kind === "pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices") : (rule.surfaces.length ? globalThis.t.text("workbench.settings-assistant.label") + " " + rule.surfaces.map((id) => surfaceName(id)).join(globalThis.t.text("common.list.separator")) + " " + globalThis.t.text("workbench.settings-assistant.stay-quiet") : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere")))
-    + (rule.except.length ? globalThis.t.text("common.punctuation.semicolon") + rule.except.map((kind) => globalThis.t.text(KIND[kind] || kind)).join(globalThis.t.text("common.list.separator")) + globalThis.t.text("workbench.settings-assistant.still-notify") : "")
-    + (rule.until ? globalThis.t.text("common.punctuation.semicolon") + globalThis.t.text("workbench.settings-assistant.until") + " " + globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: rule.until, style: "datetime-with-seconds" } }) : "");
+  const quietRule = (rule) => rule.surfaces.length
+    ? globalThis.t.text("workbench.settings-assistant.stay-quiet", { places: globalThis.listArg(rule.surfaces.map(surfaceName)) })
+    : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere");
+  const exceptions = (rule) => globalThis.listArg(rule.except.map((kind) => globalThis.t.text(KIND[kind] || kind)));
+  const describe = (rule) => {
+    const action = rule.kind === "pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices") : quietRule(rule);
+    const notice = rule.except.length ? globalThis.t.text("workbench.settings-assistant.still-notify", { action, kinds: exceptions(rule) }) : action;
+    return rule.until ? globalThis.t.text("workbench.settings-assistant.until", { notice, time: { kind: "date", at: rule.until, style: "datetime-with-seconds" } }) : notice;
+  };
   const ruleTitle = (rule) => rule.kind === "pause"
     ? globalThis.t.text("workbench.settings-assistant.paused-until") + " " + (rule.until ? globalThis.format.date(rule.until, "time") : "")
-    : (rule.surfaces.length ? globalThis.t.text("workbench.settings-assistant.label") + " " + rule.surfaces.map((id) => surfaceName(id)).join(globalThis.t.text("common.list.separator")) + " " + globalThis.t.text("workbench.settings-assistant.stay-quiet-2") : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere"))
-      + (rule.except.length ? globalThis.t.text("common.punctuation.clause-separator") + rule.except.map((kind) => globalThis.t.text(KIND[kind] || kind)).join(globalThis.t.text("common.list.separator")) + globalThis.t.text("workbench.settings-assistant.excepted") : "");
+    : rule.except.length ? globalThis.t.text("workbench.settings-assistant.excepted", { action: quietRule(rule), kinds: exceptions(rule) }) : quietRule(rule);
   const paintRules = (rules) => {
     rulesList.replaceChildren();
     if (!rules.length) { rulesList.append(note(globalThis.t.text("workbench.settings-assistant.no-rules-yet-when-something-needs-assistant-shows"))); return; }
@@ -537,7 +542,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
         const data = await computerApi("/permissions");
         if (!data.permissions) { permsEl.textContent = data.problem ? globalThis.t.text("workbench.settings-assistant.computer-helper") + data.problem : globalThis.t.text("workbench.settings-assistant.computer-helper-not-ready-yet"); return; }
         const missing = Object.keys(data.permissions).filter((key) => !data.permissions[key]).map((key) => PERM[key] || key);
-        permsEl.textContent = missing.length ? globalThis.t.text("workbench.settings-assistant.still-missing-system-permissions") + missing.join(globalThis.t.text("common.list.separator")) + globalThis.t.text("workbench.settings-assistant.grant-them-side-panels-computer-tab") : globalThis.t.text("workbench.settings-assistant.all-system-permissions-granted");
+        permsEl.textContent = missing.length ? globalThis.t.text("workbench.settings-assistant.still-missing-system-permissions", { permissions: globalThis.listArg(missing) }) : globalThis.t.text("workbench.settings-assistant.all-system-permissions-granted");
       } catch (failure) { molisWorkRequest.show(permsEl,failure); }
     };
     const runComputer = async (work) => { computerError.hidden = true; try { await work(); } catch (failure) { molisWorkRequest.show(computerError,failure); computerError.hidden = false; } };

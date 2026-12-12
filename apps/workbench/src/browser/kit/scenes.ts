@@ -1,5 +1,5 @@
 import type { SkillSceneChoice, SkillScope } from "@molis-ai/molis-work-contracts/services/skills";
-import { joined, readText, skillUi } from "./common.js";
+import { listArg, readText, skillUi } from "./common.js";
 
 /**
  * The active plugin scenes a Skill can be bound to in the current scope, updated from the Host runtime's `kit.catalog.list` answer
@@ -23,5 +23,5 @@ export const sceneWord = (consumer: string) => consumer === "assistant" ? readTe
 /** `both`: the Assistant and every active plugin scene in scope. */
 export const bothWord = (scope?: SkillScope) => {
   const names = skillScenes(scope).map(row => row.name);
-  return names.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: joined(names) }) : readText("workbench.common.assistant");
+  return names.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: listArg(names) }) : readText("workbench.common.assistant");
 };

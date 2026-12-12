@@ -10,7 +10,7 @@ import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
@@ -334,7 +334,11 @@ test("BL-566 installation explanation comes from consumed artifact/process types
     { kind: "process_item", artifact_type_id: "example.step", schema_version: 1 }]);
   const sheet: PackageInstallSheet = { preview_id: "preview", plugin_id: PACKAGE_PLUGIN_ID, name: "Reader", replacing: false,
     runtime_scope: "project", publisher: { label: "Studio" }, already_installed: false, permissions: [], jobs: [], artifact_reads: installed!.artifact_reads };
-  const html = packageInstallHtml((key, values) => key + (values?.types ?? ""), "Studio", { stage: "review", sheet, step: 0, note: "", busy: false, answered: false });
-  assert.ok(html.includes("example.report&lt;img&gt; @2, example.step @1"));
-  assert.ok(!html.includes("example.report<img>"));
+  installHostUiText();
+  for (const lang of ["zh", "en", "ja"] as const) {
+    const html = runWithLocale(lang, () => packageInstallHtml(uiText.text, "Studio", { stage: "review", sheet, step: 0, note: "", busy: false, answered: false }));
+    const types = new Intl.ListFormat(lang, { style: "narrow" }).format(["example.report<img> @2", "example.step @1"]);
+    assert.ok(html.includes(escapeHtml(types)));
+    assert.ok(!html.includes("example.report<img>"));
+  }
 });

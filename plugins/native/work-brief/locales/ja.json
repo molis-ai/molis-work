@@ -5,7 +5,6 @@
   "messages": {
     "work-brief.artifacts.type-title": "ブリーフ",
     "work-brief.attention.none": "いま対応が必要なことはありません。",
-    "work-brief.basis.joiner": "、",
     "work-brief.basis.line": "{count} 件のソースを読み取り済み（{time} 時点）",
     "work-brief.basis.missing": "不足：{names}",
     "work-brief.change.added": "{count} 件増加",

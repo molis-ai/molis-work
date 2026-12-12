@@ -1,3 +1,4 @@
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { fillPromptCommand } from "@molis-ai/molis-work-plugin-sdk/prompt-commands";
 import type { ComposerChip, ComposerCommandMenu } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -94,7 +95,7 @@ export function promptCommands(page: Page): PromptCommands {
         }
         const hints = [...(one.argument_hint || one.takes_arguments ? [readText("coding.commands.takes", { hint: one.argument_hint || readText("coding.commands.argument") })] : []),
           ...(one.location === ".claude/commands" ? [readText("coding.commands.also-claude")] : [])];
-        return { slash: one.name, label: one.description, ...(hints.length ? { hint: hints.join(readText("coding.commands.joiner")) } : {}), group, source: source(one), keywords: [one.path],
+        return { slash: one.name, label: one.description, ...(hints.length ? { hint: format.list.text(hints) } : {}), group, source: source(one), keywords: [one.path],
           run: () => { chosen = listed(one); refs.composer?.refresh("lines"); refs.composer?.focus(); } };
       });
     },

@@ -9,7 +9,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
-  ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectMoveAction,
+  ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction,
   defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
@@ -41,6 +41,7 @@ import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { withPageText } from "./fixtures/page-text.js";
+import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
 
@@ -176,6 +177,20 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   });
   return { actions, notes, service, ledger, db, titles, removeProject: (id: string) => removed.add(id), deleteClip: (id: string) => { clips = new Map([...clips].filter(([key]) => key !== id)); } };
 }
+
+test("placement recognizes only the placement input and output types for carried records", () => {
+  for (const [role, definition, matches] of [
+    ["export", defineObjectExportAction("notes.export", ["note"], "Note", []), isObjectExporter],
+    ["put", defineObjectPutAction("notes.put", ["note"], "Note", []), isObjectPutter],
+  ] as const) {
+    const { action } = definition;
+    assert.equal(action.input_type, `molis.placement.${role}.input.v1`);
+    assert.equal(action.output_type, `molis.placement.${role}.output.v1`);
+    assert.ok(matches(action));
+    assert.equal(manifestProblems(declarationManifest({ actions: [definition] })), "");
+    for (const change of [{ input_type: "notes.other.v1" }, { output_type: "notes.other.v1" }]) assert.equal(matches({ ...action, ...change }), false);
+  }
+});
 
 test("placement protocol: shipped plugins declare their carry parts (export, put, remove) for the person only", () => {
   // Their objects are in each partition's own library (batch 107): placement carries them itself, with the plugin's three parts.

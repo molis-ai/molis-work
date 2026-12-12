@@ -3,7 +3,7 @@ import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinitio
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
-  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry, type SubjectContextRequest,
+  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
@@ -34,13 +34,13 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
-export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionSubjectContext> = withActionText(
+export const shelfSubjectAction = withActionText(
   { ...reader, action: { ...reader.action, ...sharedRead } },
   "subject-read",
 );
 
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
-export const shelfDocumentsReadAction = withActionText(createActionDefinition<SubjectContextRequest, ActionSubjectContext>("shelf.documents.read", "query", {
+export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
   title: "读取置物架文档正文", description: "从置物架中的 PDF、Office 等文档副本提取正文，支持分页。",
   input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
@@ -168,8 +168,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
-    { capability_id: shelfFileContentAction.capability_id, handle: async (caller, input) => {
-      const subject = (input as { subject: { kind: string; id: string } }).subject;
+    bindActionHandler(shelfFileContentAction, async ({ subject }, caller) => {
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
@@ -189,5 +188,5 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
         : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });
-    } }];
+    })];
 }

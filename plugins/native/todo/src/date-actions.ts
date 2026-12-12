@@ -1,26 +1,26 @@
+import { date, text, time } from "./action-schema.js";
 import { TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
 import { TODO_DATES_READ } from "./prompts.js";
 import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 
-const text = { type: "string" };
-const date = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
-const time = { ...text, pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" };
 const part = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
 
 /** A reminder asked for without a time rings in the morning. */
 const MORNING = "09:00";
 
+const readInput = object({ text: { ...text, minLength: 1, title: "这一句待办" },
+  now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "此刻（本人所在地的日期和时间）" } }, ["text"]);
+
 export const todoDateActions = {
   /** The quick entry asks this once typing pauses; it writes nothing, and a newer line simply asks again. */
-  read: createActionDefinition<{ text: string; now?: string }, TodoQuickRead>("todo.dates.read", "query", {
+  read: createActionDefinition<InferActionInput<typeof readInput>, TodoQuickRead>("todo.dates.read", "query", {
     title: "读出一句待办里的日期", description: "读一句待办里说何时做、何时截止或何时提醒的话，算出对应的日期；不保存任何内容",
     scope: "project", audiences: ["user"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
-    input_schema: object({ text: { ...text, minLength: 1, title: "这一句待办" },
-      now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "此刻（本人所在地的日期和时间）" } }, ["text"]),
+    input_schema: readInput,
     output_schema: object({ parts: arraySchema(part), raw_reply: text }, ["parts"]),
   }),
 };

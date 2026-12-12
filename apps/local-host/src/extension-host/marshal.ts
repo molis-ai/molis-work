@@ -33,6 +33,8 @@ export const BRIDGE = "molis.extension_host.bridge";
 const SIGNAL = "molis.extension_host.signal";
 /** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-adapters.ts`). */
 const HANDLE = "molis.extension_host.handle";
+/** A factory for a remote async iterator, or the next method of an iterator that is itself iterable. */
+const ITERATE = "molis.extension_host.iterate";
 
 /**
  * How this side sends the services that cross as a form of their own: given a value, the plain object to send in its place (functions
@@ -98,6 +100,8 @@ export class FunctionTable<Binding> {
   sendSignal?: (signal: AbortSignal, binding: Binding) => number;
   /** The binding for a handle sent under `binding` that lives until `until` settles (set by the side that keeps such handles). */
   outlive?: (binding: Binding, until: PromiseLike<unknown>) => Binding;
+  /** The cancellation signal of the call that owns a reader. */
+  signalOf?: (binding: Binding) => AbortSignal | undefined;
   readonly #entries = new Map<number, { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding }>();
   readonly #cleanups = new Map<Binding, Set<() => void>>();
 
@@ -107,10 +111,11 @@ export class FunctionTable<Binding> {
     return isAsyncFunction(fn) ? { [REF]: ref, [ASYNC]: true } : { [REF]: ref };
   }
 
-  onDrop(binding: Binding, cleanup: () => void): void {
+  onDrop(binding: Binding, cleanup: () => void): () => void {
     let list = this.#cleanups.get(binding);
     if (!list) this.#cleanups.set(binding, list = new Set());
     list.add(cleanup);
+    return () => { list.delete(cleanup); };
   }
 
   get(ref: number): { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding } | undefined { return this.#entries.get(ref); }
@@ -136,6 +141,45 @@ export class FunctionTable<Binding> {
 const plainPrototypes = new Set<unknown>([Object.prototype, null]);
 const cloneable = (value: object) => value instanceof Date || value instanceof RegExp || ArrayBuffer.isView(value) || value instanceof ArrayBuffer
   || (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer);
+
+/** Pull only on next(). A reader left suspended at yield still owns its file until return(). */
+function iteratorMethods<Binding>(iterator: AsyncIterator<unknown>, table: FunctionTable<Binding>, binding: Binding) {
+  const signal = table.signalOf?.(binding);
+  let closed = false;
+  const finish = () => {
+    closed = true;
+    detach();
+    signal?.removeEventListener("abort", stop);
+  };
+  const stop = () => {
+    if (closed) return;
+    finish();
+    // No consumer remains to receive a cleanup failure.
+    void Promise.resolve().then(() => iterator.return?.()).catch(() => {});
+  };
+  const detach = table.onDrop(binding, stop);
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
+  const done = { done: true, value: undefined };
+  return {
+    async next(...args: [] | [unknown]) {
+      signal?.throwIfAborted();
+      if (closed) return done;
+      try {
+        const result = await iterator.next(...args);
+        signal?.throwIfAborted();
+        if (closed) return done;
+        if (result.done) finish();
+        return result;
+      } catch (error) { stop(); throw error; }
+    },
+    async return(value?: unknown) {
+      if (closed) return done;
+      finish();
+      return iterator.return ? iterator.return(value) : { done: true, value };
+    },
+  };
+}
 
 /**
  * Replace every function in `value` by a reference in `table`. An object's methods on its class count as its own (a service is often a
@@ -206,6 +250,18 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     seen.set(value, out);
     return out;
   }
+  if (Symbol.asyncIterator in value && typeof value[Symbol.asyncIterator] === "function") {
+    const source = value as AsyncIterable<unknown>;
+    const start = () => iteratorMethods(source[Symbol.asyncIterator](), table, binding);
+    const out: Record<string, unknown> = {};
+    seen.set(value, out);
+    if ("next" in value && typeof value.next === "function") {
+      const iterator = start();
+      out[ITERATE] = encode(iterator.next, table, binding, seen);
+      out.return = encode(iterator.return, table, binding, seen);
+    } else out[ITERATE] = encode(start, table, binding, seen);
+    return out;
+  }
   const out: Record<string, unknown> = {};
   seen.set(value, out);
   for (const key of Object.keys(value)) out[key] = encode((value as Record<string, unknown>)[key], table, binding, seen);
@@ -270,6 +326,16 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
     const out = new Set<unknown>();
     seen.set(value, out);
     for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    return out;
+  }
+  const iterate = (value as Record<string, unknown>)[ITERATE];
+  if (isRef(iterate)) {
+    const remote = stub(iterate[REF], iterate[ASYNC] === true);
+    const close = (value as Record<string, unknown>).return;
+    const out = isRef(close)
+      ? { next: remote, return: stub(close[REF], close[ASYNC] === true), [Symbol.asyncIterator]() { return this; } }
+      : { [Symbol.asyncIterator]: remote };
+    seen.set(value, out);
     return out;
   }
   const out: Record<string, unknown> = {};

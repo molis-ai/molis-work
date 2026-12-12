@@ -1,29 +1,22 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { choices, date, decision, id, materialInput, open, subject, text, time } from "./action-schema.js";
 import { pageFields, pageOutput } from "./pagination.js";
-import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindActionHandler as bind, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
-import { TodoOrganizer, validEdits, type TodoApplyResult, type TodoCandidateDecision } from "./organize.js";
+import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
 import { TODO_ORGANIZE_BASIC, TODO_ORGANIZE_ORGANIZER } from "./prompts.js";
 import type { TodoAccess, TodoStores } from "./store.js";
 
 export { TODO_BATCH_SUBJECT_KIND };
 
-const text = { type: "string" };
-const id = { ...text, minLength: 1, maxLength: 200 };
-const array = (items: unknown, extra: Record<string, unknown> = {}) => ({ ...arraySchema(items), ...extra });
-const date = { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
-const time = { ...text, pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" };
-const choices = (entries: readonly (readonly [string, string])[], title?: string) => ({ oneOf: entries.map(([value, name]) => ({ const: value, title: name })), ...(title ? { title } : {}) });
-const subject = object({ kind: { ...id, maxLength: 80 }, id });
-const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
 const changeValues = object(Object.fromEntries(["title", "due_date", "due_time", "planned_date", "notes"].map(key => [key, nullable(text)])), []);
 const candidateFields = {
   candidate_id: id, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: text, why: text,
@@ -43,24 +36,17 @@ const batch = object({ batch_id: id, title: text, origin: { enum: ["assistant", 
   notes: array(text), raw_replies: array(object({ materials: array({ type: "integer", minimum: 1 }), text })),
   status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } },
   ["batch_id", "title", "origin", "method", "materials", "candidates", "reference_only", "notes", "status", "created_at", "updated_at", "revision"]);
-const materialInput = object({ title: { ...text, minLength: 1, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, title: "材料正文" },
-  subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
-  read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
-const decision = object({ candidate_id: id, action: choices([["add", "加入待办"], ["merge", "合并到已有待办"], ["update", "更新已有待办"], ["complete", "把已有待办标为完成"], ["reopen", "重新打开已有待办"], ["ignore", "忽略"]], "怎么处理"),
-  edits: object({ title: { ...text, minLength: 1 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: text }, []),
-  accept_protected: array({ enum: ["title", "due_date", "due_time", "planned_date", "notes"] }), ignore_reason: text }, ["candidate_id", "action"]);
 
-function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
-  permissions: readonly string[], extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(`todo.${name}`, operation, { title, description, scope: "project",
+const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
+  permissions: readonly string[], extra: Partial<ActionDefinition["action"]> = {}) =>
+  createActionDefinition<InferActionInput<S>, O>(`todo.${name}`, operation, { title, description, scope: "project",
     audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [TODO_BATCH_SUBJECT_KIND], input_schema: input, output_schema: output, ...extra });
-}
 const READ = ["todo:read"], WRITE = ["todo:read", "todo:write"];
 
 const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_BATCH_SUBJECT_KIND, "整理结果", ["todo:read"]);
 
 export const todoOrganizeActions = {
-  extract: define<{ materials: TodoOrganizeMaterial[]; title?: string; request?: string; request_id?: string; origin?: "onboarding"; me?: string[]; method?: "basic" | "organizer" }, { batch: TodoBatch; replayed: boolean }>(
+  extract: define<{ batch: TodoBatch; replayed: boolean }>()(
     "organize.extract", "整理材料里的待办", "读给定材料，找出要你处理的事、你的承诺、在等别人的事和可考虑的建议，与已有待办比对，存成一份待你确认的整理结果；不直接新建或修改待办。材料正文由调用方先读好传入", "local_write",
     object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50 }, title: text, request: { ...text, title: "用户这次的要求" }, request_id: id,
       origin: { enum: ["onboarding"], title: "由开始使用时的整理发起" },
@@ -70,15 +56,15 @@ export const todoOrganizeActions = {
     // Organizing only saves a result to confirm; taking it back puts that result away (nothing was added to Todo).
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" }, result_view: { summary: "整理结果已保存，等你确认", title_pointer: "/batch/title" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
-  list: define<PageRequest & { status?: "open" | "all" }, Page<TodoBatch>>("organize.list", "列出整理结果", "按页读取等你确认的整理结果，也可以查看所有批次", "query",
+  list: define<Page<TodoBatch>>()("organize.list", "列出整理结果", "按页读取等你确认的整理结果，也可以查看所有批次", "query",
     object({ ...pageFields, status: choices([["open", "等你确认的"], ["all", "全部"]], "列哪些") }, []), pageOutput(batch), READ),
-  get: define<{ id: string }, { batch: TodoBatch }>("organize.get", "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
+  get: define<{ batch: TodoBatch }>()("organize.get", "读取整理结果", "读取一份整理结果：候选、依据、与已有待办的关系、未列入的参考信息", "query",
     object({ id }), object({ batch }), READ),
-  apply: define<{ id: string; decisions: TodoCandidateDecision[] }, TodoApplyResult>("organize.apply", "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
+  apply: define<TodoApplyResult>()("organize.apply", "采用整理结果", "按用户的选择处理候选：加入待办、合并到已有、更新已有、标为完成、重新打开或忽略；全部成功或全部不改，可凭 change_batch_id 整批撤销", "local_write",
     object({ id, decisions: { ...array(decision), minItems: 1 } }, ["id", "decisions"]),
     object({ batch, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
-  close: define<{ id: string }, { batch: TodoBatch }>("organize.close", "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
+  close: define<{ batch: TodoBatch }>()("organize.close", "收起整理结果", "把这份整理结果收起来；没处理的候选原样留下，之后仍可打开查看", "local_write",
     object({ id }), object({ batch }), WRITE, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, execution: { cost: "none" as const } } },
 };
@@ -169,24 +155,24 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
   };
   return [
-    bind(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),
+    bindActionHandler(todoOrganizeActions.extract, extract, { availability: () => ports.modelAvailability() }),
     // Onboarding's drafts (contract-design §2.5): the same organizer and request key, in the platform's shape.
-    bind(todoOnboardingActions.draft, async (input, caller) => ({ batch: onboardingDraftBatch((await extract({ origin: "onboarding", title: input.title, request_id: input.request_id,
+    bindActionHandler(todoOnboardingActions.draft, async (input, caller) => ({ batch: onboardingDraftBatch((await extract({ origin: "onboarding", title: input.title, request_id: input.request_id,
       materials: input.materials.map(material => ({ title: material.title, text: material.text })) }, caller)).batch) }), { availability: () => ports.modelAvailability() }),
-    bind(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(id => onboardingDraftBatch(value.get(id, ports.access(caller)))) }))),
-    bind(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
+    bindActionHandler(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(id => onboardingDraftBatch(value.get(id, ports.access(caller)))) }))),
+    bindActionHandler(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
       const access = ports.access(caller), batch = value.get(input.id, access);
       const decisions = keepDecisions(batch, input.keep);
       return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, access).batch : batch) };
     })),
-    bind(todoOrganizeActions.list, (input, caller) => reading(value => value.list(ports.access(caller), input.status ?? "open", input))),
-    bind(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
-    bind(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
+    bindActionHandler(todoOrganizeActions.list, (input, caller) => reading(value => value.list(ports.access(caller), input.status ?? "open", input))),
+    bindActionHandler(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
+    bindActionHandler(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("日期或时间写法不对");
       return value.apply(input.id, input.decisions, ports.access(caller));
     })),
-    bind(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
-    bind(todoOrganizeActions.subject, (input, caller) => reading(value => {
+    bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
+    bindActionHandler(todoOrganizeActions.subject, (input, caller) => reading(value => {
       const found = value.get(input.subject_id, ports.access(caller));
       return subjectContextPage({ subject: { kind: TODO_BATCH_SUBJECT_KIND, id: found.batch_id }, revision: String(found.revision), title: found.title, content: batchText(found),
         open: { surface: TODO_PLUGIN_ID, id: "batch:" + found.batch_id } }, input, caller);

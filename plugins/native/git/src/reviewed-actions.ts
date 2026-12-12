@@ -4,14 +4,15 @@ import { directoryReadOnly, projectDirectoryActions, type ProjectDirectory } fro
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument, PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { GitIndexInput, GitOperationInput, GitOperationsInput, GitResultsInput } from "./action-schema.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageByKey } from "./pagination.js";
 import { gitErrors, gitPlatformRefusal, gitRefusal } from "./errors.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
 import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { readStatusOrDiff } from "./repository.js";
-import type { GitOperation, GitOperationRecord, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
+import type { WriterIntegrationSource, GitOperationRecord, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
 import { notRepository, type GitReadContext } from "./vcs.js";
 import { indexResultKey } from "./say.js";
 import { gitSays } from "./review-text.js";
@@ -31,7 +32,7 @@ const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSa
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
-interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
+interface OperationMeta { worktree_id?: string; tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: WriterIntegrationSource }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review
@@ -92,7 +93,7 @@ export async function inspectRepository(platform: GitPlatform, query: WorkspaceG
 }
 
 /** Staging: a review a person approves, of kind `git-index`; the write happens only in its execution, through the platform. */
-export async function prepareIndexReview(platform: GitPlatform, input: { workspace_id: string; path: readonly string[]; action: "stage" | "unstage"; revision: string; operation_id: string }, beforeWrite: () => Promise<void>) {
+export async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, beforeWrite: () => Promise<void>) {
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitIndex(platform.readContext(client), input);
   await beforeWrite();
@@ -116,8 +117,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
  * What each produced is kept in Git's private storage beside the review, since a receipt only says whether it happened. A conflict
  * resolution writes a file, so its card is a file-changes card of kind `git-index` (listed with the operations by its words).
  */
-export async function prepareOperationReview(platform: GitPlatform, input: { workspace_id: string; revision: string; operation_id: string; operation: GitOperation }, beforeWrite: () => Promise<void>) {
-  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw gitPlatformRefusal("actions.input_invalid", "git.error.operation-id-invalid");
+export async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
   await beforeWrite();
@@ -145,7 +145,7 @@ const isResolve = (record: PluginReviewRecord) => record.document.action_text &&
 const reviewKey = (record: PluginReviewRecord) => record.requested_at + "/" + record.review_id;
 
 /** What became of each Git operation in a folder, from the platform's review queue and Git's own words for each. */
-export async function readOperations(platform: GitPlatform, workspaceId: string, request: PageRequest & { operation_id?: string }): Promise<Page<GitOperationRecord>> {
+export async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
   const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<OwnedTextRef>(DETAILS);
   const records = await reviews.list({ workspace_id: workspaceId });
   const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index" && isResolve(record))
@@ -160,7 +160,7 @@ export async function readOperations(platform: GitPlatform, workspaceId: string,
 }
 
 /** Settled stage and unstage reviews of a folder; waiting, running or unknown ones are not listed. */
-export async function readIndexResults(platform: GitPlatform, workspaceId: string, request: PageRequest & { review_id?: string }): Promise<Page<GitReviewedResult>> {
+export async function readIndexResults(platform: GitPlatform, workspaceId: string, request: GitResultsInput): Promise<Page<GitReviewedResult>> {
   const records = await platform.reviews().list({ kind: "git-index", workspace_id: workspaceId });
   const settled = records.filter((record): record is PluginReviewRecord & { document: PluginFileChangesReviewDocument } =>
     record.document.shape === "file-changes" && !isResolve(record) && !["pending", "running", "unknown"].includes(record.outcome)

@@ -281,6 +281,9 @@ test("one installed package opens its service, source, search, action, page and 
   assert.equal((await setting()).value, "Travel");
   assert.deepEqual(await invoke("fixture.notes.list", {}), [{ id: "1", text: "Travel" }]);
   assert.equal((await search.query({ query: "maps" })).results[0]?.title, "Travel");
+  // It declares no route of its own; starting it again is the platform's, offered for every plugin.
+  await h.web.post(prefix + "/api/plugins/" + plugin_id + "/restart", {});
+  assert.equal((await setting()).value, "Travel");
 
   await h.web.post(prefix + "/api/plugin-trust/installed/disable", { plugin_id });
   assert.equal(listed(), false);

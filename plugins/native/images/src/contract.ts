@@ -15,24 +15,6 @@ export interface ImageConnection {
   created_at: string;
   updated_at: string;
 }
-export interface ImageConnectionInput {
-  id?: string;
-  /** Stable UUID for retrying creation after a lost response. */
-  create_id?: string;
-  name: string;
-  api_format: ImageApiFormat;
-  base_url: string;
-  model: string;
-}
-export interface ImageGenerateInput {
-  request_id: string;
-  connection_id: string;
-  prompt: string;
-  /** OpenAI/compatible only. Empty omits it and uses the provider default. */
-  size?: string;
-  /** Gemini only. Empty omits it. */
-  aspect_ratio?: string;
-}
 export type ImageJobStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
 /**
  * Why a generation ended without images, as a reason code and never words: the page and the task row put it into the reader's language

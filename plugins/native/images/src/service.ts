@@ -1,11 +1,11 @@
 import { IMAGES_PLUGIN_ID } from "./contract.js";
-import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome, PluginSyncContext, PluginSyncClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { GeneratedImage, ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
+import type { GeneratedImage, ImageConnection, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -118,10 +118,9 @@ export class ImagesService {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-      if (!isImageModelApiFormat(input.api_format)) throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
-      const connection: StoredConnection = { id, name: textField(input.name, "服务名称"), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称"),
+      const connection: StoredConnection = { id, name: input.name.trim(), api_format: input.api_format,
+        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: input.model.trim(),
         created_at: previous?.created_at ?? now, updated_at: now };
       if (input.create_id && previous) {
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
@@ -204,8 +203,8 @@ export class ImagesService {
 
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
     this.assertOpen();
-    const projectIdValue = this.partition(projectId), requestId = textField(input.request_id, "请求 ID", 128);
-    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述"),
+    const projectIdValue = this.partition(projectId), requestId = input.request_id.trim();
+    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: input.prompt.trim(),
       size: optionalText(input.size, "尺寸"), aspect_ratio: optionalText(input.aspect_ratio, "宽高比") };
     const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const existing = this.store.findRequest(requestId, inputHash);
@@ -363,5 +362,5 @@ function textField(value: unknown, name: string, maximum?: number): string {
   if (maximum !== undefined && exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}最多 ${maximum} 个字符。`);
   return text;
 }
-function optionalText(value: unknown, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
+function optionalText(value: string | undefined, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
 function project(value: unknown): string { return textField(value, "当前项目", 256); }

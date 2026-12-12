@@ -149,7 +149,7 @@ export default definePlugin({
         bindActionHandler(statusAction, () => readStatus()),
         bindActionHandler(scheduleAction, input => {
           const entry = services.due.register({ entry_key: input.entry_key, due_at: input.due_at });
-          if (typeof input.title === "string" && input.title.trim()) {
+          if (input.title?.trim()) {
             storage.set("reminder-title:" + entry.entry_key, input.title.trim());
           }
           return entry;

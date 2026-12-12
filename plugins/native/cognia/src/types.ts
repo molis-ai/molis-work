@@ -5,7 +5,7 @@ export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_by
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
 export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
-export interface ImportFile { path: string; data?: string; reason?: ImportSkipReason }
+export type { ImportFile } from "./action-schema.js";
 export interface Metadata { title: string; tags: string[]; aliases: string[]; frontmatter: string }
 /** `edited`: an imported material the person changed here; importing its source again keeps their version. */
 export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
@@ -49,4 +49,4 @@ export function requireImportFile(condition: unknown, reason: ImportSkipReason, 
   if (!condition) throw importSkipped(reason, message);
 }
 /** A required text, edge whitespace trimmed; only an id passes a `max`, what the person writes is taken whole. */
-export function stringField(value: unknown, label: string, max = Number.POSITIVE_INFINITY): string { requireCognia(typeof value === "string" && value.trim().length > 0 && [...value].length <= max, label); return value.trim(); }
+export function stringField(value: string, label: string): string { requireCognia(value.trim().length > 0, label); return value.trim(); }

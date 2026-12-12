@@ -18,6 +18,8 @@ import { readPlacementIn, type PlacementRead } from "./subject-reader.js";
 export {previewProjectCopy,type ProjectCopyPreviewInput,type ProjectCopySource,type ProjectCopyPreview,type ProjectCopyPreviewView,type ProjectCopyPreviewEntry,type ProjectCopyBlocker} from './project-copy-preview.js';
 export {projectCopyIdentities,type ProjectCopyIdentityInput} from './project-copy-identity.js';
 export {createProjectCopyJournal,type ProjectCopyJournal,type ProjectCopyPlan,type ProjectCopyReceipt} from './project-copy-journal.js';
+export { PublishingService, publishingErrors, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts } from "./publishing.js";
+export { PUBLISHING_SCHEMA_SQL, publishingReferences, publishingRows, publishingTargets, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, lineageIdOf, referenceIdOf, type PublishingDatabase, type PublishingRow } from "./publishing-store.js";
 export {executeProjectCopy,type ProjectCopyExecution} from './project-copy-execution.js';
 
 /** The person's own client and context over one partition: a project or the personal space. */
@@ -598,9 +600,12 @@ export class CarrySettling {
   private lastAt = Number.NEGATIVE_INFINITY;
   private left = new Set<string>();
   private closed = false;
+  private again?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly service: Pick<PlacementService, "pendingCarryRecords" | "settleCarries">,
-    private readonly options: { readonly now?: () => number; readonly retryMs?: number; readonly settled?: (pass: CarrySettlePass) => void; readonly isClosed?: () => boolean } = {}) {}
+    private readonly options: { readonly now?: () => number; readonly retryMs?: number; readonly settled?: (pass: CarrySettlePass) => void; readonly isClosed?: () => boolean;
+    /** Look again by itself after `retryMs` while something is left, for work no later call would bring up. */
+    readonly retry?: boolean } = {}) {}
 
   private isClosed(): boolean { return this.closed || this.options.isClosed?.() === true; }
 
@@ -613,11 +618,14 @@ export class CarrySettling {
     const now = (this.options.now ?? Date.now)();
     if (records.every(record => this.left.has(record)) && now - this.lastAt < (this.options.retryMs ?? CARRY_RETRY_MS)) return;
     this.lastAt = now;
-    let failed = false;
+    clearTimeout(this.again);
+    let failed = false, arrived = false;
     const pass = this.service.settleCarries().then(() => undefined, () => { failed = true; }).finally(() => {
       if (!this.isClosed()) {
         try {
-          this.left = new Set(this.service.pendingCarryRecords());
+          const pending = this.service.pendingCarryRecords();
+          this.left = new Set(pending.filter(record => records.includes(record)));
+          arrived = pending.length > this.left.size;
         } catch {
           failed = true;
         }
@@ -627,6 +635,12 @@ export class CarrySettling {
         try {
           this.options.settled?.({ started_at: new Date(now).toISOString(), pending: records.length, left: this.left.size, failed });
         } catch { /* A pass that could not be told about is still settled. */ }
+        // What was recorded while this pass ran has not been tried yet.
+        if (arrived) this.kick();
+        else if (this.options.retry && (this.left.size || failed)) {
+          this.again = setTimeout(() => this.kick(), this.options.retryMs ?? CARRY_RETRY_MS);
+          this.again.unref();
+        }
       }
     });
     pass.catch(() => {});
@@ -634,7 +648,7 @@ export class CarrySettling {
   }
 
   /** Stops future kicks and suppresses post-close database reads when an in-flight pass settles. */
-  close(): void { this.closed = true; }
+  close(): void { this.closed = true; clearTimeout(this.again); }
 
   /** Resolves once the pass under way, if any, has finished. */
   idle(): Promise<void> { return this.running ?? Promise.resolve(); }

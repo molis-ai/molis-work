@@ -1,10 +1,12 @@
 import type { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { admitInput } from "./action-schema.js";
+export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 
@@ -74,38 +76,20 @@ export interface ShelfTextMaterial {
   source: { item_id: string; kind: ShelfItemKind; group: ShelfItemGroup; source_item_ids: string[]; job_id: string | null; artifact?: ShelfArtifactSource };
 }
 
-/** The input of `shelf.items.admit`: a text or a file copy. A link in the text is kept as a link; fetching its page is `shelf.items.capture`'s. */
-export interface ShelfAdmitActionInput {
-  text?: string; title?: string;
-  filename?: string; bytes_base64?: string; mime?: string;
-  sensitive?: boolean;
-  reference_only?: boolean;
-  size_bytes?: number;
-}
 /**
  * `shelf.items.admit`, defined once: Shelf registers its handler for this definition, and another plugin that puts a
  * file it made into the person's Shelf (Images' 放进 Shelf) invokes it through the action directory, never reaching
  * Shelf's implementation. Admitting reads the shelf and writes the copy, and reads a PDF's text for its preview (`materials:read`).
  * It fetches nothing and names no original file: those are `shelf.items.capture` and `shelf.items.original`.
  */
-export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item: ShelfItemRecord }> = {
+export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitInput>, { item: ShelfItemRecord }> = {
   capability_id: "shelf.items.admit", operation: "command",
   action: {
     title: "放进 Shelf", description: "把一段文字或一个文件副本放进置物架；文字里的网址按链接保存，不抓取网页", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
     scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"],
     input_type: FILE_COPY_INTAKE_INPUT_TYPE, output_type: FILE_COPY_INTAKE_OUTPUT_TYPE,
-    input_schema: {
-      type: "object",
-      properties: {
-        text: { type: "string", title: "文字", description: "单次文字缓冲上限为 2,000,000 字符，超出时明确拒绝" }, title: { type: "string", title: "标题" },
-        filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
-        sensitive: { type: "boolean", title: "敏感文件标记" },
-        reference_only: { type: "boolean", title: "仅保存引用" },
-        size_bytes: { type: "integer", minimum: 0, title: "文件大小（字节）" },
-      },
-      required: [],
-    },
+    input_schema: admitInput,
     output_schema: {
       type: "object",
       properties: { item: { type: "object", required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
@@ -333,14 +317,6 @@ export interface ShelfAdmitInput {
   readonly sensitive?: boolean;
   readonly reference_only?: boolean;
   readonly size_bytes?: number;
-}
-
-export interface ShelfRunJobInput {
-  readonly recipe: ShelfRecipeId;
-  readonly item_id?: string;
-  readonly item_ids?: readonly string[];
-  readonly option_id?: string | null;
-  readonly shortcut_id?: string | null;
 }
 
 export interface ShelfJobOutcome {

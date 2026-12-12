@@ -57,6 +57,14 @@ const plugins = [
   'a1be8c16-c50b-45ea-9235-3bc9a4df9e89/@fixed_versions',
   '4195638c-0ef3-4d89-9f95-e97baad5e8c8/@fixed_versions',
   '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/@fixed_versions',
+  '1057ecf4-58a6-4c70-9d49-8f55c16483f6/@fixed_versions',
+  '1664eed4-14e6-4a1d-816d-0583cff24bab/@fixed_versions',
+  '180d8725-84a4-4575-b313-1b2bc156db5b/@fixed_versions',
+  '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/@fixed_versions',
+  '738c293f-f4f6-4752-9526-2580d65c2ae4/@fixed_versions',
+  '9be7b865-e8f0-45b5-9a69-56d79237ad94/@fixed_versions',
+  'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/@fixed_versions',
+  'e09bb1cc-e709-492a-a1f8-b27ed89514c8/@fixed_versions',
 ];
 
 test('A1 / X-03 all personal Host collections support two cursors, CAS, branch recovery, trash and account isolation', async t => {

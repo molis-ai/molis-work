@@ -177,16 +177,16 @@ test("no project selected still lists and decides the personal round's confirm",
 
 test("a web host that just started lists the records no project owns", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "cu-records-host-"));
-  const loose = new ComputerRecords(home).start({ session_id: "s-0", run_id: null, project_id: null, goal: "没选项目的操作" });
-  const server = createSingleHomeTestWebServer({ homeDirectory: home, controlToken: "cu-records-host-control-token" });
+  const server = createSingleHomeTestWebServer({ homeDirectory: home, controlToken: "cu-records-host-control-token-0123456789" });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, source = encodeURIComponent(COMPUTER_RECORD_SOURCE_ID);
   const read = async (path: string) => {
-    const response = await fetch(`${origin}/api/side/files/${path}`, { headers: { origin, "x-molis-work-control-token": "cu-records-host-control-token" } });
+    const response = await fetch(`${origin}/api/side/files/${path}`, { headers: { origin, "x-molis-work-control-token": "cu-records-host-control-token-0123456789" } });
     assert.equal(response.status, 200, await response.clone().text());
     return await response.json() as { page: { entries: Array<{ subject: { id: string } }> }; content: { data: string } };
   };
   try {
+    const loose = new ComputerRecords(home).start({ session_id: "s-0", run_id: null, project_id: null, goal: "没选项目的操作" });
     assert.deepEqual((await read(`entries?source=${source}`)).page.entries.map(entry => entry.subject.id), [loose.id]);
     assert.match((await read(`content?source=${source}&kind=computer_record&id=${loose.id}`)).content.data, /没选项目的操作/);
   } finally {

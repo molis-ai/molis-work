@@ -9,6 +9,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath, NOTO_SANS_SC_500_ASSET_PATH, NOTO_SANS_SC_600_ASSET_PATH, NOTO_SANS_SC_ASSET_PATH, notoSansSc500FontFilePath, notoSansSc600FontFilePath, notoSansScFontFilePath } from "@molis-ai/molis-work-design-system";
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantBoardSamples, parseAssistantFrame } from "@molis-ai/molis-work-app-workbench/board";
+import { withPageText } from "./fixtures/page-text.js";
 import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
 import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
@@ -25,6 +27,19 @@ const FOLIO_ASSET_IDS = ["font.folio-nunito-latin", ...[400, 500, 600, 700].flat
 function filesBelow(directory: string): string[] {
   return readdirSync(path.join(ROOT, directory), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesBelow(`${directory}/${entry.name}`) : [`${directory}/${entry.name}`]));
 }
+
+test("Assistant board samples follow the frame language unless a body preview is selected", () => {
+  for (const lang of ["zh", "en", "ja"]) withPageText(lang, [], () => {
+    const { messages } = JSON.parse(readFileSync(path.join(ROOT, "apps/workbench/resources/locales/catalog", lang + ".json"), "utf8"));
+    const frame = parseAssistantFrame(new URLSearchParams({ lang }));
+    assert.equal(frame.text, lang);
+    const samples = assistantBoardSamples(0, frame.text);
+    assert.equal(samples.views["board-plan"]!.work.title, messages["workbench.catalog.assistant.plan"]);
+    assert.equal(samples.views["board-reply"]!.rounds[0]!.awaiting_input[0]!.prompt, messages["workbench.catalog.assistant.clarify"]);
+    assert.equal(samples.notices[0]!.work_title, samples.views["board-plan"]!.work.title);
+    assert.equal(assistantBoardSamples(0, "mixed").views["board-plan"]!.work.title, messages["workbench.catalog.assistant-mixed.plan"]);
+  });
+});
 
 test("FSS-58 every row's file or directory is there", () => {
   assert.ok(RESOURCES.length >= 5);
@@ -126,17 +141,12 @@ test("FSS-58 a language directory's files parse, are the row's owner's, and agre
     const files = readdirSync(directory).sort();
     if (row.owner === "workbench") {
       const locales = catalog.value.languages.map(language => language.tag).sort();
-      const packs = readPacks(directory, files.filter(name => name !== "scene" && name !== "catalog"));
+      const packs = readPacks(directory, files.filter(name => name !== "catalog"));
       assert.deepEqual(packs.map(pack => pack.locale), locales);
-      const scene = path.join(directory, "scene");
-      const scenePacks = readPacks(scene, readdirSync(scene).sort());
-      assert.ok(scenePacks.some(pack => pack.locale === "en"), "scene results include English wording");
       const startupKeys = new Set(packs.flatMap(pack => Object.keys(pack.messages)));
-      for (const pack of scenePacks) {
-        assert.ok(locales.includes(pack.locale), `${pack.locale}: a registered Workbench language`);
-        for (const key of Object.keys(pack.messages)) {
-          assert.ok(key.startsWith("workbench.scene.") && !startupKeys.has(key), `${key}: belongs only to scene results`);
-        }
+      for (const pack of packs) {
+        assert.ok(pack.messages["workbench.scene.pending-owner-unavailable"]);
+        assert.ok(pack.messages["workbench.scene.pending-owner-replaced"]);
       }
       const catalogDir = path.join(directory, "catalog");
       const catalogPacks = readPacks(catalogDir, readdirSync(catalogDir).sort());

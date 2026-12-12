@@ -37,7 +37,7 @@ export const HISTORY_TYPE_KEYS: Record<string, string> = {
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
-  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("goals.event-history-body.open-fixed-artifact")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(source.title)}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
+  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
 }
 
 interface GoalHistoryBodyLookups {
@@ -103,22 +103,22 @@ function renderSystemPayload(
   const heading = `<article class="event"><h2>${escapeHtml(title)}</h2><p class="event-meta">${escapeHtml(meta)}</p>`;
   switch (payload.operation) {
     case "progress_summary":
-      return `${heading}${renderProgressSource(payload.source, escapeHtml)}<p>${escapeHtml(payload.summary)}</p>${payload.next_step ? `<p>${uiText("goals.event-history-body.next")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.next_step)}</p>` : ""}${payload.next_actor ? `<p>${uiText("goals.event-history-body.who-will-do")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.next_actor)}</p>` : ""}</article>`;
+      return `${heading}${renderProgressSource(payload.source, escapeHtml)}<p>${escapeHtml(payload.summary)}</p>${payload.next_step ? `<p>${uiText("goals.event-history-body.next", { step: payload.next_step })}</p>` : ""}${payload.next_actor ? `<p>${uiText("goals.event-history-body.who-will-do", { actor: payload.next_actor })}</p>` : ""}</article>`;
     case "concern_opened":
       return `${heading}<p>${escapeHtml(payload.statement)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}${renderCited(payload.cited_subjects ?? [], escapeHtml)}${payload.blocks_closure ? `<p>${uiText("goals.event-history-body.blocks-completion")}</p>` : ""}</article>`;
     case "concern_resolved":
     case "concern_accepted":
     case "concern_overturned":
-      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.cited_decision_id)}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(payload.supporting_event_ids.join(uiText.text("common.list.separator")))}</p>` : ""}</article>`;
+      return `${heading}${payload.reason ? `<p>${escapeHtml(payload.reason)}</p>` : ""}${payload.cited_decision_id ? `<p>${uiText("goals.event-history-body.referenced-decision", { id: payload.cited_decision_id })}</p>` : ""}${payload.supporting_event_ids.length ? `<p>${uiText("goals.event-history-body.based-event", { events: payload.supporting_event_ids.join(uiText.text("common.list.separator")) })}</p>` : ""}</article>`;
     case "decision_requested":
       return `${heading}<p>${escapeHtml(payload.question)}</p><ul>${payload.options.map((option) => `<li><strong>${escapeHtml(option.label)}</strong> · ${escapeHtml(option.impact)}</li>`).join("")}</ul>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     case "user_decision": {
       const effects = payload.effects.map((item) => effectLabel(item.kind, readText) + (item.action ? uiText.text("common.punctuation.in-parens", { value: item.action }) : "")).join(uiText.text("common.list.separator"));
       const option = payload.selected_option_id ? `<p>${uiText("goals.event-history-body.selected-option")} ${escapeHtml(payload.selected_option_id)}</p>` : "";
-      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}<p>${uiText("goals.event-history-body.effect")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(effects)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
+      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}<p>${uiText("goals.event-history-body.effect", { effects: effects })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     }
     case "decision_cited":
-      return `${heading}<p>${uiText("goals.event-history-body.referenced-decision")} ${escapeHtml(payload.decision_id)}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
+      return `${heading}<p>${uiText("goals.event-history-body.referenced-decision", { id: payload.decision_id })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     case "agreement_set":
       return `${heading}<p>${escapeHtml(payload.outcome)}</p><p>${uiText("goals.event-history-body.agreement-version")} ${payload.version} · ${uiText("goals.event-history-body.configuration-version")} ${payload.config_version}</p></article>`;
     case "closure_submitted": {

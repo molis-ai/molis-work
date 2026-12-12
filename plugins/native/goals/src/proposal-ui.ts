@@ -117,7 +117,7 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     return issues
       .map((issue) => issue.message.trim())
       .filter(Boolean)
-      .map((message) => title ? `${title}${uiText.text("common.punctuation.label-separator")}${message}` : message);
+      .map((message) => title ? uiText.text("common.punctuation.label-value", { label: title, value: message }) : message);
   }))].join("\n");
   const narrative = proposal.narrative;
   const narrativeSummary = narrative

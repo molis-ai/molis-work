@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
@@ -70,6 +72,39 @@ test("RAC-130 every word the Todo page says has a stable key with both languages
   assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
+test("Todo status history and notifications use the actor, title and status in the reader's language", async () => {
+  const script = buildSync({
+    stdin: { contents: 'export { installDetail } from "./detail.ts"; export { renderHistory } from "./detail-panels.ts";',
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
+  }).outputFiles[0]!.text;
+  for (const locale of ["zh", "en", "ja"]) {
+    const word = pageText(locale, "todo"), title = "Plan <A> {status}", status = word("todo.status.doing");
+    const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
+    const summary = node(), notes: string[] = [];
+    const page = {
+      el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
+      setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
+      state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
+      request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
+      statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
+    };
+    const detail = runInNewContext(script + "\ndetail", {
+      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, clearTimeout,
+    });
+    detail.installDetail(page);
+    await page.setStatus("a", "doing");
+    assert.deepEqual(notes, [word("todo.note.status-now", { title, status })]);
+    detail.renderHistory(page);
+    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text }));
+    page.state.history.items[0]!.kind = "create";
+    detail.renderHistory(page);
+    const created = word("todo.history.created", { actor: word("todo.actor.you") });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text: created }));
+  }
+});
+
 test("RAC-134 stable Todo words keep the formerly displayed English after the global dictionary overrides", () => {
   // Migration reference: the served EN on f8d1e5ba, including its final Object.assign(...GAP_EN).
   // These differed from TODO_EN's own values; copying that dictionary alone changed what people saw.
@@ -83,7 +118,6 @@ test("RAC-134 stable Todo words keep the formerly displayed English after the gl
     "todo.review.kind-suggestion": "Recommendation",
     "todo.review.collapse": "Collapse all",
     "todo.save.unsaved": "Unsaved",
-    "todo.history.created": "Create",
     "todo.view.unscheduled": "Not scheduled",
     "todo.view.review": "Waiting for your decision",
     "todo.detail.more-actions": "More",

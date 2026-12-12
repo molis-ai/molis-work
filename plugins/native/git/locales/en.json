@@ -102,6 +102,7 @@
     "git.dir.reopen": "The pinned difference you last viewed",
     "git.dir.source-control": "Commits and branches",
     "git.dir.title": "Git changes",
+    "git.directory.name": "Git",
     "git.directory.summary": "Inspect repository commits, branches, and changes.",
     "git.draft.failed": "Couldn’t save your edits. Keep this page open and try again: {reason}",
     "git.draft.not-ready": "Wait for the saved edits to finish loading.",

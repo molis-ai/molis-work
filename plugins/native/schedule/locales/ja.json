@@ -19,6 +19,7 @@
     "schedule.delete.confirm-body": "この定期タスクとすべての会話履歴を完全に削除し、今後の予定を取り消します。元に戻せません。",
     "schedule.delete.confirm-title": "この定期タスクを削除しますか？",
     "schedule.detail.choose": "定期タスクを選んでください",
+    "schedule.directory.name": "Schedule",
     "schedule.directory.summary": "会話タスクを定期実行し、各プラグインのリマインダーを時間どおりに届けます。",
     "schedule.error.delete": "定期タスクを削除できませんでした",
     "schedule.error.create": "定期タスクを作成できませんでした",

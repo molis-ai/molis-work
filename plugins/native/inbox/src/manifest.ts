@@ -37,7 +37,7 @@ const PLATFORM_PERMISSIONS = [
  */
 export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
-  name: "Inbox",
+  name: "Inbox", name_text: { key: "inbox.directory.name" },
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

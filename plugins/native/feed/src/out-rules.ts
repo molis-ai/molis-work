@@ -82,14 +82,15 @@ export class FeedOutRuleStore {
     return mapOutRule(row, projectId);
   }
 
-  prepareCreate(projectId: string, input: FeedOutRuleWrite): FeedOutRuleRecord {
+  prepareCreate(projectId: string, input: FeedOutRuleWrite, copyId?: string): FeedOutRuleRecord {
     const at = new Date().toISOString();
     const record: FeedOutRuleRecord = {
       project_id: projectId,
-      rule_id: `feedoutrule-${randomUUID()}`,
+      rule_id: copyId ?? `feedoutrule-${randomUUID()}`,
       name: normalizeName(input.name),
-      enabled: input.enabled !== false,
-      match: normalizeMatch(input.match),
+      // A copy can lose its only filter (a personal source). Require a project filter before it runs.
+      enabled: !copyId && input.enabled !== false,
+      match: copyId ? input.match : normalizeMatch(input.match),
       judgment: input.judgment ?? null,
       revision: randomUUID(),
       admission: normalizeAdmission(input.admission),
@@ -121,7 +122,7 @@ export class FeedOutRuleStore {
       ...current,
       name: patch.name != null ? normalizeName(patch.name) : current.name,
       enabled: patch.enabled != null ? patch.enabled : current.enabled,
-      match: patch.match != null ? normalizeMatch({ ...current.match, ...patch.match }) : current.match,
+      match: patch.match != null || patch.enabled ? normalizeMatch({ ...current.match, ...patch.match }) : current.match,
       admission: patch.admission !== undefined ? normalizeAdmission(patch.admission) : current.admission,
       judgment: patch.judgment !== undefined ? patch.judgment : current.judgment,
       revision: randomUUID(),

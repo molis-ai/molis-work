@@ -30,7 +30,7 @@ const drain = async (page: FormPage) => {
       if (page.descriptionInput.value === read.description) page.descriptionInput.value = payload.form.description;
       // The Host's record, so the next save says what changed since it; edits made while this one was in flight are still on the page.
       remember(page, payload.form, false);
-      if (page.noteScope === "save" || (page.noteScope === "publication" && page.sel.publication_pending)) showNote(page, "", false);
+      if (page.noteScope === "save") showNote(page, "", false);
     } catch (error) {
       page.saveError = error as FormFailure;
       throw error;

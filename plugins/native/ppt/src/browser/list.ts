@@ -1,6 +1,6 @@
 import type { RefreshEvent, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { DEFAULT_PAGE_SIZE } from "../pagination.js";
-import { pagePath } from "./directory.js";
+import { pagePath, type DirectoryEntry } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstLine, textCell } from "./dom.js";
@@ -8,18 +8,13 @@ import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** A row's only label is its state: a fixed version exists, or one is still being saved. Nothing repeats the title or the count. */
-function fixedCell(_page: PptPage, record: Ppt): HTMLSpanElement {
+function fixedCell(record: DirectoryEntry): HTMLSpanElement {
   const node = document.createElement("span");
   node.className = "mw-status mw-status--plain mw-entry-status";
-  if (record.publication_pending) {
-    node.dataset.mwState = "unsaved";
-    node.classList.add("mw-status--attention");
-    node.textContent = uiText.text("ppt.fixed.unfinished");
-  } else if (record.artifact_version > 0) {
+  if (record.fixed_ordinal) {
     node.dataset.mwState = "saved";
     node.classList.add("mw-status--done");
-    node.textContent = uiText.text("ppt.fixed.label") + " v" + record.artifact_version;
+    node.textContent = uiText.text("ppt.fixed.label", { version: record.fixed_ordinal });
   } else node.setAttribute("aria-hidden", "true");
   return node;
 }
@@ -27,9 +22,6 @@ function fixedCell(_page: PptPage, record: Ppt): HTMLSpanElement {
 /** The deck list on the left: drawing it, marking the open row, and reading it from the Host. */
 export function installList(page: PptPage): void {
   const { el, s } = page;
-
-  const artifactLabel = (record: Ppt | null) =>
-    record?.publication_pending ? uiText.text("ppt.fixed.resume") : record && record.artifact_version > 0 ? uiText.text("ppt.fixed.again") : uiText.text("ppt.fixed.save");
 
   const paintList = () => {
     el.empty.hidden = s.directory.records.length > 0;
@@ -53,12 +45,11 @@ export function installList(page: PptPage): void {
         leading,
         textCell("plugin-stage-fact", uiText.text("ppt.slides.count", { count: (record.slides || []).length })),
         textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
-        fixedCell(page, record),
+        fixedCell(record),
       );
       item.append(row);
       el.rowsEl.append(item);
     });
-    if (el.artifactBar) el.artifactBar.textContent = artifactLabel(s.selected);
   };
 
   page.renderList = () => {
@@ -92,7 +83,7 @@ export function installList(page: PptPage): void {
     const { directory } = s;
     if (signal.aborted || (more && directory.next === null)) return;
     const path = pagePath(page.api, more ? DEFAULT_PAGE_SIZE : directory.depth, more ? directory.next : null);
-    const payload = await page.request<Page<Ppt> & { ai_available: boolean; ai_unavailable_reason: string | null }>("GET", path, undefined, signal);
+    const payload = await page.request<Page<DirectoryEntry> & { ai_available: boolean; ai_unavailable_reason: string | null }>("GET", path, undefined, signal);
     if (signal.aborted) return;
     directory.applyPage(payload, more);
     s.aiAvailable = payload.ai_available;
@@ -103,7 +94,10 @@ export function installList(page: PptPage): void {
   page.loadList = (more = false) => s.directory.read(() => readList(more, page.host.scope.signal));
 
   const readRecord = async (id: string, signal: AbortSignal) => {
-    try { return (await page.request<{ presentation: Ppt }>("GET", page.api + "/" + encodeURIComponent(id), undefined, signal)).presentation; }
+    try {
+      const { presentation, fixed_ordinal } = await page.request<{ presentation: Ppt; fixed_ordinal: number }>("GET", page.api + "/" + encodeURIComponent(id), undefined, signal);
+      return { ...presentation, fixed_ordinal };
+    }
     catch (error) { if ((error as { code?: string }).code === "ppt.not_found") return null; throw error; }
   };
   page.refresh = ({ signal, target }: RefreshEvent) => s.directory.read(async () => {
@@ -111,7 +105,7 @@ export function installList(page: PptPage): void {
     const opened = s.read, editor = s.editorSeq;
     let fresh: Ppt | null | undefined;
     if (target?.subjects) {
-      const changes = new Map<string, Ppt | null>();
+      const changes = new Map<string, DirectoryEntry | null>();
       for (const { kind, id } of target.subjects) {
         if (kind !== "presentation" || changes.has(id)) continue;
         const row = await readRecord(id, signal);

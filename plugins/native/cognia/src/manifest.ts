@@ -1,3 +1,4 @@
+import { cogniaPublications } from "./publication.js";
 import { cogniaPrompts } from "./prompts.js";
 import { COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
@@ -21,7 +22,8 @@ const routes: PluginRouteDeclaration[] = [
   { route_id: "cognia.preview", method: "POST", path: "/library/import/preview", permission: "cognia:write", max_body_bytes: 45_000_000 },
 ];
 export const cogniaManifest: PluginManifest = {
-  prompts: cogniaPrompts, sync:cogniaSync, plugin_uuid: COGNIA_PLUGIN_ID, name: "Cognia", summary: "导入本地知识，带来源检索问答。", summary_text: { key: "cognia.directory.summary" }, publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], actions: localizeManifestActions(COGNIA_ACTIONS, ACTION_TEXT), permissions: localizeManifestPermissions([...COGNIA_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "使用 Cognia 知识库能力" })), { permission: "storage:private", reason: "在本地保存你的 Cognia 知识库、导入记录与待审草稿" }], PERMISSION_REASONS), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+  prompts: cogniaPrompts, sync:cogniaSync, plugin_uuid: COGNIA_PLUGIN_ID, name: "Cognia", summary: "导入本地知识，带来源检索问答。", summary_text: { key: "cognia.directory.summary" }, publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], actions: localizeManifestActions(COGNIA_ACTIONS, ACTION_TEXT), permissions: localizeManifestPermissions([...COGNIA_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "使用 Cognia 知识库能力" })), { permission: "storage:private", reason: "在本地保存你的 Cognia 知识库、导入记录与待审草稿" }], PERMISSION_REASONS), capabilities: { provides: [] }, artifacts: { produces: cogniaPublications.map(p => p.produces), consumes: [] },
+  push: { kinds: cogniaPublications.map(p => p.push) },
   databases: { partition: COGNIA_DATABASE }, routes, ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "cognia" },
     help: {
       default_topic: "page",

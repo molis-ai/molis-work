@@ -1,4 +1,13 @@
 export const ACTION_TEXT = {
+  "images.jobs.edit_copy": ["images.cap.jobs-edit-copy.title", "images.cap.jobs-edit-copy.description"],
+  "images.recipe.pin": ["images.cap.recipe-pin.title", "images.cap.recipe-pin.description"],
+  "images.recipe.preview": ["images.cap.recipe-preview.title", "images.cap.recipe-preview.description"],
+  "images.recipe.compare": ["images.cap.recipe-compare.title", "images.cap.recipe-compare.description"],
+  "images.recipe.continue": ["images.cap.recipe-continue.title", "images.cap.recipe-continue.description"],
+  "images.picture.pin": ["images.cap.picture-pin.title", "images.cap.picture-pin.description"],
+  "images.picture.preview": ["images.cap.picture-preview.title", "images.cap.picture-preview.description"],
+  "images.picture.compare": ["images.cap.picture-compare.title", "images.cap.picture-compare.description"],
+  "images.picture.continue": ["images.cap.picture-continue.title", "images.cap.picture-continue.description"],
   "images.connection.usages": ["images.cap.connection-usages.title", "images.cap.connection-usages.description"],
   "images.connections.list": ["images.cap.connections-list.title", "images.cap.connections-list.description"],
   "images.connections.save": ["images.cap.connections-save.title", "images.cap.connections-save.description"],
@@ -18,6 +27,8 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
+  "artifact:write": { reason: "把生图任务或单张图片保存为固定版本", key: "images.permission.artifact-write.reason" },
+  "images:write": { reason: "另存和编辑当前分区里的生图任务或图片", key: "images.permission.images-write.reason" },
   "images:connections:read": { reason: "查看已保存的生图服务配置与当前连接状态（不读取密钥）", key: "images.permission.images-connections-read.reason" },
   "images:connections:write": { reason: "新建、修改或删除生图服务配置", key: "images.permission.images-connections-write.reason" },
   "images:read": { reason: "查看当前项目的生图任务、记录与已生成的图片", key: "images.permission.images-read.reason" },

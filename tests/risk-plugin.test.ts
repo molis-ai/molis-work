@@ -1,3 +1,6 @@
+import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -32,7 +35,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   await call(source, riskActions.addNote, { ...fields, text: "Original note" });
   const subject = { kind: "risk", id: linked.risk_id };
   await call(source, riskActions.addLink, { ...fields, subject });
-  const a = await source.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"), b = await target.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe");
+  const a = await source.bind(RISK_PLUGIN_ID, "risks"), b = await target.bind(RISK_PLUGIN_ID, "risks");
   const projectId = source.project().project_id;
   const linkedKey = JSON.stringify([projectId, JSON.stringify([projectId, "risk", linked.risk_id])]);
   const next = () => {
@@ -621,4 +624,48 @@ test("RISK-07 C-08 risk.status.set declares destructive so non-human callers can
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
   assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
+});
+
+test("a published risk resolves only still-published peers in this project and copies its progress once", async t => {
+  const { personal, project, publish, me } = await publishingProject(t, createRiskPlugin().manifest);
+  const create = async (title: string) => (await personal.invoke(riskActions.create,
+    { title, statement: "Late parts", impact: "high", likelihood: "low" })).risk.risk_id;
+  const peer = await create("Supply");
+  const risk_id = await create("Launch");
+  await personal.invoke(riskActions.addLink, { risk_id, subject: { kind: "risk", id: peer } });
+  await personal.invoke(riskActions.addNote, { risk_id, text: "Check alternative" });
+  const { here, save, file } = await publish("risk", risk_id);
+  assert.ok(file.data.includes("Check alternative"));
+  const open = () => me.invoke(publishingActions.open, here);
+  assert.deepEqual((await open()).related, [null]);
+  assert.ok(!JSON.stringify(await open()).includes(peer));
+  const linked = await publish("risk", peer);
+  assert.equal((await open()).related?.[0]?.reference_id, linked.here.reference_id);
+  await me.invoke(publishingActions.withdraw, { version_uuid: linked.version_uuid });
+  assert.deepEqual((await open()).related, [null]);
+  const id = await save();
+  const copy = await project.invoke(riskActions.get, { risk_id: id });
+  assert.deepEqual(copy.links, []);
+  assert.deepEqual(copy.events.filter(e => e.kind === "note").map(e => e.detail.text), ["Check alternative"]);
+  await project.invoke(riskActions.update, { risk_id: id, title: "Own plan" });
+  assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
+});
+
+test("risk compares the portable version when a private Feed link changes", async t => {
+  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest);
+  const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
+  const risk_id = risk.risk_id;
+  const deliver = async (title: string) => (await personal.invoke(feedContentActions.receive, { request_id: title, title, body: "Private" })).subject;
+  const a = await deliver("First update"), b = await deliver("Second update");
+  const changed = async () => (await me.invoke(publishingActions.targets, { subject: { kind: "risk", id: risk_id } })).changed;
+  await personal.invoke(riskActions.addLink, { risk_id, subject: a });
+  const first = await publish("risk", risk_id);
+  await personal.invoke(riskActions.removeLink, { risk_id, subject: a });
+  assert.equal(await changed(), true);
+  await personal.invoke(riskActions.addLink, { risk_id, subject: b });
+  assert.equal((await publish("risk", risk_id)).version_uuid, first.version_uuid);
+  assert.equal(await changed(), false);
+  const opened = await me.invoke(publishingActions.open, first.here);
+  assert.deepEqual(opened.related, [null]);
+  assert.ok(!JSON.stringify(opened).includes(a.id) && !JSON.stringify(opened).includes(b.id));
 });

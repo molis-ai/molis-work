@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors, type PluginArtifactClient, type PluginDatabase, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginDatabase, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, formResultsCsv, ownFormStores } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { datasetActions, createDatasetActionHandlers, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
@@ -170,10 +171,8 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
           if (!grants.has("model:invoke")) throw pluginErrors.grant_denied("Plugin 没有 model:invoke grant");
         } };
       } };
-    const artifacts: PluginArtifactClient = { publish: () => { throw new Error("nothing is pinned here"); }, read: () => null, head: () => null, readOwn: () => null,
-      listConsumable: () => [] };
     const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, deployment: "local", grants: [...grants],
-      project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } }, requireGrant: () => {} };
+      project_id: "p", services: { database, fixedVersions: emptyFixedVersions, model, ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } }, requireGrant: () => {} };
     const handlers = (await createPptPlugin().start(context)).actions!;
     const caller: ActionExecutionContext = { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS,
       beforeEffect: async () => { events.push("beforeEffect"); }, assert_authority_current: () => {} };
@@ -200,7 +199,7 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
       assert.deepEqual(written, ["transaction", "validateResult"], "validateResult refused inside the transaction, before its first statement");
       // PPT keeps no failure rows of its own: every row of its library, its version and slides among them, is as it was.
       assert.deepEqual(rows(), before);
-      assert.deepEqual(await run(pptActions.get, { id: deck.id }), { presentation: seeded });
+      assert.deepEqual(await run(pptActions.get, { id: deck.id }), { presentation: seeded, fixed_ordinal: 0 });
     } else {
       const { presentation } = await outcome;
       const written = events.slice(events.indexOf("transaction"));

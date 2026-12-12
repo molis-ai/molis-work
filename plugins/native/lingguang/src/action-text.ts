@@ -1,4 +1,8 @@
 export const ACTION_TEXT = {
+  "lingguang.spark.pin": ["lingguang.spark.artifact.pin.title", "lingguang.spark.artifact.pin.description"],
+  "lingguang.spark.preview": ["lingguang.spark.artifact.preview.title", "lingguang.spark.artifact.preview.description"],
+  "lingguang.spark.compare": ["lingguang.spark.artifact.compare.title", "lingguang.spark.artifact.compare.description"],
+  "lingguang.spark.continue": ["lingguang.spark.artifact.continue.title", "lingguang.spark.artifact.continue.description"],
   "lingguang.list": ["lingguang.cap.list.title", "lingguang.cap.list.description"],
   "lingguang.get": ["lingguang.cap.get.title", "lingguang.cap.get.description"],
   "lingguang.create": ["lingguang.cap.create.title", "lingguang.cap.create.description"],
@@ -23,6 +27,7 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
+  "artifact:write": { reason: "将所选内容固定为可发布的版本", key: "lingguang.permission.artifact-write.reason" },
   "lingguang:read": { reason: "读取当前项目的灵光内容、关联信息与对话历史", key: "lingguang.permission.lingguang-read.reason" },
   "lingguang:write": { reason: "新增、修改、移动、复制或丢弃当前项目的灵光，并保存对话记录", key: "lingguang.permission.lingguang-write.reason" },
   "model:invoke": { reason: "调用已配置的文字模型，围绕所选灵光生成对话回复", key: "lingguang.permission.model-invoke.reason" },

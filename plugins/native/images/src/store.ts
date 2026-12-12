@@ -105,13 +105,37 @@ export class ImagesStore {
     if (existing) return existing;
     const count = this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)]);
     if (Number(count?.count) >= 2) throw imagesErrors.busy("已有 2 个生成任务在进行，请等待完成或停止等待后再生成。");
+    this.insert(job, inputHash);
+    return null;
+  }
+
+  /** A copy never enters the runner queue. The transaction checks for a replay before creating a local file. */
+  saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, picture?: () => GeneratedImage): ImageJob {
+    const prior = this.findJob(id);
+    if (prior) return prior;
+    const job: ImageJob = { id, project_id: this.partition, request_id: "saved:" + id, connection_id: "", connection_name: "",
+      api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
+      status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null };
+    this.insert(job, "");
+    return job;
+  }
+
+  editCopy(id: string, prompt: string): ImageJob {
+    const job = this.getJob(id);
+    if (job.status !== "saved") throw imagesErrors.invalid("只能编辑另存的副本。");
+    if (job.prompt === prompt) return job;
+    this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
+    this.changedJobs?.push(id);
+    return { ...job, prompt };
+  }
+
+  private insert(job: ImageJob, inputHash: string): void {
     this.db.run(`INSERT INTO jobs
       (id,request_id,input_hash,connection_id,connection_name,api_format,model,prompt,size,aspect_ratio,status,images_json,error,created_at,finished_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [job.id, job.request_id, inputHash, job.connection_id, job.connection_name,
-        job.api_format, job.model, job.prompt, job.size, job.aspect_ratio, job.status, "[]", "", job.created_at, null]);
+        job.api_format, job.model, job.prompt, job.size, job.aspect_ratio, job.status, JSON.stringify(job.images), job.error, job.created_at, job.finished_at]);
     this.recordJobChange(job);
-    return null;
   }
 
   finish(id: string, status: Exclude<ImageJobStatus, "running">, images: GeneratedImage[], error: ImageJobFailure | "", finishedAt = new Date().toISOString()): void {

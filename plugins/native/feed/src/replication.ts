@@ -33,7 +33,7 @@ function validateRule(value: unknown, ruleId: string): Row {
     (match.contains !== undefined && (typeof match.contains !== "string" || !match.contains.trim())) ||
     (match.source_id !== undefined && (typeof match.source_id !== "string" || !match.source_id.trim())) ||
     (match.source_kind !== undefined && (typeof match.source_kind !== "string" || !match.source_kind.trim())) ||
-    !Object.keys(match).length) invalid();
+    (row.enabled === 1 && !Object.keys(match).length)) invalid();
   if (row.judgment_json !== null) {
     let judgment: Row;
     try { judgment = object(JSON.parse(String(row.judgment_json))); } catch { return invalid(); }

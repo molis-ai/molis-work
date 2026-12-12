@@ -2,11 +2,14 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
-import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
+import { publishingProject } from "./fixtures/published-object.js";
+import { createWorkBriefPlugin, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
 import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -14,6 +17,7 @@ import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
@@ -150,9 +154,9 @@ test("S01/S02 brief list cursors cross tied updates and search pages retain thei
 
 test("AC-M1-02 a partition's brief restores its content and retains concurrent edits without execution", { timeout: 90_000 }, async t => {
   const { owner, source, target, requests } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
-  const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
+  const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE, "artifact:write", "artifacts:read"], source.project().project_id), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const risk = await call<{ risk: RiskRecord }>(source, riskActions.create, { title: "Do not change on restore", statement: "Monitor", impact: "high", likelihood: "low" });
   const action = (await source.actions().discover(caller)).find(view => view.capability_id === riskActions.addNote.capability_id)!;
   const saved = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: {
@@ -200,6 +204,7 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   const view = () => call<BriefView>(target, workBriefActions.get, { brief_id: briefId });
   const restored = await view();
   assert.equal(restored.version!.claims[0]!.text, "Saved project topic");
+  assert.equal(restored.version!.edition_id, saved.version!.edition_id, "sync preserves the edition's identity");
   assert.equal(overview()?.title, "Saved project topic", "a synced brief shows on the partition's overview as a local save would");
   assert.deepEqual(restored.version!.next[0]!.act, { kind: "assistant" });
   assert.deepEqual(restored.marks.map(mark => mark.state), ["later"]);
@@ -213,6 +218,8 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   const both = await view();
   assert.equal(both.version!.claims[0]!.text, "Incremental edit");
   await edit(target, "Local brief");
+  const pin = () => call<{ version: BriefVersion; artifact: { version_uuid: string } }>(target, workBriefActions.fix, { brief_id: briefId });
+  const local = await pin();
   await edit(source, "Remote brief");
   const update = await syncOne();
   const conflict = b.withReplica(replica => replica.inspectConflict!(update.key));
@@ -221,8 +228,23 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   assert.match(JSON.stringify(conflict.remote), /Remote brief/);
   assert.equal((await view()).version!.claims[0]!.text, "Local brief");
   b.withReplica(replica => replica.resolve(update.key, "remote", conflict.revision, conflict.state));
-  assert.equal((await view()).version!.claims[0]!.text, "Remote brief");
+  const resolved = await view();
+  assert.equal(resolved.version!.claims[0]!.text, "Remote brief");
   assert.equal(overview()?.title, "Remote brief", "the overview row follows the version a resolved conflict keeps");
+  assert.equal(resolved.version!.version, local.version.version);
+  assert.equal(resolved.version!.fixed, null, "the remote edition does not inherit the local pin for the same display number");
+  assert.deepEqual(resolved.brief!.fixed, {});
+  const history = await allVersions(page => call(target, workBriefActions.versions, { brief_id: briefId, ...page }));
+  assert.equal(history[0]!.fixed, null);
+  const remote = await pin();
+  assert.notEqual(remote.artifact.version_uuid, local.artifact.version_uuid);
+  assert.equal((await view()).version!.fixed!.version_uuid, remote.artifact.version_uuid);
+  const firstSentence = async (reference: typeof local.artifact) => {
+    const { selected } = await call<{ selected: { payload: { claims: Array<{ text: string }> } } }>(target, artifactsActions.read, { reference, with_content: true });
+    return selected.payload.claims[0]!.text;
+  };
+  assert.equal(await firstSentence(local.artifact), "Local brief");
+  assert.equal(await firstSentence(remote.artifact), "Remote brief");
 
   sql(source, db => {
     db.prepare("DELETE FROM brief_versions WHERE brief_id=?").run(briefId);
@@ -338,17 +360,16 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
 });
 
 test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes of the brief and of its sources leave it as it was", { timeout: 90_000 }, async t => {
-  const { call, risk, riskNow, host, here } = await fixture(t);
+  const { call, risk, riskNow } = await fixture(t);
   const made = await risk("供应商延期"), cite = { kind: "risk", id: made.risk_id };
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), title: "周报", draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }] } });
   const id = saved.brief.brief_id;
-  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { version_uuid: string; artifact_id: string; version: number } };
+  type Fixed = { brief: BriefSaved["brief"]; version: BriefVersion; artifact: { version_uuid: string } };
   const fixed = await call<Fixed>(workBriefActions.fix, { brief_id: id });
-  assert.equal(fixed.artifact.version, 1);
+  assert.equal(fixed.version.fixed!.ordinal, 1);
   assert.ok(isUuid(fixed.artifact.version_uuid));
   assert.equal(fixed.brief.fixed["1"]!.version_uuid, fixed.artifact.version_uuid);
-  assert.equal(fixed.brief.fixed["1"]!.artifact_id, fixed.artifact.artifact_id);
-  assert.equal(fixed.brief.revision, saved.brief.revision + 1);
+  assert.equal(fixed.brief.revision, saved.brief.revision, "pinning does not edit a brief");
   assert.deepEqual((await call<Fixed>(workBriefActions.fix, { brief_id: id, version: 1 })).artifact, fixed.artifact, "fixing a fixed version answers with the same artifact");
   // The source changes and the brief moves on; version 1 still says what it said.
   await call(riskActions.update, { risk_id: made.risk_id, expected_revision: 1, title: "供应商已延期" });
@@ -357,10 +378,9 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.equal(moved.version.claims[0]!.cites[0]!.title, "供应商已延期");
   const old = await call<BriefView>(workBriefActions.get, { brief_id: id, version: 1, compare_with: 1 });
   assert.equal(old.version!.claims[0]!.cites[0]!.title, "供应商延期");
-  assert.equal(old.version!.fixed!.artifact_id, fixed.artifact.artifact_id);
   assert.equal(old.version!.fixed!.version_uuid, fixed.artifact.version_uuid);
   const versions = await allVersions(page => call(workBriefActions.versions, { brief_id: id, ...page }));
-  assert.equal(versions.find(head => head.version === 1)!.fixed!.artifact_version, 1);
+  assert.equal(versions.find(head => head.version === 1)!.fixed!.ordinal, 1);
   const claim = old.version!.claims[0]!.claim_id;
   // Editing the brief's words never writes to the source (WBR-17).
   const before = await riskNow(made.risk_id);
@@ -371,13 +391,12 @@ test("WBR-04 WBR-27 a fixed version is an artifact and read-only; later changes 
   assert.deepEqual(back.version!.claims.map(claim => [claim.claim_id, claim.text, claim.supplied_by, claim.edited]).at(-1), ["c-gone", "这句被刷新去掉了。", "owner", true]);
   // A second fixed version of the same brief is the next version of the same artifact.
   const second = await call<Fixed>(workBriefActions.fix, { brief_id: id });
-  const line = await host.withProject(here.reference, ({ artifacts }) => artifacts.query.listArtifactVersions(here.project_id, fixed.artifact.artifact_id));
-  assert.deepEqual(line.map(item => item.version), [1, 2]);
-  assert.equal(line[0]!.version_uuid, fixed.artifact.version_uuid);
-  assert.deepEqual(second.artifact, { version_uuid: line[1]!.version_uuid, artifact_id: fixed.artifact.artifact_id, version: 2 });
-  // Two fixes started on the same reading keep each other's mark: each re-reads the marks inside its own transaction.
+  assert.notEqual(second.artifact.version_uuid, fixed.artifact.version_uuid);
+  assert.equal(second.version.fixed!.ordinal, 2);
+  assert.equal(second.brief.fixed["1"]!.version_uuid, fixed.artifact.version_uuid);
+  // Two fixes begun on the same reading keep both marks.
   const both = await Promise.all([2, 3].map(version => call<Fixed>(workBriefActions.fix, { brief_id: id, version })));
-  assert.deepEqual(both.map(item => item.artifact.version).sort(), [3, 4]);
+  assert.deepEqual(both.map(item => item.version.fixed!.ordinal).sort(), [3, 4]);
   const marks = (await call<BriefView>(workBriefActions.get, { brief_id: id })).brief!.fixed;
   assert.deepEqual(Object.keys(marks).sort(), ["1", "2", "3", String(second.version.version)].sort());
 });
@@ -661,11 +680,11 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   assert.deepEqual(view.marks.map(mark => [mark.option_id, mark.state]), [[option_id, "unknown"]]);
   await assert.rejects(other(workBriefActions.get, { brief_id }), { code: "work_brief.not_found" });
   await assert.rejects(other(workBriefActions.setNext, { ...step, state: null }), { code: "work_brief.not_found" });
-  const binding = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const binding = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const local = binding.withReplica(replica => replica.next());
   assert.ok(local);
   const { key } = local;
-  const peer = await source.bind(WORK_BRIEF_PLUGIN_ID);
+  const peer = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
   const firstEvent = { ...local, revision: 1 };
   await peer.prepare(firstEvent);
   peer.withReplica(replica => replica.receive(firstEvent));
@@ -701,12 +720,12 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   const projectId = source.project().project_id;
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
   const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID), b = await target.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
 
   // Both devices independently create the partition's home brief offline (no personal brief since batch 109: the partition's brief is in its own library).
   const homeA = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Device A home", supplied_by: "owner" }] } });
   const homeB = await call<BriefSaved>(target, workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "Device B home", supplied_by: "owner" }] } });
-  assert.equal(homeA.brief.brief_id, homeB.brief.brief_id, "singleton home briefs share one deterministic id");
+  assert.notEqual(homeA.brief.brief_id, homeB.brief.brief_id, "independently created briefs have independent public identities");
 
   let revision = 0;
   const delivered: string[] = [];
@@ -732,36 +751,36 @@ test("F-plugins-rest-w2-03: offline devices creating the partition's home brief 
   assert.equal((await call<BriefView>(target, workBriefActions.get, {})).version!.claims[0]!.text, "Device A home");
 
   // Defense-in-depth: a second home brief under another id arriving alongside the existing one fails cleanly without raw SQLite errors.
-  const legacyId = "brief-legacy-other";
+  const otherId = "brief-other";
   // The key has the delivered brief's shape (this partition's), naming another id.
-  const legacyKey = delivered[0]!.replace(homeA.brief.brief_id, legacyId);
-  assert.notEqual(legacyKey, delivered[0]);
-  const legacyEvent = {
-    key: legacyKey, operationId: "legacy-home-op", base: 0, revision: ++revision,
+  const otherKey = JSON.stringify([projectId, JSON.stringify([projectId, "brief", otherId])]);
+  assert.notEqual(otherKey, delivered[0]);
+  const otherEvent = {
+    key: otherKey, operationId: "second-home-op", base: 0, revision: ++revision,
     value: {
       sync_runtime: 1,
       spaceId: space.spaceId,
       projectId,
       value: {
         spaceId: space.spaceId,
-        brief: { id: legacyId, scope: "home", title: "", current_version: 0, fixed_json: "{}",
-          created_at: "2026-11-22T00:00:00.000Z", updated_at: "2026-11-22T00:00:00.000Z", artifact_id: "", artifact_version: 0 },
+        brief: { id: otherId, scope: "home", title: "", current_version: 0,
+          created_at: "2026-11-22T00:00:00.000Z", updated_at: "2026-11-22T00:00:00.000Z" },
         children: { brief_versions: [], brief_edits: [], brief_proposals: [], brief_next_marks: [] },
       },
     },
   };
-  await b.prepare(legacyEvent);
-  b.withReplica(replica => replica.receive(legacyEvent));
-  const legacyConflict = b.withReplica(replica => replica.inspectConflict!(legacyKey));
-  assert.ok(legacyConflict);
-  assert.doesNotMatch(legacyConflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
+  await b.prepare(otherEvent);
+  b.withReplica(replica => replica.receive(otherEvent));
+  const otherConflict = b.withReplica(replica => replica.inspectConflict!(otherKey));
+  assert.ok(otherConflict);
+  assert.doesNotMatch(otherConflict.reason, /UNIQUE constraint|ERR_SQLITE_ERROR|briefs\./i);
 });
 
 test("F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them", { timeout: 90_000 }, async t => {
   const { owner, source } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
   const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], source.project().project_id), actor_id: owner };
   const call = <T>(definition: Parameters<typeof ref>[0], input: unknown) => source.actions().invoke(caller, ref(definition), input) as Promise<T>;
-  const a = await source.bind(WORK_BRIEF_PLUGIN_ID);
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
 
   const forty = Array.from({ length: 40 }, (_, i) => ({ text: `结论 ${i + 1}`, supplied_by: "owner" as const }));
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: forty } });
@@ -1103,4 +1122,68 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   assert.ok(groupsHtml.includes(escapedMark("claim")), "project home lede renders claim markup strictly as escaped text");
   assert.doesNotMatch(groupsHtml, /<img\b|<script\b/iu, "project home renders zero <img> or <script> elements from draft or plugin content");
   assert.equal(homeWin.__wb_ran, undefined, "nothing ran in the shell either");
+});
+
+test("WBR-04 WBR-25 publishing and comparing after a source is revoked use the visible brief and preserve the original pin", async t => {
+  const { host, personal, project } = await serveHomeRuntime(t);
+  const source = await personal([WORK_BRIEF_PLUGIN_ID, RISK_ID]);
+  const destination = await project("Review", [WORK_BRIEF_PLUGIN_ID]);
+  const own = bindActionClient(host.actionClient(source.reference), () => person([...WORK_BRIEF_WRITE, ...RISK_WRITE, "artifact:write", "artifacts:read"], source.project_id));
+  const me = bindActionClient(host.homeActionClient(), () => person([PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION]));
+  const { risk } = await own.invoke(riskActions.create, { title: "Private supplier", statement: "Delay", impact: "high", likelihood: "medium" });
+  const cite = { kind: "risk", id: risk.risk_id };
+  const { brief } = await own.invoke(workBriefActions.save, { request_id: once(), draft: {
+    claims: [{ text: "Check delivery", cites: [cite] }], attention: [{ subject: cite, why: "Private escalation" }],
+  } });
+  const pin = () => own.invoke(workBriefActions.fix, { brief_id: brief.brief_id });
+  const first = await pin();
+  const subject = { kind: "brief", id: brief.brief_id };
+  const publish = () => me.invoke(publishingActions.publish, { subject, to_partition_ids: [destination.project_id] });
+  const changed = async () => (await me.invoke(publishingActions.targets, { subject })).changed;
+  const original = await publish();
+  assert.equal(original.publication.version.asset_uuid, first.artifact.version_uuid);
+  const here = { project_id: destination.project_id, reference_id: original.targets[0]!.reference_id! };
+  const read = async (version_uuid: string) => (await me.invoke(publishingActions.open, { ...here, version_uuid })).file.data;
+  const full = await read(first.artifact.version_uuid);
+  assert.ok(full.includes("Private supplier") && full.includes("Private escalation"));
+  assert.equal(await changed(), false);
+
+  await setServiceSwitch(host.permissions!.service, RISK_ID, source.project_id, "risk:read", false);
+  const visible = (await own.invoke(workBriefActions.get, {})).version!;
+  assert.equal(visible.claims[0]!.cites[0]!.gap, "unreadable");
+  assert.equal(await changed(), true, "the original pin contains information no longer visible");
+  const published = await publish();
+  const uuid = published.publication.version.asset_uuid;
+  assert.notEqual(uuid, first.artifact.version_uuid);
+  const filtered = await read(uuid);
+  assert.ok(filtered.includes("Check delivery"));
+  assert.ok(!filtered.includes("Private supplier") && !filtered.includes("Private escalation"));
+  const { selected } = await own.invoke(artifactsActions.read, { reference: { version_uuid: uuid }, with_content: true });
+  const body = selected!.payload as { claims: Array<{ cites: unknown[] }>; attention: unknown[] };
+  assert.deepEqual(body.claims[0]!.cites, [{ gap: "unreadable" }], "the new bytes keep no title, source id or revision");
+  assert.deepEqual(body.attention, []);
+  const fixed = await pin();
+  assert.equal(fixed.artifact.version_uuid, uuid);
+  assert.deepEqual(fixed.version.claims, visible.claims);
+  assert.deepEqual(fixed.version.attention, []);
+  assert.equal(await changed(), false);
+  assert.equal(await read(first.artifact.version_uuid), full);
+});
+
+test("a published home brief saves as a separate topic without source actions, not the project's home", async t => {
+  const { personal, project, publish } = await publishingProject(t, createWorkBriefPlugin().manifest);
+  const saveHome = (text: string) => ({ request_id: once(), draft: { claims: [{ text, supplied_by: "owner" as const }] } });
+  const own = await project.invoke(workBriefActions.save, saveHome("Project home"));
+  const original = await personal.invoke(workBriefActions.save, { ...saveHome("Agreed scope"), title: "Review" });
+  const { file, save } = await publish("brief", original.brief.brief_id);
+  assert.ok(file.data.includes("Agreed scope"));
+  const id = await save();
+  const copy = await project.invoke(workBriefActions.get, { brief_id: id });
+  assert.equal(copy.brief!.scope, "topic");
+  const claim = copy.version!.claims[0]!;
+  assert.equal(claim.text, "Agreed scope");
+  assert.notEqual(claim.claim_id, original.version!.claims[0]!.claim_id);
+  await project.invoke(workBriefActions.edit, { brief_id: id, claim_id: claim.claim_id, text: "New scope" });
+  assert.equal((await project.invoke(workBriefActions.get, {})).brief!.brief_id, own.brief.brief_id);
+  assert.equal((await personal.invoke(workBriefActions.get, {})).version!.claims[0]!.text, "Agreed scope");
 });

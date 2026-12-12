@@ -1,3 +1,4 @@
+import { riskPublication } from "./publication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_READ, riskActions } from "./actions.js";
 import { RISK_DATABASE } from "./database.js";
@@ -26,13 +27,14 @@ export const riskManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
+    { permission: "artifact:write", reason: "将所选内容固定为可发布的版本", reason_text: { key: "risk.permission.artifact-write.reason" } },
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
     { permission: "storage:private", reason: "保存这个项目里的风险、关联内容和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
     { permission: "actions:delegate", reason: "按你的权限核对要关联的内容，并在 Schedule 里安排或删除风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   home: { refresh: {} },
   presentation: riskPresentation,
-  actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),
+  actions: localizeManifestActions([...RISK_ACTIONS, ...riskPublication.actions], ACTION_TEXT),
   methods: riskMethods.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
@@ -42,7 +44,8 @@ export const riskManifest: PluginManifest = {
   sync: riskSync,
   // A risk's review is a Schedule task (review.ts); called as the risk action's caller.
   capabilities: { provides: [] },
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: [riskPublication.produces], consumes: [] },
+  push: { kinds: [{ ...riskPublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "risk" },
     help: {
       default_topic: "page",

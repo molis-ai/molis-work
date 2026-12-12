@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalActionGatewayClient, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -98,7 +99,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).form;
     const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).form;
-    db.exec("CREATE UNIQUE INDEX fail_form_mcp ON forms ((1)) WHERE artifact_version > 0");
+    db.exec("CREATE UNIQUE INDEX fail_form_mcp ON molis_fixed_versions ((1))");
     assert.equal((await answer(writer,"promote",{id})).isError,true);
     assert.deepEqual((await call(reader,"get",{id})).form, form);
     form = (await call(writer,"update",{id,title:"Later edit",read_version:form.version})).form;
@@ -112,17 +113,11 @@ test("Form standard MCP preserves submissions and publications across tool proce
   assert.deepEqual((await call(restarted,"submit",input)).submission,submission);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
   const recovered = await call(restarted,"promote",{id});
-  assert.equal(recovered.recovered,false); assert.equal(recovered.artifact.version,1);
+  assert.equal(recovered.recovered,false); assert.equal(recovered.ordinal,1);
   assert.equal(recovered.form.title,"Later edit"); assert.equal(recovered.form.share_id,share);
-  const project = new LocalProjectDatabase(a.database_path);
-  try {
-    const library = openProjectVersionStores(project);
-    const artifact = library.artifacts.query.getArtifactVersion(a.project_id,{ version_uuid: recovered.artifact.version_uuid })!;
-    const payload = artifact.payload as { title: string; questions: Array<{ title: string }>; answers?: unknown };
-    assert.equal(payload.title,"Later edit"); assert.equal(payload.questions[0]!.title,"MCP 题目");
-    assert.equal(payload.answers,undefined);
-    assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, artifact.artifact_id), [artifact]);
-  } finally {project.close();}
+  const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(recovered.artifact.version_uuid)));
+  assert.deepEqual(content, { title: "Later edit", description: "", questions: [{ title: "MCP 题目", type: "text", required: false }] });
+  assert.deepEqual(await call(restarted, "promote", { id }), { ...recovered, recovered: true });
   const store = openFormStore(home, a.project_id);
   try {assert.deepEqual(store.get(id),recovered.form);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
   // Collection stopped: an external tool's answer is refused again, and the one already in stays.

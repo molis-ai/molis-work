@@ -10,7 +10,6 @@ import { createPptActionHandlers, pptActions, type PptActionPorts } from "./acti
 import { createPptContentHandlers } from "./content-actions.js";
 import { PptStore, type PptStores } from "./store.js";
 import { pptUiContribution } from "./ui.js";
-import { promotePpt } from "./promote.js";
 import { promptBodies } from "./native-markdown.js";
 
 /**
@@ -22,9 +21,9 @@ export function createPptPlugin(): PluginDefinition {
     syncProjection: () => ({ aggregates: pptAggregates }),
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const database = context.services?.database, artifacts = context.services?.artifacts;
+    const database = context.services?.database, fixed = context.services?.fixedVersions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
-    if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");
+    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "演示稿需要在个人空间或项目里打开");
@@ -35,8 +34,7 @@ export function createPptPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
-    const ports: PptActionPorts = { ...stores,
-      promote: (id, caller) => promotePpt(database, artifacts, partition, id, caller),
+    const ports: PptActionPorts = { ...stores, fixed,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
       ...(directory ? {

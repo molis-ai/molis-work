@@ -18,12 +18,12 @@ export interface PptSlide {
   readonly copy_of?: string;
 }
 
-/** A slide without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
+/** An exported slide keeps its local identity without the store's stamps. */
 export function slideContent({ added_at_version: _added, changed_at_version: _changed, ...slide }: PptSlide): PptSlide {
   return slide;
 }
 
-/** The deck with its slides' stamps left out, for a comparison and the assistant's read. */
+/** The deck with its slides' stamps left out, for export and the assistant's read. */
 export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(deck: T): T {
   return { ...deck, slides: deck.slides.map(slideContent) };
 }
@@ -48,7 +48,4 @@ export interface PptRecord {
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
-  readonly publication_pending?: { readonly version: number; readonly source_version: number };
 }

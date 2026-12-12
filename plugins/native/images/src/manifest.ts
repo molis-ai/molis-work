@@ -1,6 +1,7 @@
 import { imagesActions, IMAGES_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
+import { imagePublications, publicationActions } from "./publication.js";
 import { IMAGES_FILES_WRITE, IMAGES_OWNER_FILES } from "./owner-files.js";
 import type { PluginManifest, PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMAGES_PLUGIN_ID } from "./contract.js";
@@ -17,6 +18,7 @@ const routes: PluginRouteDeclaration[] = [
   {route_id:"images.jobs.list",method:"GET",path:"/jobs",permission:"images:read"},
   {route_id:"images.jobs.get",method:"GET",path:"/jobs/:id",permission:"images:read"},
   {route_id:"images.jobs.start",method:"POST",path:"/jobs",permission:"images:generate"},
+  {route_id:"images.jobs.edit_copy",method:"POST",path:"/jobs/:id/edit",permission:"images:write"},
   {route_id:"images.jobs.cancel",method:"POST",path:"/jobs/:id/cancel",permission:"images:generate"},
   {route_id:"images.jobs.delete",method:"DELETE",path:"/jobs/:id",permission:"images:delete"},
   {route_id:"images.images.read",method:"GET",path:"/jobs/:id/images/:image_id",permission:"images:read"},
@@ -30,7 +32,7 @@ export const imagesManifest: PluginManifest = {
   summary: "连接生图服务，按描述生成图片。", summary_text: { key: "images.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-  actions: localizeManifestActions(Object.values(imagesActions), ACTION_TEXT),
+  actions: localizeManifestActions([...Object.values(imagesActions), ...publicationActions], ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
@@ -48,7 +50,8 @@ export const imagesManifest: PluginManifest = {
     { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [] },
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: imagePublications.produces, consumes: [] },
+  push: { kinds: imagePublications.kinds },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {
       default_topic: "page",

@@ -49,7 +49,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
-  const form = { id: "f1", project_id: "p", title: "试用反馈", description: "", status: "draft", questions: [], version: 3, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z", artifact_version: 0 };
+  const form = { id: "f1", project_id: "p", title: "试用反馈", description: "", status: "draft", questions: [], version: 3, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
   let refresh!: (event: RefreshEvent) => Promise<void>;
   let abortWhileReading: AbortController | undefined;

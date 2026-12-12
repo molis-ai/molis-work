@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 // QEA-26: Cognia public discovery, model wait/cancellation and actual drafts after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
+import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -170,7 +171,12 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "旧领域" });
   await f.bound.invoke(actions.updateDomain, { id: domain.id, name: "新领域" });
   const importInput = { kind: "markdown" as const, name: "Local", locator: "local:/test", domain_id: domain.id, files: [file("a.md", "original")] };
-  const first = await f.bound.invoke(actions.preview, importInput); const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
+  const first = await f.bound.invoke(actions.preview, importInput);
+  const parallel = await f.bound.invoke(actions.preview, importInput);
+  const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
+  const repeated = await f.bound.invoke(actions.commit, { preview_id: parallel.preview.id });
+  assert.equal(repeated.receipt.source_id, committed.receipt.source_id);
+  assert.deepEqual(repeated.receipt.material_ids, committed.receipt.material_ids);
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
@@ -284,4 +290,47 @@ test("explicit material versions select what the user saw, including deleted cur
   for (const input of [{}, { material_refs, material_ids: [material.id] }, { material_refs: [...material_refs, ...material_refs] }, { material_refs: [{ id: material.id, revision: 0 }] }]) {
     await assert.rejects(f.bound.invoke(actions.synthesize, input), { code: "actions.input_invalid" });
   }
+});
+
+test("published Cognia domains, upload sources, text and attachment bytes remain independent", async t => {
+  const { personal, project, publish } = await publishingProject(t, createCogniaPlugin().manifest);
+  const { material } = await personal.invoke(actions.createMaterial, { title: "Private", body: "mine" });
+  await assert.rejects(publish("cognia_source", material.source_id), { code: "cognia.not_found" });
+  const folder = { kind: "markdown" as const, locator: "local:/private/library", name: "Books", files: [file("book.md", "Notes")] };
+  const local = await personal.invoke(actions.preview, folder);
+  const other = await project.invoke(actions.preview, folder);
+  assert.notEqual(local.preview.source.id, other.preview.source.id, "a local path is not a source identifier");
+  const imported = await personal.invoke(actions.commit, { preview_id: local.preview.id });
+  const published = await publish("cognia_source", imported.receipt.source_id);
+  assert.ok(!published.file.data.includes(folder.locator));
+  const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
+  const publishedDomain = await publish("cognia_domain", domain.id);
+  const domainId = await publishedDomain.save();
+  const secondId = await publishedDomain.save();
+  assert.notEqual(secondId, domainId);
+  await project.invoke(actions.updateDomain, { id: domainId, name: "New team" });
+  const pdf = file("personal/bill.pdf", "%PDF-1.4\ncontent");
+  const { preview } = await personal.invoke(actions.preview, { kind: "markdown", name: "Library", domain_id: domain.id,
+    files: [file("personal/text.md", "Long form"), pdf] });
+  const { receipt } = await personal.invoke(actions.commit, { preview_id: preview.id });
+  const source = await publish("cognia_source", receipt.source_id);
+  const sourceId = await source.save();
+  const workspace = await project.invoke(actions.workspace, {});
+  assert.equal(workspace.domains.find(d => d.id === domainId)?.name, "New team");
+  assert.equal(workspace.domains.find(d => d.id === secondId)?.name, "Team (2)");
+  const copy = workspace.sources.find(s => s.id === sourceId)!;
+  assert.deepEqual([copy.locator, copy.domain_id, copy.name], ["upload", null, "Library"]);
+  assert.deepEqual(workspace.items, []);
+  const entries = await personal.invoke(actions.workspace, {});
+  const text = entries.items.find(item => item.path.endsWith(".md"))!;
+  const doc = await publish("cognia_material", text.id);
+  assert.equal(doc.file.data, "Long form");
+  const id = await doc.save();
+  const saved = (await project.invoke(actions.read, { id })).material;
+  assert.deepEqual([saved.source_id, saved.domain_id, saved.body], ["manual", null, "Long form"]);
+  await project.invoke(actions.updateMaterial, { id, title: "Plan", body: "Modified" });
+  assert.equal((await personal.invoke(actions.read, { id: text.id })).material.body, "Long form");
+  const attachment = await publish("cognia_material", entries.items.find(item => item.role === "attachment")!.id);
+  assert.equal(attachment.file.data, pdf.data);
+  assert.equal((await project.invoke(actions.download, { id: await attachment.save() })).data, pdf.data);
 });

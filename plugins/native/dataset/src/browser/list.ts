@@ -2,7 +2,7 @@ import { datasetDisplayTitle } from "../display-title.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
-import type { Dataset, DatasetPage, Summary } from "./types.js";
+import type { DatasetPage, Summary } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -13,17 +13,18 @@ export function installList(page: DatasetPage): void {
   const { el, s } = page;
   let cursor: string | null = null;
 
-  // A row's only label is its state: a fixed version exists, or one is still being saved. Nothing repeats the plugin's name.
+  // The directory reads the ordinal from the owner's fixed versions, independently of the draft.
   const fixedCell = (record: Summary) => {
     const node = document.createElement("span");
     node.className = "mw-status mw-status--plain mw-entry-status";
-    if (record.publication_pending) { node.dataset.mwState = "unsaved"; node.classList.add("mw-status--attention"); node.textContent = uiText.text("dataset.fixed.unfinished"); }
-    else if (record.artifact_version > 0) { node.dataset.mwState = "saved"; node.classList.add("mw-status--done"); node.textContent = uiText.text("dataset.fixed.label") + " v" + record.artifact_version; }
+    if (record.fixed_ordinal) {
+      node.dataset.mwState = "saved";
+      node.classList.add("mw-status--done");
+      node.textContent = uiText.text("dataset.fixed.label", { version: record.fixed_ordinal });
+    }
     else node.setAttribute("aria-hidden", "true");
     return node;
   };
-
-  const artifactLabel = (record: Dataset | null) => record?.publication_pending ? uiText.text("dataset.fixed.resume") : record && record.artifact_version > 0 ? uiText.text("dataset.fixed.again") : uiText.text("dataset.fixed.save");
 
   const listRow = (record: Summary) => {
     const item = document.createElement("article");
@@ -62,7 +63,6 @@ export function installList(page: DatasetPage): void {
       });
       el.rowsEl.append(more);
     }
-    if (el.artifactBar) el.artifactBar.textContent = artifactLabel(s.selected);
   };
 
   page.renderList = () => {
@@ -85,7 +85,7 @@ export function installList(page: DatasetPage): void {
     const { columns: _columns, rows: _rows, ...rest } = record;
     const summary: Summary = { ...rest, column_count: record.columns.length, row_count: record.rows.length };
     const index = s.records.findIndex((item) => item.id === record.id);
-    if (index >= 0) s.records[index] = summary;
+    if (index >= 0) s.records[index] = { ...s.records[index], ...summary };
     else s.records.unshift(summary);
     page.renderList();
     el.titleEl.textContent = datasetDisplayTitle(record);

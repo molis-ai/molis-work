@@ -1,7 +1,7 @@
 import { syncError } from "./sync-errors.js";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { updateJellyOverview, decodeJellyRow, encodeJellyRow, JELLY_TABLES, jellyRowColumns, validateJellyRow, type JellyRowKind, type JellyRows } from "./store.js";
+import { otherEntryKind, updateJellyOverview, decodeJellyRow, encodeJellyRow, JELLY_TABLES, jellyRowColumns, validateJellyRow, type JellyRowKind, type JellyRows } from "./store.js";
 
 const KINDS = Object.keys(JELLY_TABLES) as JellyRowKind[];
 const LIMIT = 1_000_000;
@@ -51,6 +51,8 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         const columns = jellyRowColumns(kind);
         if (!record || typeof record !== "object" || Object.keys(record).sort().join(",") !== [...columns].sort().join(",") || record.id !== id) invalid();
         try { validateJellyRow(kind, record); } catch { invalid("jelly.error.sync_record_invalid"); }
+        const other = otherEntryKind(kind);
+        if (other && local(other, id)) invalid("jelly.error.sync_record_invalid");
         const previous = local(kind, id);
         const revision = Math.max(Number(previous?.revision ?? 0), record.revision) + 1;
         const values = encodeJellyRow(kind, { ...record, revision } as JellyRows[typeof kind]);

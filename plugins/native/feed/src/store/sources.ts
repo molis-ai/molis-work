@@ -80,14 +80,8 @@ const ENDED_KEPT_MS = 30 * 86_400_000;
 
 export class SourcesModule implements SourcesApi {
   readonly query = {
-    list: (projectId: string) => this.list(projectId),
+    list: (projectId: string, includeDeleted = false) => this.list(projectId, includeDeleted),
     get: (projectId: string, sourceId: string) => this.get(projectId, sourceId),
-    find: (
-      projectId: string,
-      syncKind: SourceSyncKind,
-      definitionId: string | null,
-      configFingerprint?: string,
-    ) => this.find(projectId, syncKind, definitionId, configFingerprint),
   };
 
   readonly commands = {
@@ -131,27 +125,14 @@ export class SourcesModule implements SourcesApi {
 
   constructor(private readonly db: FeedSql) {}
 
-  private list(projectId: string): SourceRecord[] {
-    return (this.db.all("SELECT * FROM feed_sources ORDER BY updated_at DESC, name COLLATE NOCASE, source_id") as Row[]).map(row => mapSource(row, projectId)).filter((source) => sourceDeletedAt(source) === null);
+  private list(projectId: string, includeDeleted: boolean): SourceRecord[] {
+    return (this.db.all("SELECT * FROM feed_sources ORDER BY updated_at DESC, name COLLATE NOCASE, source_id") as Row[]).map(row => mapSource(row, projectId)).filter(source => includeDeleted || !sourceDeletedAt(source));
   }
 
   private get(projectId: string, sourceId: string): SourceRecord {
     const row = this.db.get("SELECT * FROM feed_sources WHERE source_id = ?", sourceId) as Row | undefined;
     if (!row) throw sourceErrors.not_found("找不到这个来源");
     return mapSource(row, projectId);
-  }
-
-  private find(
-    projectId: string,
-    syncKind: SourceSyncKind,
-    definitionId: string | null,
-    configFingerprint?: string,
-  ): SourceRecord | null {
-    const rows = this.db.all("SELECT * FROM feed_sources WHERE sync_kind = ?", syncKind) as Row[];
-    return rows.map(row => mapSource(row, projectId)).filter((source) => sourceDeletedAt(source) === null).find((source) => {
-      if (definitionId !== null && source.definition_id !== definitionId) return false;
-      return configFingerprint == null || source.config.config_fingerprint === configFingerprint;
-    }) ?? null;
   }
 
   private save(

@@ -1,5 +1,7 @@
 # Cognia
 
+领域和来源分别发布，不自动带出下属资料。另存的来源可以上传文件，需重新选择本地目录才能读取本机文件。发布资料保留正文或原附件，不带原目录、授权与领域编号。
+
 The library rereads on a manual refresh and on this plugin's own write notices. Material search returns `items` and `next_cursor`; the workspace cursor advances materials, domains, sources and drafts together. A refresh keeps the open fixed revision and the draft being edited.
 
 Knowledge workspace for each partition (the personal space or a project) Cognia is enabled in; since batch 108 every partition keeps its own library. Import a local Obsidian, LLM Wiki or Markdown folder, preview the fixed snapshot, then explicitly commit. Browser folder uploads create an independent source; select an existing upload source to update it. Local path previews use a Host directory grant and record its grant ID as the source locator. Re-entering the same path obtains a new grant and currently creates a separate source; automatic source matching for that UI path remains unresolved. Source files are never changed. An imported material can be edited here; it is then marked as edited here, and importing its source again keeps that version (the receipt lists it as kept). See [format compatibility](../../../specs/archive/cognia-plugin/compatibility.md).

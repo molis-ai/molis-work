@@ -46,18 +46,16 @@ test("RAC-2341 resolved registrations cannot take the platform key or replace it
   assert.deepEqual(host.list(), before);
 });
 
-test("a published form, presentation or dataset carries its version UUID alongside the display fields", () => {
-  const display = { artifact_id: "example", version: 1 };
+test("form, presentation and dataset promotion return a version UUID independent of display numbering", () => {
   for (const { promote } of [formActions, pptActions, datasetActions]) {
     const { artifact } = promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
     const valid = compileActionSchema(artifact!);
-    assert.equal(valid({ ...display, version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
-    assert.equal(valid(display), false, promote.capability_id);
-    assert.equal(valid({ ...display, version_uuid: "example" }), false, promote.capability_id);
+    assert.equal(valid({ version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
+    assert.equal(valid({ artifact_id: "example", version: 1 }), false, promote.capability_id);
+    assert.equal(valid({ version_uuid: "example" }), false, promote.capability_id);
   }
 });
 
-// A registered store is in every whole-Home snapshot unless the backup keeps it on the device (tests/security-invariants-home-backup.test.ts).
 test("RAC-2344 Artifact originals remain registered for Home snapshot and purge under their Module owner", () => {
   const stores = homeStores().stores.filter(store => store.path === "artifacts");
   assert.equal(stores.length, 1);

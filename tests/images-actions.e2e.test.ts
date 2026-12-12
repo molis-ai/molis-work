@@ -3,7 +3,8 @@ import test from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -113,6 +114,35 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.deepEqual(bytes, Buffer.from(PNG, "base64"));
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
+  if (locale === "zh" && width === 1440) {
+    assert.ok(browser.localHost && projectId);
+    const ref = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
+    const actions = browser.localHost.actionClient(ref);
+    const caller = await browser.localHost.localPersonContext(ref);
+    const { items: [job] } = await api("GET", "/jobs");
+    assert.ok(job);
+    for (const [kind, subject_id, label] of [
+      ["image_job", job.id, "修改后的提示词"], ["generated_image", job.id + "/" + job.images[0]!.id, "图册封面"],
+    ] as const) {
+      const declaration = imagesManifest.push!.kinds.find(item => item.kind === kind)!;
+      const { artifact: { version_uuid } } = await actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id }) as ArtifactPinResult;
+      const type = imagesManifest.artifacts!.produces.find(item => item.pin?.capability_id === declaration.pin_action)!;
+      const { open } = await actions.invoke(caller, { capability_id: declaration.continue_action }, {
+        artifact: { version_uuid, artifact_type_id: type.artifact_type_id, availability: "available", content_kind: "reference", content_ref: version_uuid },
+      }) as ArtifactContinueResult;
+      await click("[data-images-workspace] [data-images-refresh]");
+      const row = '[data-images-job="' + open.id + '"]';
+      await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
+      await click(row);
+      await waitFor("document.querySelector('[data-images-copy-text]')");
+      if (kind === "generated_image") await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+      await input("[data-images-copy-text]", label);
+      await click("[data-images-save-copy]");
+      await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(label));
+      assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, label);
+    }
+    assert.equal(calls, 1, "saving or editing a local copy never generates again");
+  }
 });
 
 test("the image service picker fills its form from model-provider templates in Japanese", async t => {

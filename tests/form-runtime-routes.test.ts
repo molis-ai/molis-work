@@ -15,7 +15,7 @@ const answerFile = (form: FormRecord, answerId: string, value: string) => ({ nam
   content: JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
     submitted_at: "2026-10-15T01:02:03.000Z", questions: form.questions, answers: { q: value } }) });
 
-test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit, collect, results, files and two pins", { timeout: 90_000 }, async t => {
+test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit, collect, results, files and a repeated pin", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Forms on the Runtime", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
@@ -37,17 +37,14 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   assert.equal(page.mime_type, "text/html");
   assert.match(page.content, /用得最多的工具/u);
 
-  const first = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  const second = await home.web.post<{ form: FormRecord; artifact: { version_uuid: string; artifact_id: string; version: number } }>(`${forms}/${form.id}/promote`, {});
-  assert.ok(isUuid(first.artifact.version_uuid) && isUuid(second.artifact.version_uuid));
-  assert.notEqual(first.artifact.version_uuid, second.artifact.version_uuid);
-  assert.deepEqual([first.artifact, second.artifact], [
-    { version_uuid: first.artifact.version_uuid, artifact_id: "form-" + form.id, version: 1 },
-    { version_uuid: second.artifact.version_uuid, artifact_id: "form-" + form.id, version: 2 },
-  ]);
-  assert.equal(second.form.artifact_version, 2);
-  const listed = await home.web.get<{ items: FormRecord[] }>(forms);
-  assert.deepEqual(listed.items.map(item => item.title), ["周报"]);
+  type Pin = { form: FormRecord; artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
+  const pin = () => home.web.post<Pin>(`${forms}/${form.id}/promote`, {});
+  const first = await pin();
+  assert.ok(isUuid(first.artifact.version_uuid));
+  assert.deepEqual(first, { form, artifact: { version_uuid: first.artifact.version_uuid }, ordinal: 1, recovered: false });
+  assert.deepEqual(await pin(), { ...first, recovered: true });
+  const listed = await home.web.get<{ items: (FormRecord & { fixed_ordinal: number })[] }>(forms);
+  assert.deepEqual(listed.items, [{ ...form, fixed_ordinal: 1 }]);
 
   // The data stays where it was: the Home's form library, at its one baseline.
   const store = openFormStore(home.home, project.project_id);

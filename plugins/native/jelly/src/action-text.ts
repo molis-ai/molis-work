@@ -1,4 +1,12 @@
 export const ACTION_TEXT = {
+  "jelly.note.pin": ["jelly.note.artifact.pin.title", "jelly.note.artifact.pin.description"],
+  "jelly.note.preview": ["jelly.note.artifact.preview.title", "jelly.note.artifact.preview.description"],
+  "jelly.note.compare": ["jelly.note.artifact.compare.title", "jelly.note.artifact.compare.description"],
+  "jelly.note.continue": ["jelly.note.artifact.continue.title", "jelly.note.artifact.continue.description"],
+  "jelly.item.pin": ["jelly.item.artifact.pin.title", "jelly.item.artifact.pin.description"],
+  "jelly.item.preview": ["jelly.item.artifact.preview.title", "jelly.item.artifact.preview.description"],
+  "jelly.item.compare": ["jelly.item.artifact.compare.title", "jelly.item.artifact.compare.description"],
+  "jelly.item.continue": ["jelly.item.artifact.continue.title", "jelly.item.artifact.continue.description"],
   "jelly.calendar.list": ["jelly.cap.calendar-list.title", "jelly.cap.calendar-list.description"],
   "jelly.item.get": ["jelly.cap.item-get.title", "jelly.cap.item-get.description"],
   "jelly.note.days": ["jelly.cap.note-days.title", "jelly.cap.note-days.description"],
@@ -25,6 +33,7 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
+  "artifact:write": { reason: "将所选内容固定为可发布的版本", key: "jelly.permission.artifact-write.reason" },
   "storage:private": { reason: "在本地保存你的 Jelly 日程、分类和随手记", key: "jelly.permission.storage-private.reason" },
   "jelly:read": { reason: "读取你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-read.reason" },
   "jelly:write": { reason: "新建、修改或删除你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-write.reason" },

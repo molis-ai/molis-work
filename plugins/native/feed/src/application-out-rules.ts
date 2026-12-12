@@ -8,6 +8,10 @@ import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refres
 export class FeedOutRules {
   constructor(private readonly ports: Pick<FeedApplicationPorts, "outRules">) {}
 
+  get(projectId: string, ruleId: string): FeedOutRuleRecord {
+    return this.store().get(projectId, ruleId);
+  }
+
   list(projectId: string): FeedOutRuleRecord[] {
     return this.ports.outRules?.list(projectId) ?? [];
   }
@@ -28,8 +32,8 @@ export class FeedOutRules {
     return this.store().saveCreate(rule);
   }
 
-  create(projectId: string, input: FeedOutRuleWrite): FeedOutRuleRecord {
-    return this.saveCreate(this.prepareCreate(projectId, input));
+  create(projectId: string, input: FeedOutRuleWrite, copyId?: string): FeedOutRuleRecord {
+    return this.saveCreate(this.store().prepareCreate(projectId, input, copyId));
   }
 
   prepareUpdate(projectId: string, ruleId: string, patch: Partial<FeedOutRuleWrite>): FeedOutRuleRecord {

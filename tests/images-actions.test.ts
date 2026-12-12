@@ -6,10 +6,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { imagesActions as actions, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
+import { imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, createFileSecretStore, openAssetBlobStore, peekSealedEntry, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -17,6 +17,8 @@ import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingProject } from "./fixtures/published-object.js";
 import { openTestHome } from "./fixtures/test-home.js";
 const PNG="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=";
 async function fixture(t:test.TestContext,directory?:string) {
@@ -165,6 +167,8 @@ test('Images discovery never decrypts the chosen connection key, and generation 
   pinImageAccountByCard(f.home, connection, account.connection_id);
   const sealed = () => runWithMolisWorkHome(f.home, () => peekSealedEntry(account.credential_ref!));
   const original = sealed(); assert.ok(original);
+  // Finish the save's evidence writes before measuring discovery. They use their own keys from this store.
+  f.host.observation?.layer.flush();
   let decryptStack = '';
   const get = t.mock.method(secrets, 'get', () => { const error = new Error('Discovery must not decrypt'); decryptStack = error.stack ?? ''; throw error; });
   const list = await f.global.invoke(actions.connections, {});
@@ -252,4 +256,55 @@ test('Ruling 3 (ii): the person changes a saved image service\'s address on the 
   const {connection:moved}=await f.person.invoke(actions.saveConnection,{id:f.saved.id,name:'改了名字',api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'});
   assert.equal(moved.base_url,'https://elsewhere.example.net/v1');
   assert.deepEqual((await f.stored()).map(row=>[row.name,row.base_url]),[['改了名字','https://elsewhere.example.net/v1']]);
+});
+
+test("Images publishes a prompt and its original picture separately, with independent editable copies and no new generation", async t => {
+  const { home, personal, project, publish, me } = await publishingProject(t, imagesManifest);
+  let calls = 0;
+  const { origin } = await httpsImageProvider(t, async (req, res) => {
+    for await (const _ of req) {}
+    calls++;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  const { connection } = await personal.invoke(actions.saveConnection, {
+    name: "Private service", api_format: "openai-images", base_url: origin + "/v1", model: "private-model",
+  });
+  const account = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "图片账号", token: "fixture-image-key" }));
+  pinImageAccountByCard(home, connection, account.connection_id);
+  const prompt = "傍晚的雪山\n山腰有雾";
+  const { job } = await personal.invoke(actions.start, { request_id: "private-request", connection_id: connection.id, prompt, size: "1024x1024" });
+  const original = await terminal(personal, job.id);
+  assert.equal(original.status, "succeeded");
+  const source = original.images[0]!;
+  const recipe = await publish("image_job", original.id);
+  const picture = await publish("generated_image", original.id + "/" + source.id);
+  assert.equal(recipe.file.data, prompt + "\n\n1024x1024");
+  assert.deepEqual([picture.file.media_type, picture.file.encoding, picture.file.data], ["image/png", "base64", PNG]);
+  const blobs = openAssetBlobStore(home);
+  assert.deepEqual(Buffer.from(blobs.bytesSync(picture.version_uuid)), Buffer.from(PNG, "base64"));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(blobs.bytesSync(recipe.version_uuid))),
+    { title: "生图任务", prompt, size: "1024x1024", aspect_ratio: "" });
+  assert.deepEqual((await project.invoke(actions.list, {})).items, [], "opening a reference creates no local job");
+  const opened = JSON.stringify(await me.invoke(publishingActions.open, picture.here));
+  for (const name of [connection.id, original.id, source.id, source.filename, original.model, prompt])
+    assert.ok(!opened.includes(JSON.stringify(name).slice(1, -1)));
+  const draftId = await recipe.save(), pictureId = await picture.save();
+  const get = async (id: string) => (await project.invoke(actions.get, { id })).job;
+  const draft = await get(draftId), local = await get(pictureId);
+  assert.deepEqual([draft.prompt, draft.size, draft.images, draft.connection_id, draft.status], [prompt, "1024x1024", [], "", "saved"]);
+  assert.deepEqual([local.status, local.model, local.connection_id], ["saved", "", ""]);
+  assert.notEqual(local.images[0]!.id, source.id);
+  assert.notEqual(local.images[0]!.filename, source.filename);
+  assert.notEqual(draft.request_id, original.request_id);
+  assert.deepEqual((await project.invoke(actions.backgroundTasks, {})).tasks, []);
+  await project.invoke(actions.editCopy, { id: draft.id, prompt: "日出的雪山" });
+  await project.invoke(actions.editCopy, { id: local.id, prompt: "画册封面" });
+  assert.deepEqual((await personal.invoke(actions.get, { id: original.id })).job, original);
+  await me.invoke(publishingActions.withdraw, { version_uuid: picture.version_uuid });
+  await assert.rejects(me.invoke(publishingActions.open, picture.here), { code: "placement.publish_withdrawn" });
+  assert.equal((await get(draftId)).prompt, "日出的雪山");
+  assert.equal((await get(pictureId)).prompt, "画册封面");
+  assert.equal((await project.invoke(actions.image, { id: pictureId, image_id: local.images[0]!.id })).base64, PNG);
+  assert.equal(calls, 1, "only the explicit generation called the provider");
 });

@@ -1,10 +1,15 @@
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { GeneratedImage } from "./contract.js";
+import type { GeneratedImage, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { checkedImage } from "./providers.js";
 
 export const portableColumns = ['id','project_id','connection_name','api_format','model','prompt','size','aspect_ratio','status','error','created_at','finished_at'] as const;
 export const imageExtensions = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+/** The file tab and publishing use the same identity. A standalone picture opens directly by its own record. */
+export function pictureId(job: ImageJob, image: GeneratedImage): string {
+  return job.status === "saved" ? job.id : job.id + "/" + image.id;
+}
 
 export interface PortableImage {
   id: string;
@@ -65,11 +70,12 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
     || row.id !== id || row.project_id !== projectId
     || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
-    || !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status))
-    || !isImageModelApiFormat(row.api_format)
+    || (row.status === "saved"
+      ? row.api_format !== "" || row.model !== "" || row.connection_name !== "" || row.finished_at !== null || row.error !== ""
+      : !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status)) || !isImageModelApiFormat(row.api_format))
     || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
     || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
-    || !Array.isArray(wire.images) || wire.images.length > 100) {
+    || !Array.isArray(wire.images) || wire.images.length > (row.status === "saved" ? 1 : 100)) {
     throw imagesErrors.invalid("图片同步业务字段无效");
   }
   const ids = new Set<string>();

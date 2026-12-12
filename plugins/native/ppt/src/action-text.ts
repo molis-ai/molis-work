@@ -33,5 +33,4 @@ export const PERMISSION_REASONS = {
   "actions:delegate": { reason: "从项目里已安装的文档插件读取文字来生成大纲", key: "ppt.permission.actions-delegate.reason" },
   "storage:private": { reason: "在这台电脑上保存当前项目的演示稿", key: "ppt.permission.storage-private.reason" },
   "artifact:write": { reason: "把演示稿保存为成果库里的固定版本", key: "ppt.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的演示稿版本，用于版本编号或恢复未完成的保存", key: "ppt.permission.artifact-read.reason" },
 } as const;

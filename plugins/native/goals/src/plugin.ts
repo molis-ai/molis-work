@@ -26,6 +26,8 @@ import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion }
 import { goalForDecisionRequest } from "./module/event-state-decision-records.js";
 import { createGoalsPresentationBatchReader } from "./module/presentation-read.js";
 import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
+import { goalActor } from "./action-contract.js";
+import { goalPublication, publishedGoal } from "./publication.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
 
@@ -225,9 +227,33 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
+    const publication = goalPublication.bind(services.fixedVersions!, {
+      async snapshot(id, caller) {
+        await ready;
+        const view = (await acceptance.read(caller, [id]))?.get(id);
+        if (!view) throw new ActionError("goals.event_requirement.unread", "未能读取目标要求");
+        return window.read(() => {
+          const goal = goals.query.getGoal(projectId, id);
+          return goal && !goal.trashed_at ? publishedGoal(goal, view, goals.query.listRelations(projectId, id)) : null;
+        });
+      },
+      preview: ({ title, outcome, why, business_logic, requirements, definition: d }) => ({
+        media_type: "text/plain", text: [title, outcome, why, business_logic, ...d.in_scope, ...d.out_of_scope, ...d.constraints,
+          ...d.required_inputs, ...d.promised_outputs, ...d.acceptance_criteria.flatMap(c => [c.statement, c.pass_condition, ...c.required_evidence]),
+          ...requirements.map(r => r.statement)].filter(Boolean).join("\n"),
+      }),
+      async save({ title, outcome, why, business_logic, priority, requirements, definition }, caller, copyId) {
+        await ready;
+        return window.write(caller, () => {
+          const { goal } = application.goalEvents.createIntent({ project_id: projectId, ...goalActor(caller),
+            title, outcome, why, business_logic, priority, requirements, idempotency_key: "publish:" + copyId }, { definition });
+          return { surface: "goals", id: goal.goal_id, title: goal.title };
+        });
+      },
+    });
     return { views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
-      actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
+      actions: [...running, ...publication, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),
         // 「建成目标」 is Goals' own create, in its own write window; the next step is a read like the presentation values.
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,

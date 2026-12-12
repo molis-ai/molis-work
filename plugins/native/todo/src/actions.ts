@@ -1,3 +1,5 @@
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import { publishedTodo, todoPublication } from "./publication.js";
 import { batchChange, choices, createInput, date, id, instant, linkChangeInput, linkKind, open, outcome, provenance, relation, revertInput,
   revision, status, subject, text, time, updateInput, waiting } from "./action-schema.js";
 import type { TodoModelCall } from "./model-replies.js";
@@ -117,7 +119,7 @@ export const todoActions = {
   composerPick: todoSearchActions.pick,
   fragmentOffers: defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
 };
-export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions)];
+export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...todoPublication.actions];
 
 /**
  * The complete `todo.items.create` input for a fragment of anything (specs/archive/contextual-interaction §10 P2); pure over the fragment and the caller's project. The
@@ -150,6 +152,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export interface TodoActionPorts extends TodoStores {
+  fixedVersions?: PluginFixedVersionsClient;
   ui?: Pick<PluginUiClient, "invalidate">;
   /** Today in the person's time zone; tests pin it. */
   today?(): string;
@@ -171,7 +174,17 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
+  const publication = todoPublication.bind(ports.fixedVersions!, {
+    snapshot: (id, caller) => read(store => publishedTodo(store.get(id, todoAccess(caller)))),
+    preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time,
+      todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on].filter(Boolean).join("\n") }),
+    save: (snapshot, caller, copyId) => write(caller, store => {
+      const { item } = store.create({ ...publishedTodo(snapshot), request_id: "publish:" + copyId }, todoAccess(caller));
+      return { surface: "todo", id: item.id, title: item.title };
+    }),
+  });
   return [
+    ...publication,
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
       const day = today(input.today);

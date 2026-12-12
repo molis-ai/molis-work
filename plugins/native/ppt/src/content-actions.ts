@@ -2,7 +2,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PPT_SUBJECT_KIND, type PptOutline, type PptRecord } from "./contract.js";
+import { PPT_SUBJECT_KIND, type PptOutline } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
@@ -16,7 +16,7 @@ export const pptContentActions = {
 };
 
 /** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
-export function pptMarkdown(record: PptRecord): string {
+export function pptMarkdown(record: PptOutline & { description: string }): string {
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   for (const slide of record.slides) {

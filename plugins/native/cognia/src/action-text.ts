@@ -1,4 +1,16 @@
 export const ACTION_TEXT = {
+  "cognia.source.pin": ["cognia.source.artifact.pin.title", "cognia.source.artifact.pin.description"],
+  "cognia.source.preview": ["cognia.source.artifact.preview.title", "cognia.source.artifact.preview.description"],
+  "cognia.source.compare": ["cognia.source.artifact.compare.title", "cognia.source.artifact.compare.description"],
+  "cognia.source.continue": ["cognia.source.artifact.continue.title", "cognia.source.artifact.continue.description"],
+  "cognia.material.pin": ["cognia.material.artifact.pin.title", "cognia.material.artifact.pin.description"],
+  "cognia.material.preview": ["cognia.material.artifact.preview.title", "cognia.material.artifact.preview.description"],
+  "cognia.material.compare": ["cognia.material.artifact.compare.title", "cognia.material.artifact.compare.description"],
+  "cognia.material.continue": ["cognia.material.artifact.continue.title", "cognia.material.artifact.continue.description"],
+  "cognia.domain.pin": ["cognia.domain.artifact.pin.title", "cognia.domain.artifact.pin.description"],
+  "cognia.domain.preview": ["cognia.domain.artifact.preview.title", "cognia.domain.artifact.preview.description"],
+  "cognia.domain.compare": ["cognia.domain.artifact.compare.title", "cognia.domain.artifact.compare.description"],
+  "cognia.domain.continue": ["cognia.domain.artifact.continue.title", "cognia.domain.artifact.continue.description"],
   "cognia.workspace.get": ["cognia.cap.workspace-get.title", "cognia.cap.workspace-get.description"],
   "cognia.material.search": ["cognia.cap.material-search.title", "cognia.cap.material-search.description"],
   "cognia.material.get": ["cognia.cap.material-get.title", "cognia.cap.material-get.description"],
@@ -27,6 +39,7 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
+  "artifact:write": { reason: "将所选内容固定为可发布的版本", key: "cognia.permission.artifact-write.reason" },
   "cognia:read": { reason: "读取和搜索你已导入的 Cognia 知识库资料、固定版本与审阅草稿", key: "cognia.permission.cognia-read.reason" },
   "cognia:write": { reason: "导入、新建、修改或删除 Cognia 知识库中的领域、来源、资料和草稿", key: "cognia.permission.cognia-write.reason" },
   "directory:read": { reason: "只读扫描你明确授权的本地文件夹，用于预览和导入知识资料", key: "cognia.permission.directory-read.reason" },

@@ -14,7 +14,7 @@ const run = `
       try { await read(); return "read"; } catch (error) { return error.code; }
     };
     return { got: versions.get(input.id), listed: versions.list("note", "one"), latest: [...versions.latest("note", ["one"])],
-      open: await access(() => versions.open(input.id)), json: await access(() => versions.readJson(input.id)) };
+      open: await access(() => versions.open(input.id)), json: await access(() => versions.readJson(input.id, type)) };
   }
   if (input.op === "stream") {
     const hash = createHash("sha256");
@@ -37,7 +37,7 @@ const run = `
   const id = second.version.version_uuid;
   const latest = versions.latest("note", ["missing", "one", "one"]);
   const handle = versions.open(id);
-  return { first, second, same, json: await versions.readJson(first.version.version_uuid),
+  return { first, second, same, json: await versions.readJson(first.version.version_uuid, type),
     got: versions.get(id).version_uuid, listed: versions.list("note", "one").map(v => v.version_uuid),
     latest: latest instanceof Map && [...latest], info: handle.info,
     hash: createHash("sha256").update(await handle.bytes()).digest("hex") };

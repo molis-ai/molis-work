@@ -7,7 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { PPT_ACTION_PERMISSIONS, PPT_PROJECT_PLUGIN_ID, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { slideContent } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
@@ -54,7 +54,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     try{
       const sentinel = (await call(writer, 'create', { title: 'Constraint fixture' })).presentation;
       const fixedSentinel = (await call(writer, 'promote', { id: sentinel.id })).presentation;
-      db.exec("CREATE UNIQUE INDEX fail_ppt_mcp ON presentations ((1)) WHERE artifact_version > 0");
+      db.exec("CREATE UNIQUE INDEX fail_ppt_mcp ON molis_fixed_versions ((1))");
       assert.equal((await writer.callTool({name:tool('promote'),arguments:{id}})).isError,true);
       assert.deepEqual((await call(reader,'get',{id})).presentation,presentation);
       const current=(await call(reader,'get',{id})).presentation;
@@ -62,14 +62,13 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
       db.exec('DROP INDEX fail_ppt_mcp');
       await call(writer, 'delete', { id: fixedSentinel.id });
     }finally{db.close();}
+    const first = await call(writer, "promote", { id });
+    assert.deepEqual([first.recovered, first.ordinal, first.presentation], [false, 1, presentation]);
     await writer.close();await secondWriter.close();const restarted=await connect('a');
     const recovered=await call(restarted,'promote',{id});
-    assert.equal(recovered.recovered,false);assert.equal(recovered.artifact.version,1);assert.equal(recovered.presentation.title,'Later edit');
-    const project=new LocalProjectDatabase(projects.a.database_path);
-    try{const library=openProjectVersionStores(project);const artifact = library.artifacts.query.getArtifactVersion(projects.a.project_id, { version_uuid: recovered.artifact.version_uuid })!;
-      assert.equal((artifact.payload as { title: string }).title, 'Later edit');
-      assert.deepEqual(library.artifacts.query.listArtifactVersions(projects.a.project_id, artifact.artifact_id), [artifact]);
-    }finally{project.close();}
+    assert.deepEqual([recovered.recovered, recovered.ordinal, recovered.artifact], [true, 1, first.artifact]);
+    const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(first.artifact.version_uuid)));
+    assert.deepEqual([snapshot.title, snapshot.slides], ["Later edit", [{ title: "保留页", bullets: ["真实内容"], notes: "两行\n备注" }]]);
     const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
     const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});
     await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).items,[]);

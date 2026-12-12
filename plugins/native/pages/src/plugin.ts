@@ -1,3 +1,4 @@
+import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
@@ -63,7 +64,7 @@ export function createPagesPlugin(): PluginDefinition {
       readFixedVersion: (id, versionUuid) => readPagesFixedVersion(fixed, id, versionUuid),
       versionChoices: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null)
         .map(({ version_uuid, ordinal }) => ({ version_uuid, ordinal })),
-      kept: versionUuid => fixed.readJson(versionUuid),
+      kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
         const changes = new PagesChanges();

@@ -32,7 +32,7 @@ export function createTodoPlugin(): PluginDefinition {
     const model = context.services?.model;
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
-      actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
+      actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };

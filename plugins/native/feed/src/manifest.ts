@@ -8,6 +8,7 @@ import { FEED_DATABASE } from "./database.js";
 import { feedPresentation } from "./presentation.js";
 import { feedReconcileJob } from "./runtime-reconcile.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
+import { sourcePublication, rulePublication } from "./publication.js";
 import { FEED_ACTIONS } from "./runtime-actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
@@ -35,7 +36,8 @@ export const feedManifest: PluginManifest = {
   capabilities: { provides: [] },
   presentation: feedPresentation,
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
-  artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
+  push: { kinds: [sourcePublication.push, { ...rulePublication.push, local_refs: [{ path: "/links", on_push: "remap" }] }] },
+  artifacts: { produces: [sourcePublication.produces, rulePublication.produces, { artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
     preview: { capability_id: "feed.artifacts.preview" } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).

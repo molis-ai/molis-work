@@ -9,8 +9,5 @@ export const pptErrors = defineErrorCodes("ppt", {
   not_found: "not_found",
   /** The record changed since the caller read it. */
   conflict: "conflict",
-  /** Saving a 成果 was interrupted or conflicts with what the 成果库 holds; the presentation and the earlier record are kept. */
-  publication_pending: "conflict",
-  publication_conflict: "conflict",
   unavailable: "conflict",
 });

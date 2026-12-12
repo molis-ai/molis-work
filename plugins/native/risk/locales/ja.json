@@ -191,7 +191,7 @@
     "risk.actions.review-enabled.title": "リスク見直しを一時停止・再開",
     "risk.actions.review-enabled.description": "予定されているリスク見直しを一時停止または再開します。時刻を過ぎた見直しは再設定が必要です。",
     "risk.actions.review-cancel.title": "リスク見直しをキャンセル",
-    "risk.actions.review-cancel.description": "Schedule 上の見直しタスクを削除して今後の実行を止めます。",
+    "risk.actions.review-cancel.description": "見直しを取り消し、Schedule のタスクと会話履歴を完全に削除します。元に戻せません。",
     "risk.actions.presentation-values.title": "リスクの表示情報",
     "risk.actions.presentation-values.description": "現在の権限の範囲で指定されたリスクの表示情報を読み取ります。取得できない項目や削除済み項目はそのまま示し、データは変更しません。",
     "risk.actions.presentation-overview.title": "リスクのホーム概要",

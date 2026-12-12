@@ -557,12 +557,16 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
 
   const first = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
   assert.equal(first.review.state, "scheduled");
+  assert.equal(tasks.get(first.review.task_id)?.instructions, risk.statement);
   const cancelled = await harness.boundActions.invoke(riskReviewActions.cancel, { risk_id: risk.risk_id }) as { cancelled: boolean };
   assert.equal(cancelled.cancelled, true);
   assert.deepEqual(deletedIds, [first.review.task_id], "risk.review.cancel invokes schedule.tasks.delete@1");
   assert.deepEqual(await harness.boundActions.invoke(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
 
-  const second = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at }) as { review: RiskReview };
+  const focus = "改期时  保留原文\n確認する点  🟢";
+  const second = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: risk.risk_id, at, focus }) as { review: RiskReview };
+  assert.equal(tasks.get(second.review.task_id)?.instructions, focus);
+  assert.equal(second.review.focus, focus);
   const closed = await harness.boundActions.invoke(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" }) as { risk: RiskRecord; review_left?: unknown };
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);

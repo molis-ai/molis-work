@@ -191,7 +191,7 @@
     "risk.actions.review-enabled.title": "Pause or resume risk review",
     "risk.actions.review-enabled.description": "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.",
     "risk.actions.review-cancel.title": "Cancel risk review",
-    "risk.actions.review-cancel.description": "Cancels this risk’s review by deleting the task in Schedule and stopping upcoming runs.",
+    "risk.actions.review-cancel.description": "Cancels the review and permanently deletes its task and conversation history in Schedule. This cannot be undone.",
     "risk.actions.presentation-values.title": "Risk display fields",
     "risk.actions.presentation-values.description": "Reads display fields for the requested risks within your current access, marking unavailable or deleted items without modifying data.",
     "risk.actions.presentation-overview.title": "Risk home overview",

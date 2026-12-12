@@ -191,7 +191,7 @@
     "risk.actions.review-enabled.title": "暂停或恢复风险复查",
     "risk.actions.review-enabled.description": "暂停或恢复已安排的风险复查；已过期的复查需要重新安排时间。",
     "risk.actions.review-cancel.title": "取消风险复查",
-    "risk.actions.review-cancel.description": "取消这条风险的复查，在 Schedule 中删除任务并停止提醒。",
+    "risk.actions.review-cancel.description": "取消这次复查并永久删除 Schedule 中的任务和对话记录，无法恢复。",
     "risk.actions.presentation-values.title": "风险摘要字段",
     "risk.actions.presentation-values.description": "按当前权限读取这些风险要展示的字段，读不到或已删除的会如实标明，不修改数据。",
     "risk.actions.presentation-overview.title": "风险首页概况",

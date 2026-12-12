@@ -162,8 +162,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-titles>strong{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-titles>span{font-size:var(--type-note-size,12px);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-acts{display:inline-flex;align-items:center;gap:4px;flex:none}
-.mw-disc-dock-drawer{display:flex;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mw-disc-dock-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-dock-drawer[hidden]{display:none}
+.mw-disc-dock-drawer>*{flex:none}
 .mw-disc-name-gate{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-name-gate[hidden]{display:none}
 .mw-disc-name-gate>p{margin:0;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -282,13 +283,34 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const draftKey = (threadId = state.target.threadId) =>
     "molis.discussion.draft:" + (projectId() || "home") + ":" + (state.room?.id || "pending") + ":" + (threadId || "main");
-  const readDraft = (threadId) => { try { return localStorage.getItem(draftKey(threadId)) || ""; } catch { return ""; } };
-  const writeDraft = (text, threadId) => {
+  const readDraft = (key = draftKey()) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
+  const submissionKey = (key) => key + ":submission:" + state.member?.id;
+  const writeDraft = (text, key = draftKey()) => {
     try {
-      const k = draftKey(threadId);
-      if (text) localStorage.setItem(k, text); else localStorage.removeItem(k);
+      // Discarding or replacing an uncertain draft also drops its saved payload.
+      if (readDraft(key).trim() !== text.trim()) localStorage.removeItem(submissionKey(key));
+      if (text) localStorage.setItem(key, text); else localStorage.removeItem(key);
       return true;
     } catch { return false; }
+  };
+  const syncDockDraft = (key, text, kept) => {
+    const input = document.querySelector("[data-discussion-dock-input]");
+    if (input?.dataset.draftFor !== key) return;
+    if (input.value !== text) input.value = text;
+    input.toggleAttribute("data-draft-kept", kept);
+  };
+  // A composer can flush its last edit during teardown, after the active topic already changed.
+  const draftAdapter = (threadId) => {
+    const key = draftKey(threadId);
+    return {
+      read: async () => readDraft(key),
+      write: async (text) => {
+        const kept = writeDraft(text, key);
+        syncDockDraft(key, text, kept);
+        if (!kept) throw Error(say("request-failed"));
+      },
+      sent: async () => { /* sendMessage clears only the acknowledged text. */ },
+    };
   };
 
   const errorText = (error) => {
@@ -330,28 +352,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     }
   };
 
-  const flushDiscussionDraft = () => {
-    const dockInput = document.querySelector("[data-discussion-dock-input]");
-    const dockValue = dockInput?.value ?? "";
-    const island = document.querySelector("[data-assistant-island]");
-    const bottomInput = island?.dataset.receiver === "discussion"
-      ? island.querySelector("[data-assistant-composer] .mw-composer__input")
-      : null;
-    const bottomValue = bottomInput?.value ?? "";
-    // Prefer whichever composer holds non-empty text (or active focus) so an empty bottom composer never overwrites the dock draft.
-    const preferBottom = Boolean(bottomInput && (bottomValue.trim().length > 0 || !dockInput || (dockValue.trim().length === 0 && document.activeElement === bottomInput)));
-    const activeInput = preferBottom ? bottomInput : dockInput;
-    if (activeInput) {
-      const kept = writeDraft(activeInput.value);
-      activeInput.toggleAttribute("data-draft-kept", kept);
+  // The bottom composer flushes its own bound adapter. Never replay a hidden editor over it.
+  document.addEventListener("molis-work:draft-flush", () => {
+    const input = document.querySelector("[data-discussion-dock-input]");
+    if (state.dockedRight && !state.bottomActive && input?.dataset.draftFor === draftKey()) {
+      input.toggleAttribute("data-draft-kept", writeDraft(input.value, input.dataset.draftFor));
     }
-    return Promise.resolve();
-  };
-
-  document.addEventListener("molis-work:draft-flush", (event) => {
-    const saving = flushDiscussionDraft();
-    const detail = event && event.detail;
-    if (detail && typeof detail.waitUntil === "function") detail.waitUntil(saving);
   });
   window.addEventListener("pagehide", closeEvents);
   window.addEventListener("beforeunload", closeEvents);
@@ -835,11 +841,14 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     });
   };
 
-  // Share an in-flight POST. Keep its id for a retry if the acknowledgement was lost.
+  // An in-flight POST is shared in memory. Its id must survive reloading an unacknowledged draft.
   const submissions = new Map();
+  const savedSubmission = (key) => {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
   const sendMessage = async (rawText) => {
     const body = String(rawText || "").trim();
-    const thread = state.target.threadId, room = state.room?.id, project = projectId();
+    const target = state.target, thread = target.threadId, room = state.room?.id, project = projectId();
     const quote = state.quote, subjects = state.subjects.slice();
     if (!body && !state.subjects.length) return { state: "failed", message: say("write-placeholder") };
     if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || say("request-failed") };
@@ -851,32 +860,48 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       ...(subjects.length ? { subjects: subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
     const signature = JSON.stringify(payload);
-    let entry = submissions.get(key);
+    const receiptKey = submissionKey(key);
+    let entry = submissions.get(receiptKey);
     if (entry?.signature !== signature) {
-      entry = { signature, id: crypto.randomUUID() };
-      submissions.set(key, entry);
+      const saved = savedSubmission(receiptKey);
+      const id = saved?.signature === signature && typeof saved.id === "string" && saved.id ? saved.id : crypto.randomUUID();
+      entry = { signature, id };
+      submissions.set(receiptKey, entry);
     }
     if (entry.pending) return entry.pending;
+    // The bottom editor may still be waiting on its debounced write when Send is pressed.
+    const kept = writeDraft(rawText, key);
+    syncDockDraft(key, rawText, kept);
+    try { localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id })); }
+    catch { /* Storage unavailable: same-page retries still share the in-memory id. */ }
     entry.pending = (async () => {
       try {
         await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
       } catch (error) {
         const message = errorText(error);
-        if (key === draftKey() && submissions.get(key) === entry) setError(message);
+        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError(message);
         return { state: "failed", message };
       }
-      if (submissions.get(key) === entry) submissions.delete(key);
+      if (submissions.get(receiptKey) !== entry) return { state: "sent" };
+      submissions.delete(receiptKey);
       try {
-        if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
+        const saved = savedSubmission(receiptKey);
+        if (saved?.id === entry.id) localStorage.removeItem(receiptKey);
+        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === rawText) localStorage.removeItem(key);
       } catch { /* Draft storage failure must not turn a sent message into a retry. */ }
+      const dock = document.querySelector("[data-discussion-dock-input]");
+      if (dock?.value === rawText) syncDockDraft(key, "", true);
       if (key === draftKey()) {
         if (state.quote === quote) state.quote = null;
         state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
-        setError("");
-        state.locate = "";
-        state.before = null;
+        // Even a same-topic search selects a new reading window. Keep its cursor and any in-flight lookup.
+        if (target === state.target) {
+          setError("");
+          state.locate = "";
+          state.before = null;
+        }
         paintAll();
-        reloadAfterSend();
+        if (!state.locate) reloadAfterSend();
       }
       return { state: "sent" };
     })().finally(() => { entry.pending = null; });
@@ -1051,13 +1076,10 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       });
       dockForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const text = dockInput.value, key = draftKey();
+        const text = dockInput.value, target = state.target, key = draftKey();
         if (!text.trim() && !state.subjects.length) return;
         const out = await sendMessage(text);
-        if (out.state === "sent" && draftKey() === key && dockInput.value === text) {
-          dockInput.value = "";
-          dockInput.toggleAttribute("data-draft-kept", true);
-        } else if (out.message && draftKey() === key) {
+        if (out.message && state.target === target && draftKey() === key) {
           setError(out.message);
         }
       });
@@ -1162,11 +1184,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     unread: () => state.unread,
     totalUnread: totalUnreadCount,
     target: () => state.target,
-    draftAdapter: () => ({
-      read: async () => readDraft(),
-      write: async (text) => writeDraft(text),
-      sent: async () => { /* sendMessage cleared only the submitted draft. */ },
-    }),
+    draftKey,
+    draftAdapter,
     syncPrimaryYield,
   };
 

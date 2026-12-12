@@ -18,6 +18,11 @@ async function discussion(t: TestContext) {
   await page.fill("[data-discussion-dock-name-form] input", "Lee");
   await page.click("[data-discussion-dock-name-form] button");
   await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await connect(page);
+  return page;
+}
+
+async function connect(page: Awaited<ReturnType<ChromeHarness["page"]>>) {
   // Control refresh timing explicitly. Reads and writes still go to the project's local IM service.
   await page.evaluate(`(async () => {
     molisWorkDiscussion.closeEvents();
@@ -26,9 +31,104 @@ async function discussion(t: TestContext) {
     globalThis.roomPath = '/im/api/rooms/' + room.id;
     globalThis.readMessages = async () => (await request(roomPath + '/messages?limit=50')).messages.map(m => m.body);
     globalThis.imRequest = request;
+    globalThis.discussionDraft = () => molisWorkDiscussion.draftAdapter().read();
   })()`);
-  return page;
 }
+
+const bottomInput = "[data-assistant-composer] .mw-composer__input";
+const railInput = "[data-discussion-dock-input]";
+
+async function returnToBottom(page: Awaited<ReturnType<typeof discussion>>) {
+  await page.click("[data-discussion-return-bottom]");
+  await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' &&
+    document.querySelector('${bottomInput}')?.checkVisibility() && !document.querySelector('[data-discussion-side]').hidden`);
+  if (!await page.evaluate("document.querySelector('[data-discussion-search]').checkVisibility()")) {
+    await page.click("[data-assistant-side-toggle]");
+  }
+}
+
+test("Bottom composer flushes an immediate edit to the topic it left, preserving both drafts", { timeout: 60_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`(async () => {
+    const {thread} = await imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Topic X',body:'start a topic'}});
+    globalThis.topicId = thread.id;
+    await imRequest(roomPath + '/threads/' + thread.id + '/messages', {body:{client_id:crypto.randomUUID(),body:'switch here'}});
+    await molisWorkDiscussion.openInBottom(thread.id);
+    await molisWorkDiscussion.draftAdapter().write('topic draft');
+    await molisWorkDiscussion.openInBottom();
+    await molisWorkDiscussion.dockRight();
+  })()`);
+  await returnToBottom(page);
+  await page.fill("[data-discussion-search]", "switch here");
+  await page.wait("document.querySelector('[data-discussion-search-results] button')?.checkVisibility()");
+  await page.click(bottomInput);
+  await page.command("Input.insertText", { text: "main draft" });
+  await page.click("[data-discussion-search-results] button");
+  await page.wait("molisWorkDiscussion.target().threadId === topicId");
+  assert.equal(await page.evaluate("discussionDraft()"), "topic draft");
+  await page.wait(`document.querySelector('${bottomInput}').value === 'topic draft'`);
+  await page.click("[data-discussion-topics] [data-discussion-topic=main]");
+  await page.wait("molisWorkDiscussion.target().threadId === ''");
+  assert.equal(await page.evaluate("discussionDraft()"), "main draft");
+});
+
+test("A confirmed send from the bottom cannot return as a hidden rail draft", { timeout: 60_000 }, async t => {
+  const page = await discussion(t);
+  await page.fill(railInput, "from the rail");
+  await returnToBottom(page);
+  await page.wait(`document.querySelector('${bottomInput}').value === 'from the rail'`);
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottomInput}').value === '' && document.querySelector('[data-discussion-messages] [data-message]')`);
+  await page.click("[data-assistant-more]");
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`document.querySelector('${railInput}').checkVisibility()`);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis-work:draft-flush'))");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "");
+  assert.equal(await page.evaluate("discussionDraft()"), "");
+  assert.deepEqual(await page.evaluate("readMessages()"), ["from the rail"]);
+
+  await returnToBottom(page);
+  await page.fill(bottomInput, "still editing");
+  await page.click("[data-assistant-more]");
+  await page.click("[data-discussion-dock-right]");
+  await page.wait(`document.querySelector('${railInput}').checkVisibility() && document.querySelector('${railInput}').value === 'still editing'`);
+  assert.equal(await page.evaluate("discussionDraft()"), "still editing");
+});
+
+test("A lost acknowledgement followed by page reload reuses the receipt only for the same submission", { timeout: 60_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const response = await imRequest(path, options);
+    if (path === roomPath + '/messages' && options?.body) {
+      globalThis.firstId = options.body.client_id;
+      throw Error('lost acknowledgement');
+    }
+    return response;
+  }, imRequest)`);
+  await page.fill(railInput, "uncertain");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait("globalThis.firstId && document.querySelector('[data-discussion-dock-status]').textContent");
+  const firstId = await page.evaluate("firstId");
+  assert.deepEqual(await page.evaluate("readMessages()"), ["uncertain"]);
+  await page.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
+  await page.wait("!globalThis.firstId && globalThis.molisWorkDiscussion?.memberCount() === 1");
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await connect(page);
+  await page.wait(`document.querySelector('${railInput}').value === 'uncertain'`);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/messages' && options?.body) globalThis.retryId = options.body.client_id;
+    return imRequest(path, options);
+  }, imRequest)`);
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`globalThis.retryId && document.querySelector('${railInput}').value === ''`);
+  assert.equal(await page.evaluate("retryId"), firstId);
+  assert.deepEqual(await page.evaluate("readMessages()"), ["uncertain"]);
+  await page.fill(railInput, "uncertain");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  assert.notEqual(await page.evaluate("retryId"), firstId);
+  assert.deepEqual(await page.evaluate("readMessages()"), ["uncertain", "uncertain"]);
+});
 
 test("Project discussion retries a lost acknowledgement once per message and refreshes a confirmed send without writing twice", { timeout: 90_000 }, async t => {
   const page = await discussion(t);
@@ -144,6 +244,7 @@ test("Discussion search in the right rail and bottom selects a hit, pages, retri
       const {message} = await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body}});
       if (!i) globalThis.oldest = message.id;
     }
+    await molisWorkDiscussion.openInSide();
     globalThis.molisWorkRequest = Object.assign(async (path, options) => {
       if (path.includes('/search?')) {
         const query = new URL(path, location.href).searchParams;
@@ -159,12 +260,15 @@ test("Discussion search in the right rail and bottom selects a hit, pages, retri
       return imRequest(path, options);
     }, imRequest);
   })()`);
+  await page.viewport(1440, 900);
+  await page.wait("document.querySelectorAll('[data-discussion-dock-messages] [data-message]').length === 50");
   const input = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]";
   await page.click("[data-discussion-dock-topics-toggle]");
   await page.fill(input, "filler");
   await page.wait("!!globalThis.resumeSearch");
   await page.fill(input, "needle");
   await page.wait(`document.querySelectorAll('${results} button').length === 13`);
+  assert.ok(await page.evaluate(`document.querySelector('${results}').clientHeight > 0`));
   await page.evaluate("resumeSearch()");
   await page.wait("globalThis.staleReturned");
   assert.equal(await page.evaluate(`document.querySelector('${results}').textContent.includes('filler')`), false);
@@ -177,11 +281,7 @@ test("Discussion search in the right rail and bottom selects a hit, pages, retri
   await page.wait("document.querySelector('[data-discussion-dock-messages] [data-highlight=true]')?.dataset.message === oldest");
   assert.ok(await page.evaluate("document.querySelector('[data-discussion-dock-drawer]').hidden"));
 
-  await page.click("[data-discussion-return-bottom]");
-  await page.wait("!document.querySelector('[data-discussion-side]').hidden");
-  if (!await page.evaluate("document.querySelector('[data-discussion-search]').checkVisibility()")) {
-    await page.click("[data-assistant-side-toggle]");
-  }
+  await returnToBottom(page);
   await page.fill("[data-discussion-search]", "needle 0");
   await page.wait("document.querySelector('[data-discussion-search-results] button')");
   await page.click("[data-discussion-search-results] button");
@@ -190,4 +290,41 @@ test("Discussion search in the right rail and bottom selects a hit, pages, retri
   await page.wait("document.querySelector('[data-discussion-search-results] .mw-disc-empty')");
   await page.fill("[data-discussion-search]", "");
   await page.wait("document.querySelector('[data-discussion-search-results]').hidden");
+});
+
+test("An acknowledgement arriving after search navigation preserves history and subsequent typing", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`(async () => {
+    const post = body => imRequest(roomPath + '/messages', {body:{body,client_id:crypto.randomUUID()}});
+    globalThis.firstId = (await post('first message')).message.id;
+    for (let n=1; n<=51; n++) await post('after ' + n);
+    await molisWorkDiscussion.openInSide();
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const response = await imRequest(path, options);
+      if (path === roomPath + '/messages' && options?.body) {
+        await new Promise(resolve => { globalThis.releaseAck = resolve; });
+        globalThis.ackReturned = true;
+      } else if (globalThis.ackReturned && path.startsWith(roomPath + '/messages?')) {
+        globalThis.afterAckCursor = new URL(path, location.href).searchParams.get('before');
+      }
+      return response;
+    }, imRequest);
+  })()`);
+  await returnToBottom(page);
+  await page.fill(bottomInput, "committed");
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait("!!globalThis.releaseAck");
+  await page.fill(bottomInput, "continued typing");
+  await page.fill("[data-discussion-search]", "first message");
+  await page.wait("document.querySelector('[data-discussion-search-results] button')");
+  await page.click("[data-discussion-search-results] button");
+  const stream = "document.querySelector('[data-discussion-messages]')";
+  await page.wait(`${stream}.querySelector('[data-highlight]')?.dataset.message === firstId`);
+  await page.evaluate("releaseAck()");
+  await page.wait("'afterAckCursor' in globalThis");
+  assert.ok(await page.evaluate("afterAckCursor"));
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "continued typing");
+  assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === firstId && !document.querySelector('[data-discussion-latest]').hidden`));
+  await page.click("[data-discussion-latest]");
+  await page.wait(`${stream}.lastElementChild.textContent.includes('committed')`);
 });

@@ -187,7 +187,7 @@ Totals: **16 CONFIRMED** (4 of them already tracked outside the three BL files),
 ### D. plugins/native、tooling
 
 Checkout: `仓库根目录` at `391135e54a`. All paths below are relative to it.
-BL files: `FS` = `specs/backlog/BL-decision-90-91-final-sweep.md`, `RIC` = `specs/backlog/BL-decision-91-remaining-input-caps.md`, `CSR` = `specs/backlog/BL-coding-self-text-readback.md`. `CQ` = `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`.
+BL files: `FS` = `specs/backlog/BL-decision-90-91-final-sweep.md`, `RIC` = `specs/backlog/BL-decision-91-remaining-input-caps.md`, `CSR` = [原编码两项](https://github.com/molis-ai/molis-work/blob/dc81bfbf434b105064f4d887a1d720c1a7ba608b/specs/backlog/BL-coding-self-text-readback.md)（#3032、#3013 已合）. `CQ` = `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`.
 
 #### Decision 90 findings
 

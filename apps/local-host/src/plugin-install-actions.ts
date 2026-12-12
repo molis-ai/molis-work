@@ -34,7 +34,7 @@ const uninstallTarget = { type: "object", required: ["install_id", "installation
 const installedView = {
   type: "object",
   required: ["install_id", "plugin_id", "name", "state", "manifest_available", "has_views", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
-  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, has_views: { type: "boolean" }, mark_uri: text, permissions: { type: "array", items: permissionView },
+  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, has_views: { type: "boolean" }, mark_uri: text, service_id: text, ui_kind: text, permissions: { type: "array", items: permissionView },
     jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],

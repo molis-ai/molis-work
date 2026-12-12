@@ -1,5 +1,6 @@
 import type { PluginRetainedKind, PluginRetainedReason } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { t as uiText, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { connectorMarkFallback } from "./service-connection-parts.js";
 import { PERMISSION_WORDS_SOURCE } from "./permission-words.js";
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
@@ -38,6 +39,8 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
     ${section("list", "workbench.settings-plugins.installed-plugins", list("list"))}
     ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.personal-space-scope")}</p>${list("home")}`)}
+    <template data-plugin-trust-network>${icon("network")}</template>
+    <template data-plugin-trust-sparkles>${icon("sparkles")}</template>
     <template data-plugin-trust-chevron>${chevron}</template>
     ${Object.entries(kinds).map(([kind, mark]) => `<template data-plugin-trust-kind="${kind}">${mark}</template>`).join("")}
   </section>`;
@@ -108,6 +111,7 @@ return row(readText(words.name), said, words.meaning ? readText(words.meaning, {
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
+const connectorMark = ${connectorMarkFallback.toString()};
 const serviceOnly = (plugin) => plugin.manifest_available && plugin.has_views === false;
 const serviceStatus = (plugin) => plugin.recovery_error || plugin.state === "crashed" || plugin.state === "quarantined"
   ? "workbench.unavailable-plugin-stage.failed-start" : plugin.state === "disabled" ? STATE.disabled : null;
@@ -119,7 +123,9 @@ if (serviceOnly(plugin)) services.push(plugin); else rows.push(render(plugin));
 if (services.length) {
 const item = el("li"), group = el("details", "settings-advanced"), summary = el("summary");
 services.sort((a, b) => Number(!!serviceStatus(b)) - Number(!!serviceStatus(a)) || a.name.localeCompare(b.name, document.documentElement.lang));
-summary.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions", { count: services.length })));
+const label = el("span");
+label.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions")), " ", el("span", "plugin-trust-count", services.length));
+summary.append(label);
 const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
 const list = el("ul", "plugin-trust-list"); list.append(...services.map(render));
 group.open = Boolean(target.querySelector("details[open] > .plugin-trust-list") || list.querySelector("details[open]"));
@@ -212,10 +218,16 @@ status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.packag
 status.append(pluginWord(el("span"), STATE[plugin.state] || state));
 if (compact) {
 copy.classList.add("plugin-trust-service");
+const mark = el("span", "settings-connector-mark");
+mark.setAttribute("aria-hidden", "true");
 if (plugin.mark_uri) {
-const mark = el("span", "settings-connector-mark"), image = el("img");
-image.alt = ""; image.src = plugin.mark_uri; mark.append(image); copy.append(mark);
+const image = el("img"); image.alt = ""; image.src = plugin.mark_uri; mark.append(image);
+} else {
+const { symbol, letters } = connectorMark(plugin.service_id || plugin.name, plugin.ui_kind);
+if (symbol) { mark.dataset.on = "light"; mark.append($(symbol).content.cloneNode(true)); }
+else { mark.classList.add("settings-connector-mark--fallback"); mark.textContent = letters; }
 }
+copy.append(mark);
 }
 copy.append(el("strong", "", plugin.name));
 if (!compact) copy.append(status); else if (state) copy.append(pluginWord(el("span"), state));

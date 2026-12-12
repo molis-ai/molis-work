@@ -36,7 +36,7 @@ export const DIFF_GIT_GROUP = "git-change-set";
  */
 export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
-  name: "Diff",
+  name: "Diff", name_text: { key: "diff.directory.name" },
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

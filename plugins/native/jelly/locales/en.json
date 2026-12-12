@@ -74,6 +74,7 @@
     "jelly.day.tomorrow": "Tomorrow",
     "jelly.day.yesterday": "Yesterday",
     "jelly.detail.back": "Back",
+    "jelly.directory.name": "Jelly",
     "jelly.directory.summary": "A calendar and notes, planned by the day.",
     "jelly.empty.hint": "Click a day to add an event, or ask the Assistant; it uses the same calendar.",
     "jelly.error.action-failed": "That didn’t work. Please try again",

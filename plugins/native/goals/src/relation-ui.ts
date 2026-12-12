@@ -11,8 +11,8 @@ function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
 /** The reasons a relation was drawn and removed, each only when one was given (BP goals relation reason optional). */
 function relationReasons(created: string | null | undefined, removed: string | null | undefined): string {
   const parts = [
-    created?.trim() ? `${uiText("goals.relation-ui.why-was-created")}${escapeHtml(created)}` : "",
-    removed?.trim() ? `${uiText.text("goals.relation-ui.why-was-removed")}${escapeHtml(removed)}` : "",
+    created?.trim() ? uiText("goals.relation-ui.why-was-created", { reason: created }) : "",
+    removed?.trim() ? uiText("goals.relation-ui.why-was-removed", { reason: removed }) : "",
   ].filter(Boolean);
   return parts.length ? `<small class="relation-reason">${parts.join(" · ")}</small>` : "";
 }
@@ -112,7 +112,7 @@ function relationForm(item: GoalsRelationItem, view: GoalsRelationView): { kind:
   }).join("");
   const firstTarget = targets[0]!.goal;
   return { kind: "form", html: `<form class="relation-form" data-relation-form data-live-form="relation-${escapeHtml(item.goal.goal_id)}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-current-goal-name="${escapeHtml(item.goal.title)}" novalidate>
-      <div class="relation-authority"><span>${icon("shield")}</span><p><strong>${uiText("goals.relation-ui.directly-editing-goal-relationships")}</strong><small>${uiText("goals.relation-ui.changes-made-here-take-effect-immediately-recorded-relationship")}<a href="/" data-work-surface-link="inbox">${"Inbox"}</a>${uiText("goals.relation-ui.take-effect-only-after-confirm-them")}</small></p></div>
+      <div class="relation-authority"><span>${icon("shield")}</span><p><strong>${uiText("goals.relation-ui.directly-editing-goal-relationships")}</strong><small>${uiText("goals.relation-ui.changes-made-here-take-effect-immediately-recorded-relationship")} <a href="/" data-work-surface-link="inbox">${uiText("goals.relation-ui.open-inbox")}</a></small></p></div>
       <div class="relation-builder">
         <label><span>${uiText("goals.relation-ui.what-does-relationship-mean")}</span><select name="relation_intent"><option value="needs">${uiText("goals.relation-ui.current-goal-needs-finish-before-can-close")}</option><option value="belongs">${uiText("goals.relation-ui.current-goal-part")}</option><option value="enables">${uiText("goals.relation-ui.needs-current-goal-finish-before-can-close")}</option><option value="contains">${uiText("goals.relation-ui.part-current-goal")}</option><option value="other">${uiText("goals.relation-ui.another-relationship")}</option></select></label>
         <label><span>${uiText("goals.relation-ui.other-goal")}</span><select name="target_goal_id">${targetOptions}</select></label>

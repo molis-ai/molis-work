@@ -16,36 +16,35 @@ const SAMPLE_PICTURE = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xml
 const fill = (text: string, values: Readonly<Record<string, string>>) => text.replace(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);
 
 export function codingBasicsSection(say: Say = t): string {
-  const c = (key: string, values?: Record<string, string | number>) => say(`workbench.catalog-coding-basics.${key}`, values);
   const remove = (name: string) => fill(say("workbench.composer.remove-name"), { name });
-  const chip = renderCommandChip({ name: "review-pr", source: c("command-source"), removeLabel: remove("/review-pr") });
-  const prompt = renderCommandPrompt({ label: c("command-prompt-label"), text: c("command-prompt-text"), open: true });
-  const builtin = renderCommandChip({ name: "init", source: c("command-builtin"), removeLabel: remove("/init") });
+  const chip = renderCommandChip({ name: "review-pr", source: say("workbench.catalog-coding-basics.command-source"), removeLabel: remove("/review-pr") });
+  const prompt = renderCommandPrompt({ label: say("workbench.catalog-coding-basics.command-prompt-label"), text: say("workbench.catalog-coding-basics.command-prompt-text"), open: true });
+  const builtin = renderCommandChip({ name: "init", source: say("workbench.catalog-coding-basics.command-builtin"), removeLabel: remove("/init") });
   const labels = composerLabelsIn(say, say("workbench.common.assistant"), say("workbench.composer.add"));
-  const picture = (key: string, extra: Pick<ComposerStripItem, "state"> & Partial<ComposerStripItem>): ComposerStripItem => ({ key, title: c(`${key}-name`), thumb: SAMPLE_PICTURE, open: c("thumb-open", { name: c(`${key}-name`) }), ...extra });
+  const picture = (key: string, title: string, extra: Pick<ComposerStripItem, "state"> & Partial<ComposerStripItem>): ComposerStripItem => ({ key, title, thumb: SAMPLE_PICTURE, open: say("workbench.catalog-coding-basics.thumb-open", { name: title }), ...extra });
   const pictures = renderComposerStrip(labels, [
-    picture("thumb-1", { state: "attached", meta: c("thumb-1-meta") }),
-    picture("thumb-2", { state: "failed", reason: c("thumb-2-reason") }),
-    picture("thumb-3", { state: "reading" }),
-  ], fill, { pictures: true, label: c("thumbs-label") });
-  const clean = renderCheckLine({ label: c("checks-label"), facts: [
-    { state: "done", text: c("checks-no-new-errors"), source: "tsc" },
-    { state: "done", text: c("checks-formatted", { n: 3 }), source: "gopls" },
+    picture("thumb-1", say("workbench.catalog-coding-basics.thumb-1-name"), { state: "attached", meta: say("workbench.catalog-coding-basics.thumb-1-meta") }),
+    picture("thumb-2", say("workbench.catalog-coding-basics.thumb-2-name"), { state: "failed", reason: say("workbench.catalog-coding-basics.thumb-2-reason") }),
+    picture("thumb-3", say("workbench.catalog-coding-basics.thumb-3-name"), { state: "reading" }),
+  ], fill, { pictures: true, label: say("workbench.catalog-coding-basics.thumbs-label") });
+  const clean = renderCheckLine({ label: say("workbench.catalog-coding-basics.checks-label"), facts: [
+    { state: "done", text: say("workbench.catalog-coding-basics.checks-no-new-errors"), source: "tsc" },
+    { state: "done", text: say("workbench.catalog-coding-basics.checks-formatted", { n: 3 }), source: "gopls" },
   ] });
-  const failing = renderCheckLine({ label: c("checks-label"), facts: [
-    { state: "failed", text: c("checks-new-errors", { n: 2 }), source: "tsc" },
-    { state: "done", text: c("checks-formatted", { n: 1 }), source: "gopls" },
+  const failing = renderCheckLine({ label: say("workbench.catalog-coding-basics.checks-label"), facts: [
+    { state: "failed", text: say("workbench.catalog-coding-basics.checks-new-errors", { n: 2 }), source: "tsc" },
+    { state: "done", text: say("workbench.catalog-coding-basics.checks-formatted", { n: 1 }), source: "gopls" },
   ], errors: [
-    { code: "TS2322", where: c("checks-line", { line: 18 }), text: c("checks-error-1") },
-    { code: "TS2304", where: c("checks-line", { line: 31 }), text: c("checks-error-2") },
+    { code: "TS2322", where: say("workbench.catalog-coding-basics.checks-line", { line: 18 }), text: say("workbench.catalog-coding-basics.checks-error-1") },
+    { code: "TS2304", where: say("workbench.catalog-coding-basics.checks-line", { line: 31 }), text: say("workbench.catalog-coding-basics.checks-error-2") },
   ] });
-  const unchecked = renderCheckLine({ label: c("checks-label"), facts: [
-    { state: "idle", text: c("checks-not-checked") },
-    { state: "failed", text: c("checks-format-failed"), source: "rustfmt.toml" },
+  const unchecked = renderCheckLine({ label: say("workbench.catalog-coding-basics.checks-label"), facts: [
+    { state: "idle", text: say("workbench.catalog-coding-basics.checks-not-checked") },
+    { state: "failed", text: say("workbench.catalog-coding-basics.checks-format-failed"), source: "rustfmt.toml" },
   ] });
-  return section("coding-basics", c("section-title"), `<div class="mw-catalog__specimens">
-    ${mark("command-chip", specimen(c("specimen-command"), chip + prompt + builtin))}
-    ${mark("composer-pictures", specimen(c("specimen-thumbs"), pictures))}
-    ${mark("check-line", specimen(c("specimen-checks"), clean + failing + unchecked))}
+  return section("coding-basics", say("workbench.catalog-coding-basics.section-title"), `<div class="mw-catalog__specimens">
+    ${mark("command-chip", specimen(say("workbench.catalog-coding-basics.specimen-command"), chip + prompt + builtin))}
+    ${mark("composer-pictures", specimen(say("workbench.catalog-coding-basics.specimen-thumbs"), pictures))}
+    ${mark("check-line", specimen(say("workbench.catalog-coding-basics.specimen-checks"), clean + failing + unchecked))}
   </div>`);
 }

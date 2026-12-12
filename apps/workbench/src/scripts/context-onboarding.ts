@@ -786,7 +786,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     if(b.dataset.cite){const ref=journey.summary.references.find(r=>r.label===b.dataset.cite);if(!ref)return;opener=b;
       // The text is staged on the Host, not in the journey; a long one shows its beginning here and is whole in Pages after adoption.
       let read;try{read=await api(endpoint('text/'+ref.text.sha256));}catch(err){error=keepFailure(err);render();return;}
-      const shown=esc(read.text)+(read.chars>read.text.length?'<p class="cx-source-meta">'+esc(globalThis.t.text("workbench.context-onboarding.showing-first-shown-chars-characters-read-all-pages",{shown:read.text.length,chars:read.chars}))+'</p>':'');
+      const shown=esc(read.text)+(read.chars>read.text.length?'<p class="cx-source-meta">'+esc(globalThis.t.text("workbench.context-onboarding.showing-first-shown-of-chars",{shown:read.text.length,chars:read.chars}))+'</p>':'');
       dialog.innerHTML='<h2 id="cx-dialog-title">'+esc(ref.title)+'</h2><div class="cx-source-meta">'+esc(globalThis.t.text("workbench.context-onboarding.path-version-version",{path:ref.path,version:ref.version}))+'</div><div class="cx-source-body">'+shown+'</div><div class="cx-actions">'+btn({variant:'secondary',size:'md',label:globalThis.t.text("common.control.close"),attrs:{'data-close':true}})+'</div>';dialog.showModal();return;}
     if(b.dataset.authorize||b.dataset.forget||b.dataset.refresh||b.dataset.skip||b.dataset.range||b.dataset.add){
       busy=true;error='';render();

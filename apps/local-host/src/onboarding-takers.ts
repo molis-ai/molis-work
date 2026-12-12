@@ -3,6 +3,7 @@ import type { OnboardingCodeRootTake, OnboardingDocumentsInput, OnboardingDocume
   OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { pluginSurface } from "./plugin-registry.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 /** What onboarding hands a plugin (contract-design §2.5). */
 export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
@@ -19,7 +20,7 @@ export interface OnboardingTaker<K extends OnboardingMaterialKind = OnboardingMa
   readonly plugin_id: string;
   /** The workbench surface for the link to the result. */
   readonly surface: string;
-  /** The Manifest's name, as the plugin market lists it. */
+  /** The plugin's name for the page (`pluginDisplayName`): a built-in's in the current language, otherwise the Manifest's `name`. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
   readonly take: OnboardingTakes[K];
@@ -51,7 +52,7 @@ export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, proj
     const material = intakeMaterial(action.action.intake, "drafts"),
       get = material && own<DraftActions["get"]>(material.get), keep = material && own<DraftActions["keep"]>(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
+    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: pluginDisplayName(manifest), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

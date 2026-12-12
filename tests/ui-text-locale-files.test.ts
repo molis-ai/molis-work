@@ -465,7 +465,7 @@ test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, 
 test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all declared languages and nested workbench sub-packs", () => {
   // A language file names only its owner; the prefix its keys start with is its Manifest's (a platform owner's is its own name).
   const pack = (owner: string, locale: string, messages: Record<string, string>) =>
-    JSON.stringify({ format_version: 1, owner, locale, messages });
+    JSON.stringify({ owner, locale, messages });
   const registry = "packages/design-system/resources/registry.json";
   const baseFiles: Record<string, string> = {
     [registry]: JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/wb", path: "resources/locales" }] }),
@@ -482,9 +482,6 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
     "apps/workbench/resources/locales/zh.json": pack("workbench", "zh", { "workbench.shell.ok": "好" }),
     "apps/workbench/resources/locales/en.json": pack("workbench", "en", { "workbench.shell.ok": "OK" }),
     "apps/workbench/resources/locales/ja.json": pack("workbench", "ja", { "workbench.shell.ok": "OK" }),
-    "apps/workbench/resources/locales/scene/zh.json": pack("workbench", "zh", { "workbench.scene.wait": "等待" }),
-    "apps/workbench/resources/locales/scene/en.json": pack("workbench", "en", { "workbench.scene.wait": "Waiting" }),
-    "apps/workbench/resources/locales/scene/ja.json": pack("workbench", "ja", { "workbench.scene.wait": "待機中" }),
     "apps/workbench/resources/locales/catalog/zh.json": pack("workbench", "zh", { "workbench.catalog-board.title": "标题 {n}" }),
     "apps/workbench/resources/locales/catalog/en.json": pack("workbench", "en", { "workbench.catalog-board.title": "Title {n}" }),
     "apps/workbench/resources/locales/catalog/ja.json": pack("workbench", "ja", { "workbench.catalog-board.title": "タイトル {n}" }),
@@ -498,7 +495,7 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
   };
   const scan = (files: Record<string, string>) => scanTree({ files: Object.keys(files), read: file => files[file] ?? null });
 
-  // Clean trilingual + bilingual (shelf-like) + nested scene/catalog sub-packs pass with 0 problems.
+  // Clean trilingual + bilingual (shelf-like) + nested catalog sub-pack pass with 0 problems.
   assert.deepEqual(scan(baseFiles).problems, []);
 
   // Missing key in plugin ja.json fails.

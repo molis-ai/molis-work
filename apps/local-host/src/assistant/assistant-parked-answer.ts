@@ -44,4 +44,4 @@ export async function roundAfterParkedAnswer(start: () => Promise<unknown>, look
  * already in the page's language, so the words around it are too (QA-001); the action is projected with the current view.
  */
 export const afterParkedAnswer = (refused: string | undefined, view: AssistantWorkView): AssistantWorkView =>
-  refused ? { ...view, problem: { message: `${uiText.text("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start")}${refused}`, action: uiText.text("workbench.assistant-parked-answer.continue") } } : view;
+  refused ? { ...view, problem: { message: uiText.text("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: refused }), action: uiText.text("workbench.assistant-parked-answer.continue") } } : view;

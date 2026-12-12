@@ -55,6 +55,7 @@
       }
     },
     "work-brief.delta.title": "更新完了",
+    "work-brief.directory.name": "Work Brief",
     "work-brief.directory.summary": "プロジェクトの現状・対応待ち・次の一手を、すべての文の根拠付きで把握できます。",
     "work-brief.empty.ask": "アシスタントにブリーフを書いてもらう",
     "work-brief.empty.body": "「ソースを読み取る」は各プラグインの現在状態を読むだけで、モデルは呼び出しません。まとめの文章はアシスタントが根拠に沿って書きます。",

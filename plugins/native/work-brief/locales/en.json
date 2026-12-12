@@ -56,6 +56,7 @@
       }
     },
     "work-brief.delta.title": "Refreshed",
+    "work-brief.directory.name": "Work Brief",
     "work-brief.directory.summary": "How the project stands, what needs you, and what to do next — every sentence traceable to its source.",
     "work-brief.empty.ask": "Ask the assistant to write it",
     "work-brief.empty.body": "“Read the sources” only reads how each plugin stands now without calling a model; the assistant writes the conclusions from them.",

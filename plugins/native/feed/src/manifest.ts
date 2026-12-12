@@ -26,7 +26,7 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
 export const feedManifest: PluginManifest = {
   prompts: feedPrompts,
   plugin_uuid: FEED_PLUGIN_ID,
-  name: "Feed",
+  name: "Feed", name_text: { key: "feed.directory.name" },
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

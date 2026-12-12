@@ -128,6 +128,8 @@ test("RAC-2713 four changed kinds and one unchanged kind in this group are carri
     assert.equal(actionHttpStatus(error), status, reason);
     const wire = JSON.parse(formatMcpToolError(error)) as Record<string, unknown>;
     assert.deepEqual(Object.keys(wire).sort(), ["code", "error"], `${reason}: the MCP wire carries code and message, not kind`);
+    const worded = JSON.parse(formatMcpToolError(error, "call-1", "words from the dictionary")) as Record<string, unknown>;
+    assert.deepEqual(worded, { ...wire, error: "words from the dictionary", call_id: "call-1" }, `${reason}: the Host's words stand in for the developer's message`);
   }
   const controller = new AbortController();
   controller.abort(mcpErrors.context_changed("The MCP caller changed"));

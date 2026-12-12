@@ -21,6 +21,7 @@ class StandInCdp {
   readonly sent: Sent[] = [];
   readonly refused: string[] = [];
   casting: { maxWidth: unknown; maxHeight: unknown } | null = null;
+  selection = "";
   private pending = 0;
   get closed(): boolean {
     return false;
@@ -46,6 +47,8 @@ class StandInCdp {
           return { targetId: "target-1" };
         case "Target.attachToTarget":
           return { sessionId: "session-1" };
+        case "Runtime.evaluate":
+          return { result: { value: this.selection } };
         case "Page.startScreencast":
           if (this.casting) {
             this.refused.push(method);
@@ -88,6 +91,15 @@ class StandInHost extends BrowserHost {
 }
 
 const listener = () => ({ state: () => undefined, frame: () => undefined });
+
+test("decision 91: copying a long browser selection keeps the entire CDP result", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-browser-selection-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const cdp = new StandInCdp(), page = new StandInHost(home, cdp).page("project-1");
+  cdp.selection = "  " + "一行 🙂\r\n".repeat(30_000) + "末尾\n";
+  assert.ok(cdp.selection.length > 200_000);
+  assert.equal(await page.selectedText(), cdp.selection);
+});
 
 test("BL-side-browser-stale-frame-after-resize: two panels attaching at once start one screencast, and a resize restarts it at the new size", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-browser-page-screencast-"));

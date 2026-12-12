@@ -324,6 +324,7 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
   if (unknown.length) problems.push(`连接服务 ${id} 的 mcp 接入方式不认这些字段：${unknown.join("、")}`);
   let endpoint: URL | undefined;
   try { endpoint = typeof method.endpoint === "string" && method.endpoint.length <= 4096 ? new URL(method.endpoint) : undefined; } catch { endpoint = undefined; }
+  // 词表：守 C-02；命中只拒绝凭据型查询参数，从不放行。
   if (!endpoint || endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
     [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/iu.test(key))) {
     problems.push(`连接服务 ${id} 的 mcp.endpoint 必须是无凭据的 HTTPS 地址`);

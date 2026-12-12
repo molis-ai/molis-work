@@ -52,8 +52,9 @@ test("conversations in one project see each other on the project board: overlaps
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const sessionA = await adapter.createSession({ ...owner, directory, title: "新编码会话" });
     const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });
+    const title = "「格式」改标签结构";
     // A was created under a placeholder name; the person sees it by the name given with its round.
-    const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 " + Array.from({ length: 64 }, (_, i) => "src/part" + i + ".ts").join(" ") + " src/label.ts 该怎么改格式", session_title: "改标签格式" } as never, authority);
+    const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 " + Array.from({ length: 64 }, (_, i) => "src/part" + i + ".ts").join(" ") + " src/label.ts 该怎么改格式", session_title: title } as never, authority);
     const board = adapter.projectBoard!;
     for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
       if (Date.now() > deadline) throw new Error("A never listed " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
@@ -61,7 +62,7 @@ test("conversations in one project see each other on the project board: overlaps
     // Before B starts: A is under way in the same directory and names the same file.
     const probe = await board.read("b", { session_id: sessionB.session_id, directory: root, text: "B_TASK 给 src/label.ts 加前缀" });
     assert.deepEqual(probe.overlaps.map(overlap => [overlap.conversation.session_id, overlap.conversation.title, overlap.conversation.state, overlap.paths]),
-      [[sessionA.session_id, "改标签格式", "running", ["src/label.ts"]]]);
+      [[sessionA.session_id, title, "running", ["src/label.ts"]]]);
     assert.equal((await board.read("b", { session_id: sessionB.session_id, directory: join(root, "elsewhere"), text: "src/label.ts" })).overlaps.length, 0, "another directory is not the same work");
     // The person has B wait for A, which is running a plain round: B's conversation waits on A's.
     const waiting = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等一等", after: sessionA.session_id }, "user");
@@ -70,7 +71,7 @@ test("conversations in one project see each other on the project board: overlaps
     // B is parked on A's cell of the project board in the SDK, by the App.
     const parked = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!.wait!;
     assert.deepEqual([parked.by, parked.state, parked.wait_id, parked.conditions.map(one => [one.kind, one.label])],
-      ["app", "waiting", waiting.wait_id, [["node", "改标签格式那一步"]]]);
+      ["app", "waiting", waiting.wait_id, [["node", `${title}那一步`]]]);
     // The person starts B anyway: it takes over its waiting cell and the wait is dropped.
     const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 给 src/label.ts 加前缀", queued_wait_id: waiting.wait_id } as never, authority);
     let reviewed = false;
@@ -81,7 +82,7 @@ test("conversations in one project see each other on the project board: overlaps
       for (const review of queue.list("b", "pending")) {
         if (review.document.kind === "text-edit") {
           // The card names the other conversation working on the same file.
-          assert.deepEqual(review.document.concurrent, ["会话「改标签格式」（进行中）"]);
+          assert.deepEqual(review.document.concurrent, [`会话「${title}」（进行中）`]);
           reviewed = true;
         }
         await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
@@ -90,9 +91,9 @@ test("conversations in one project see each other on the project board: overlaps
     }
     assert.ok(reviewed, "B's write was reviewed");
     // B's round is told where its project's board is and reads A there; the board is not in its prompt.
-    assert.doesNotMatch(bOpening, /改标签格式/, "the project board is read, not put into the prompt");
+    assert.ok(!bOpening.includes(title), "the project board is read, not put into the prompt");
     assert.doesNotMatch(bRead, /TOOL_(DENIED|HOOK)|只能读取或回报本轮确认计划/);
-    assert.match(bRead, /改标签格式/);
+    assert.ok(bRead.includes(title));
     const itemB = (await board.read("b")).items.find(item => item.session_id === sessionB.session_id)!;
     assert.equal(itemB.state, "idle"); assert.equal(itemB.waits_for, undefined, "started anyway: the wait was dropped");
     assert.deepEqual(itemB.paths, ["src/label.ts"]);
@@ -104,7 +105,7 @@ test("conversations in one project see each other on the project board: overlaps
     for (const deadline = Date.now() + 10_000; (await board.read("b")).items.some(item => item.state !== "idle");) {
       if (Date.now() > deadline) throw new Error("A never ended " + JSON.stringify((await board.read("b")).items)); await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual((await board.read("b")).items.map(item => [item.title, item.state]).sort(), [["改标签格式", "idle"], ["标签加前缀", "idle"]]);
+    assert.deepEqual((await board.read("b")).items.map(item => [item.title, item.state]).sort(), [[title, "idle"], ["标签加前缀", "idle"]].sort());
     assert.deepEqual(await readyWithin(adapter.collaboration!, "b", 0), [], "A ending starts nothing more");
     void (a.ref as AgentRunRef);
   } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }

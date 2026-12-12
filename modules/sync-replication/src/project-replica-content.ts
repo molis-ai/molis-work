@@ -25,7 +25,7 @@ export function receiveProjectSections(value:unknown,definitions:readonly Projec
  const named=['format','spaceId','project','facts',...required],wire=splitFields(value,named,refuse.invalid);
  if(named.some(field=>!Object.hasOwn(wire.fields,field)))refuse.invalid();
  const project=splitFields(wire.fields.project,['id','title'],refuse.invalid),title=project.fields.title;
- if(wire.fields.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.fields.spaceId!==context.spaceId||project.fields.id!==context.projectId||typeof title!=='string'||!title.trim()||title.length>120)refuse.mismatch();
+ if(wire.fields.format!==PROJECT_SECTIONS_INLINE_ENCODING.format||wire.fields.spaceId!==context.spaceId||project.fields.id!==context.projectId||typeof title!=='string'||!title.trim())refuse.mismatch();
  const facts=splitFields(wire.fields.facts,definitions.map(d=>d.id),refuse.invalid);
  const parts:Record<string,ProjectReplicaRows>={},kept:Record<string,ProjectReplicaExtras>={};
  for(const d of definitions){

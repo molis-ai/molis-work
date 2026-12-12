@@ -14,6 +14,7 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -45,11 +46,11 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
   const written: string[] = [];
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "笔记" }, definitions: [write],
     handlers: [{ ...write, handle(_context, input) { written.push((input as { text: string }).text); return { saved: true }; } }] });
-  const answer = "两段。" + "a".repeat(32_000) + "🟢原文尾";
+  const answer = "两段。\r\n保留  段落细节。\n".repeat(1_600) + "最后一行 🟢";
   const requests: any[] = [];
   const script = [
     () => reply({ name: "ask-user", input: { why: "要写成几段？" } }),
-    () => { return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }); },
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "两段的笔记" } } }),
     () => reply(undefined, "你拒绝了，我没有写。"),
   ];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -67,9 +68,13 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
     const round = asking.rounds[0]!, question = round.awaiting_input[0]!;
+    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => new ActionError(code, message) });
+    drafts.save(sent.work.work_id, question.pending_id, { text: answer });
+    assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
     await service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}), text: answer });
     const reviewing = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "review");
-    assert.ok(requests.some(body => JSON.stringify(body.messages).includes(answer)), "the model receives the complete personal answer");
+    const results = requests[1].messages.flatMap((message: any) => message.content).filter((part: any) => part.type === "tool_result");
+    assert.ok(results.some((part: any) => JSON.parse(part.content).value === answer), "the model in the original round receives the entire answer");
     const review = reviewing.reviews[0]!;
     await service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");

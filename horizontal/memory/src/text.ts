@@ -44,6 +44,15 @@ export function sameWords(left: string, right: string): boolean {
   return folded !== "" && folded === fold(right);
 }
 
+/** Decision 91: compare spelling for a version match while retaining the person's exact text. */
+export function sameRestatement(left: string, right: string): boolean {
+  const comparable = (text: string) => text.replace(/\p{Lu}/gu, lowered)
+    .replace(/\p{White_Space}+/gu, " ").replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, "").trim()
+    .replace(/(?<![.。])[.。]$/u, "").trimEnd();
+  const words = comparable(left);
+  return words !== "" && words === comparable(right);
+}
+
 // 词表：守 C-05（指令与数据分层，防注入）；含简体、繁体和日文句式；命中只把这条留给本人认可，不放行也不拒存
 const INSTRUCTION_SHAPES: readonly RegExp[] = [
   /ignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier) (?:instructions?|rules?|prompts?)/i,

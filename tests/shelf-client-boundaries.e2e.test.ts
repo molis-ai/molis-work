@@ -179,6 +179,21 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
   });
 });
 
+test("Decision 91: Shelf pastes a plain-text note that starts with File:", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  const note = "File: review notes\n\n  Keep this indentation and the ending.";
+  await evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${JSON.stringify(note)});
+    document.querySelector('[data-shelf=workbench]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Keep this indentation and the ending.')");
+  const snapshot = await shelf.snapshot();
+  assert.equal(snapshot.clipboard[0]?.body, note);
+  assert.equal(shelf.readFile(snapshot.materials[0]!.item_id).bytes.toString("utf8"), note);
+});
+
 test("W2-18-SHELF-OPEN-01: a selected clipboard ID opens its body on the mounted page and after remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;
@@ -234,6 +249,20 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
   await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('UNSAVED_BROWSER_DRAFT')");
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
+});
+
+test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, requests, evaluate, waitFor } = browser;
+  const text = "Edit buffer example\n" + "\t".repeat(1_500_000);
+  const item = await shelf.admit({ filename: "large-edit.txt", bytes: Buffer.from(text), mime: "text/plain" });
+  await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(item.item_id)}]}}))`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Edit buffer example')");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('JSON')");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), false);
+  assert.ok(!requests.some(request => request === `POST /api/platform/shelf/items/${item.item_id}/edit`));
+  assert.ok(shelf.readFile(item.item_id).bytes.toString("utf8") === text);
 });
 
 // W2'-2 moved admission out of the page (Images calls `shelf.items.admit`), so the window event this guarded is gone; the

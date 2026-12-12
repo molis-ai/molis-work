@@ -23,8 +23,8 @@ function validatedGraph(value:unknown):KnowledgeGraph {
  for(const rows of Object.values(graph))requireCognia(Array.isArray(rows)&&rows.length<=100000,'知识同步清单无效');
  const g=value as KnowledgeGraph;unique(g.domains,d=>d.id);unique(g.domains,d=>d.name);unique(g.sources,s=>s.id);unique(g.materials,m=>m.id);unique(g.versions,v=>JSON.stringify([v.material?.id,v.material?.revision]));unique(g.drafts,d=>d.draft?.id);
  const domains=new Set(g.domains.map(d=>d.id)),sources=new Set(g.sources.map(s=>s.id));
- for(const d of g.domains){const row=syncObject(d);exact(row,['id','name']);requireCognia(id(d.id)&&text(d.name,120)&&!!d.name.trim(),'知识领域无效');}
- for(const s of g.sources){const row=syncObject(s);exact(row,['id','name','kind','locator','domain_id']);requireCognia(id(s.id)&&text(s.name,200)&&['obsidian','llm-wiki','markdown'].includes(s.kind)&&['upload','manual','knowledge'].includes(s.locator)&&(s.domain_id===null||domains.has(s.domain_id)),'知识来源无效或含本机目录');}
+ for(const d of g.domains){const row=syncObject(d);exact(row,['id','name']);requireCognia(id(d.id)&&typeof d.name==='string'&&!!d.name.trim(),'知识领域无效');}
+ for(const s of g.sources){const row=syncObject(s);exact(row,['id','name','kind','locator','domain_id']);requireCognia(id(s.id)&&typeof s.name==='string'&&!!s.name.trim()&&['obsidian','llm-wiki','markdown'].includes(s.kind)&&['upload','manual','knowledge'].includes(s.locator)&&(s.domain_id===null||domains.has(s.domain_id)),'知识来源无效或含本机目录');}
  const versions=new Map<string,Material>();
  for(const version of g.versions){exact(syncObject(version),['material','data']);const m=material(version.material),decoded=decodeFile({path:m.path,data:version.data});
   requireCognia(decoded.bytes.length===m.bytes&&contentHash(decoded.bytes)===m.hash&&decoded.body===m.body&&decoded.mime===m.mime,'知识历史原件与正文不一致');versions.set(JSON.stringify([m.id,m.revision]),m);
@@ -33,7 +33,7 @@ function validatedGraph(value:unknown):KnowledgeGraph {
  for(const m of g.materials){material(m);const fixed=versions.get(JSON.stringify([m.id,m.revision]));requireCognia(fixed&&JSON.stringify(fixed)===JSON.stringify(m)&&sources.has(m.source_id)&&(m.domain_id===null||domains.has(m.domain_id)),'知识当前材料缺少固定版本或来源');}
  for(const entry of g.drafts){exact(syncObject(entry),['draft','archived']);const d=syncObject(entry.draft);
   const fields=['id','title','body','domain_id','references','mode','saved_id','created_at',...(d.earlier_ids===undefined?[]:['earlier_ids']),...(d.uncited===undefined?[]:['uncited'])];exact(d,fields);
-  requireCognia([0,1].includes(entry.archived)&&id(d.id)&&text(d.title,500)&&typeof d.body==='string'&&stamp(d.created_at)&&['synthesize','query'].includes(String(d.mode))&&(d.domain_id===null||domains.has(String(d.domain_id)))&&(d.saved_id===null||id(d.saved_id))&&(d.earlier_ids===undefined||Array.isArray(d.earlier_ids)&&d.earlier_ids.every(id))&&(d.uncited===undefined||d.uncited===true)&&Array.isArray(d.references)&&d.references.length<=5,'知识草稿无效');
+  requireCognia([0,1].includes(entry.archived)&&id(d.id)&&typeof d.title==='string'&&typeof d.body==='string'&&stamp(d.created_at)&&['synthesize','query'].includes(String(d.mode))&&(d.domain_id===null||domains.has(String(d.domain_id)))&&(d.saved_id===null||id(d.saved_id))&&(d.earlier_ids===undefined||Array.isArray(d.earlier_ids)&&d.earlier_ids.every(id))&&(d.uncited===undefined||d.uncited===true)&&Array.isArray(d.references)&&d.references.length<=5,'知识草稿无效');
   unique(entry.draft.references,r=>r.label);
   for(const reference of entry.draft.references){exact(syncObject(reference),['label','material_id','revision','title','path','body']);const fixed=versions.get(JSON.stringify([reference.material_id,reference.revision]));requireCognia(/^S[1-5]$/.test(reference.label)&&fixed&&reference.title===fixed.title&&reference.path===fixed.path&&reference.body===fixed.body,'知识草稿缺少准确的固定来源');}
  }

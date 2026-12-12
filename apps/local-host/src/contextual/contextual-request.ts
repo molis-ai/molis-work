@@ -105,6 +105,7 @@ export function readJudgeRequest(body: Record<string, unknown>, ownerOf?: (kind:
     focus: {
       context_id: readString(focus.context_id, "focus.context_id"), plugin_id: readString(focus.plugin_id, "focus.plugin_id"),
       activity: activity as SurfaceActivity, granularity: granularity as SurfaceFocus["granularity"], object: readRef(focus.object, "focus.object"), targets,
+      ...(focus.selection_text !== undefined ? { selection_text: readString(focus.selection_text, "focus.selection_text").trim() } : {}),
       ...(surroundings ? { surroundings } : {}),
       ...(focus.unsaved === true ? { unsaved: true } : {}),
       ...(owner && ownerPlugin && typeof owner.kind === "string" && typeof owner.id === "string" && typeof owner.title === "string"

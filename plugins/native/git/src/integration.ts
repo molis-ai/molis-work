@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { constants as bufferLimits } from "node:buffer";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { PluginVcsClient, PluginVcsDirectory, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginVcsClient, PluginVcsDirectory, PluginVcsScratch, PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { hasConflictBlock } from "./conflict-blocks.js";
 import { currentBranch } from "./repository.js";
@@ -8,13 +9,12 @@ import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { uncertainGitResult, wasNotDispatched } from "./operations.js";
 import type { GitFileMode, WriterIntegrationFile, WriterIntegrationView } from "./types.js";
-import { folder, optionalGit, runFailure, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
+import { folder, gitRunFailed, optionalGit, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
 import { createGitWorktreePort } from "./worktrees.js";
 
 interface Side { text: string | null; mode: GitFileMode | null; fingerprint?: string | null }
 /** The output the result comes back to, and the finished run whose frozen place it comes from (resolved by the platform). */
 export interface WriterIntegrationSelection { workspace_id: string; source_run: PluginVcsSourceRun }
-const LIMIT = 256 * 1024;
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const same = (a: Side, b: Side) => a.text === b.text && a.mode === b.mode;
 
@@ -27,14 +27,13 @@ async function rawTextAllowed(vcs: PluginVcsClient, directory: PluginVcsDirector
   const value = (await optionalGit(vcs, directory, ["config", "--get", "core.autocrlf"], 1))?.trim() ?? "false";
   if (!["false", ""].includes(value)) throw gitRefusal("git.error.integration-eol");
 }
-async function treeSide(vcs: PluginVcsClient, directory: PluginVcsDirectory, base: string, name: string): Promise<Side> {
+async function treeSide(vcs: PluginVcsClient, directory: PluginVcsDirectory, base: string, name: string, scratch: PluginVcsScratch, blob: string): Promise<Side> {
   const records = (await runGit(vcs, directory, ["ls-tree", "-z", "--end-of-options", base, "--", name])).split("\0").filter(Boolean);
   if (!records.length) return { text: null, mode: null };
   const match = /^(100644|100755) blob ([a-f0-9]+)\t/.exec(records[0]!);
   if (records.length !== 1 || !match) throw gitRefusal("git.error.integration-base-not-file");
-  const size = Number(await runGit(vcs, directory, ["cat-file", "-s", "--end-of-options", match[2]!]));
-  if (!Number.isSafeInteger(size) || size > LIMIT) throw gitRefusal("git.error.integration-base-too-large");
-  const text = await runGit(vcs, directory, ["cat-file", "blob", "--end-of-options", match[2]!]);
+  await runGit(vcs, directory, ["cat-file", "blob", "--end-of-options", match[2]!], { stdout_to: { scratch_id: scratch.scratch_id, name: blob } });
+  const text = await scratch.read(blob);
   if (text.includes("\0")) throw gitRefusal("git.error.integration-binary");
   return { text, mode: match[1] as GitFileMode };
 }
@@ -42,15 +41,15 @@ async function treeSide(vcs: PluginVcsClient, directory: PluginVcsDirectory, bas
 async function outputSide(context: GitReadContext, workspaceId: string, segments: string[]): Promise<Side> {
   const file = await context.files({ workspace_id: workspaceId, path: segments, kind: "text" });
   if (file.outcome === "missing") return { text: null, mode: null, fingerprint: null };
-  if (file.outcome !== "text" || !file.mode) throw gitRefusal(file.outcome === "too-large" ? "git.error.integration-too-large"
-    : file.outcome === "binary" ? "git.error.integration-binary" : "git.error.integration-unreadable");
+  if (file.outcome === "too-large") throw gitRefusal("git.error.integration-too-large", { limit: file.limit });
+  if (file.outcome !== "text" || !file.mode) throw gitRefusal(file.outcome === "binary" ? "git.error.integration-binary" : "git.error.integration-unreadable");
   return { text: file.text, mode: file.mode, fingerprint: file.fingerprint };
 }
 /** The child's file through the platform's read of the run's frozen place; a deleted one has no text. */
 async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segments: string[], deleted: boolean): Promise<Side> {
   if (deleted) return { text: null, mode: null };
-  const file = await vcs.readFile({ directory: source, path: segments.join("/") });
-  if (Buffer.byteLength(file.text) > LIMIT) throw gitRefusal("git.error.integration-too-large");
+  // A merge needs the whole side. A UTF-8 string can take up to three bytes per UTF-16 code unit.
+  const file = await vcs.readFile({ directory: source, path: segments.join("/"), max_bytes: bufferLimits.MAX_STRING_LENGTH * 3 });
   return { text: file.text, mode: file.mode };
 }
 
@@ -60,21 +59,20 @@ async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segm
  * would silently drop a shared closing brace. The three sides are written in this call's scratch area, never in a folder.
  */
 // The conflict labels are written into the person's file, so they are neutral names, the same in every language.
-async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current: string, base: string, other: string): Promise<{ text: string; clean: boolean; conflicts: number }> {
-  const scratch = await vcs.scratch();
+async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current: string, base: string, other: string,
+  scratch: PluginVcsScratch, output: string): Promise<{ text: string; clean: boolean; conflicts: number }> {
   await scratch.write("current", current);
   await scratch.write("base", base);
   await scratch.write("other", other);
-  try {
-    const out = await runGit(vcs, folder(workspaceId), ["merge-file", "-p", "--diff3", "-L", "workspace", "-L", "base", "-L", "subtask",
-      scratchArgument(scratch, "current"), scratchArgument(scratch, "base"), scratchArgument(scratch, "other")]);
-    return { text: out, clean: true, conflicts: 0 };
-  } catch (error) {
-    // merge-file exits with the number of conflicts and still prints the marked result.
-    const run = runFailure(error);
-    if (run && run.exit_code > 0 && run.exit_code < 128 && run.stdout) return { text: run.stdout, clean: false, conflicts: run.exit_code };
-    throw error;
-  }
+  const result = await vcs.run({ program: "git", directory: folder(workspaceId),
+    args: ["merge-file", "-p", "--diff3", "-L", "workspace", "-L", "base", "-L", "subtask",
+      scratchArgument(scratch, "current"), scratchArgument(scratch, "base"), scratchArgument(scratch, "other")],
+    stdout_to: { scratch_id: scratch.scratch_id, name: output } });
+  // merge-file exits with the number of conflicts and still prints the marked result.
+  if (result.exit_code < 0 || result.exit_code >= 128) throw gitRunFailed(result);
+  const text = await scratch.read(output);
+  if (!text && result.exit_code !== 0) throw gitRunFailed(result);
+  return { text, clean: result.exit_code === 0, conflicts: result.exit_code };
 }
 
 /** A live read, not a historical child-run artifact. No write occurs here. */
@@ -85,8 +83,8 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
   const targetPath = (await runGit(vcs, parent, ["rev-parse", "--show-toplevel"])).trimEnd();
   const head = (await runGit(vcs, parent, ["rev-parse", "--verify", "--end-of-options", "HEAD"])).trim(), parentBranch = await currentBranch(vcs, parentId);
   const changes = await port.changes(tree, source);
-  if (changes.length > 1000) throw gitRefusal("git.error.integration-too-many");
   const files: WriterIntegrationFile[] = [];
+  let scratch: PluginVcsScratch | undefined;
   for (const change of changes) {
     const file: WriterIntegrationFile = { path: change.path, target: change.target, selectable: false };
     try {
@@ -94,7 +92,9 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
       if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("git.error.integration-git-metadata");
       await rawTextAllowed(vcs, parent, name);
       await rawTextAllowed(vcs, source, name);
-      const base = await treeSide(vcs, source, tree.base_commit, name), before = await outputSide(context, parentId, segments), after = await sourceSide(vcs, source, segments, change.target === "deleted");
+      const area = scratch ??= await vcs.scratch();
+      const base = await treeSide(vcs, source, tree.base_commit, name, area, `blob-${files.length}`);
+      const before = await outputSide(context, parentId, segments), after = await sourceSide(vcs, source, segments, change.target === "deleted");
       file.before_text = before.text;
       file.after_text = after.text;
       file.before_mode = before.mode;
@@ -110,7 +110,7 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
         // Both sides changed this path since the child started. Plain text gets a three-way merge a person can finish; it is never
         // selectable as-is, so the child's version can't silently overwrite the main workspace's change.
         if (before.text !== null && after.text !== null && before.mode === after.mode) {
-          const merged = await mergeThreeWay(vcs, parentId, before.text, base.text ?? "", after.text);
+          const merged = await mergeThreeWay(vcs, parentId, before.text, base.text ?? "", after.text, area, `merge-${files.length}`);
           file.conflict = { base_text: base.text, merged_text: merged.text, clean: merged.clean, markers: merged.conflicts };
           file.revision = fingerprint([tree, head, parentBranch, targetPath, segments, base, before, after, index, "three-way"]);
           throw merged.clean ? gitRefusal("git.error.integration-merge-clean") : gitRefusal("git.error.integration-merge-conflicts", { count: merged.conflicts });
@@ -141,7 +141,7 @@ export function integrationDocument(view: WriterIntegrationView, files: readonly
  */
 export async function prepareWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection & { files: readonly { path: readonly string[]; revision: string; resolution?: string }[] }) {
   selection = structuredClone(selection);
-  if (!Array.isArray(selection.files) || !selection.files.length || selection.files.length > 1000) throw gitRefusal("git.error.integration-select");
+  if (!Array.isArray(selection.files) || !selection.files.length) throw gitRefusal("git.error.integration-select");
   const names = selection.files.map(f => parseFilePath(f.path).join("/"));
   if (new Set(names).size !== names.length) throw gitRefusal("git.error.integration-duplicate");
   const read = async (client: PluginVcsClient = context.vcs) => {
@@ -151,7 +151,7 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
       if (selected.resolution !== undefined) {
         // A person's resolution of a conflict: bound to the exact three sides they merged, reviewed as the text to write.
         if (!file?.conflict || !selected.revision || file.revision !== selected.revision) throw gitChanged("git.error.integration-merge-stale");
-        if (typeof selected.resolution !== "string" || Buffer.byteLength(selected.resolution) > LIMIT) throw gitRefusal("git.error.integration-merge-too-large");
+        if (typeof selected.resolution !== "string") throw gitRefusal("git.error.integration-select");
         if (hasConflictBlock(selected.resolution)) throw gitRefusal("git.error.integration-merge-markers");
         if (selected.resolution === file.before_text) throw gitRefusal("git.error.integration-merge-same");
         return { ...file, after_text: selected.resolution, after_mode: file.before_mode ?? file.after_mode };
@@ -162,7 +162,6 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
     return { view, files };
   };
   const prepared = await read();
-  if (prepared.files.reduce((bytes, file) => bytes + Buffer.byteLength(file.after_text ?? ""), 0) > 2 * 1024 * 1024) throw gitRefusal("git.error.integration-selection-too-large");
   const check = async (client?: PluginVcsClient) => { await read(client); };
   return { view: prepared.view, files: prepared.files, document: integrationDocument(prepared.view, prepared.files), check: (client?: PluginVcsClient) => check(client), async execute(writer: PluginVcsWriteClient) {
     await check(writer);

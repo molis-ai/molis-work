@@ -248,11 +248,13 @@ test("W5-01-PAGES-03 Pages on the Runtime: only the two import routes accept bod
     const ordinary = await pages.request(suffix, { title: "应拒绝", padding });
     // W3-02-D: a body that is too large is 413 (kind too_large), no longer the generic 400; the Pages import client clears the submission on it.
     assert.equal(ordinary.status, 413);
-    assert.match((await ordinary.json() as { error: string }).error, /请求内容过大/u);
+    const refused = await ordinary.json() as { code: string; details: unknown };
+    assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 1_000_000 }]);
   }
   const tooLarge = await pages.request("/import/preview", { files: FILES, padding: " ".repeat(15_000_000) });
   assert.equal(tooLarge.status, 413);
-  assert.deepEqual(await tooLarge.json(), { error: "请求内容过大", code: "actions.input_too_large" });
+  const refused = await tooLarge.json() as { code: string; details: unknown };
+  assert.deepEqual([refused.code, refused.details], ["actions.input_too_large", { max_bytes: 15_000_000 }]);
   const persisted = openPagesStore(pages.home, pages.project.project_id);
   try {
     assert.equal(persisted.list().length, 1);

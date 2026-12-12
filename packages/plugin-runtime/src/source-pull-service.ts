@@ -25,9 +25,6 @@ const REQUEST_FIELDS: Readonly<Record<SourcePullKind, readonly string[]>> = Obje
   public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor", "max_items", "max_bytes", "deadline_ms"],
   web_query: ["kind", "operation_id", "source_name", "query", "read_pages"],
 });
-const TEXT_FIELD: Readonly<Record<SourcePullKind, { readonly name: string; readonly max: number }>> = Object.freeze({
-  public_feed: { name: "definition_id", max: 200 }, web_query: { name: "query", max: 2_000 },
-});
 const permissionFor = (kind: SourcePullKind) => kind === "web_query" ? PLUGIN_SOURCE_PULL_QUERY_PERMISSION : PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION;
 const PULL_PERMISSIONS = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION] as const;
 /** `owner/name` as GitHub names them: each part starts with a letter or digit, so nothing here can read as a Git option or climb a path. */
@@ -206,7 +203,7 @@ function checkedRepositoryRequest(request: unknown): RepositoryReadRequest {
   return { repository: value.repository, source_id: value.source_id };
 }
 
-/** The request's shape, settled once before anything reaches the Host: a known kind, only the fields that kind lists, bounded text. */
+/** The request's shape, settled once before anything reaches the Host: a known kind and only the fields that kind lists. */
 function checkedRequest(request: unknown): SourcePullRequest {
   if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("取数请求必须是对象");
   const value = request as Record<string, unknown>, kind = value.kind;
@@ -215,14 +212,15 @@ function checkedRequest(request: unknown): SourcePullRequest {
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
   if (extra.length > 0) throw errors.source_pull_request_invalid(`取数请求不认这些字段：${extra.join("、")}`);
   if (typeof value.operation_id !== "string" || !OPERATION_ID.test(value.operation_id)) throw errors.source_pull_request_invalid("operation_id 不合法");
-  if (typeof value.source_name !== "string" || value.source_name.length === 0 || value.source_name.length > 200) throw errors.source_pull_request_invalid("source_name 必须是 1 到 200 个字符");
-  const field = TEXT_FIELD[kind as SourcePullKind], text = value[field.name];
-  if (typeof text !== "string" || text.length === 0 || text.length > field.max) throw errors.source_pull_request_invalid(`${field.name} 必须是 1 到 ${field.max} 个字符`);
+  if (typeof value.source_name !== "string" || !value.source_name.length) throw errors.source_pull_request_invalid("source_name 必须是非空文本");
   const base = { operation_id: value.operation_id, source_name: value.source_name };
   if (kind === "web_query") {
+    if (typeof value.query !== "string" || !value.query.length) throw errors.source_pull_request_invalid("query 必须是非空文本");
     if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
-    return { kind, ...base, query: text, read_pages: value.read_pages as number };
+    return { kind, ...base, query: value.query, read_pages: value.read_pages as number };
   }
+  const { definition_id } = value;
+  if (typeof definition_id !== "string" || !definition_id.length || definition_id.length > 200) throw errors.source_pull_request_invalid("definition_id 必须是 1 到 200 个字符");
   const address = value.address;
   if (address !== undefined && (typeof address !== "string" || address.length === 0 || address.length > 2_048)) throw errors.source_pull_request_invalid("address 必须是 1 到 2048 个字符");
   const cursor = value.cursor === undefined ? {} : { cursor: structuredClone(value.cursor) };
@@ -234,5 +232,5 @@ function checkedRequest(request: unknown): SourcePullRequest {
     if (!Number.isSafeInteger(amount) || (amount as number) <= 0) throw errors.source_pull_request_invalid(`${field} 必须是正整数`);
     limits[field] = amount as number;
   }
-  return { kind: "public_feed", ...base, definition_id: text, ...(address === undefined ? {} : { address }), ...cursor, ...limits };
+  return { kind: "public_feed", ...base, definition_id, ...(address === undefined ? {} : { address }), ...cursor, ...limits };
 }

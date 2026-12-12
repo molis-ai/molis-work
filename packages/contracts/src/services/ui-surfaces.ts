@@ -1,3 +1,5 @@
+import type { TextRange } from "../text-range.js";
+
 /**
  * An interface the Assistant may watch and act on: the side panel's browser page (specs/archive/side-panel D05–D10) or
  * the person's Mac desktop, one app at a time (specs/computer-use). The local Host implements each driver; the Agent
@@ -99,6 +101,8 @@ export interface HostSurfaceDriver {
   scope(context: HostSurfaceContext): Promise<string>;
   /** Looks at the page under the original round's control; that round is shown as the one using the page. */
   observe(kind: HostSurfaceObservationKind, context: HostSurfaceContext, expected: HostSurfaceExpectedTarget): Promise<Uint8Array>;
+  /** Browser: reads a range of text retained by an observation in this exact round. */
+  readObservationText?(id: string, offset: number, length: number, context: HostSurfaceContext): Promise<TextRange>;
   /**
    * Performs one action. Refuses while the person has taken the page over.
    * A desktop step returns the accessibility tree from after it; a browser step returns nothing.

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -29,6 +30,7 @@ type Model = (prompt: InstructedPrompt) => string;
 function fixture(t: { after(fn: () => void): void }, model: Model | null, invalidate?: (target?: InvalidateTarget) => void) {
   const home = mkdtempSync(join(tmpdir(), "todo-organize-"));
   const prompts: InstructedPrompt[] = [];
+  const deliveries: Array<PluginModelRequest["text_materials"]> = [];
   const partitions = new Map<string, { store: ReturnType<typeof openTodoStore>; service: ActionService }>();
   const open = (project_id: string) => {
     let partition = partitions.get(project_id);
@@ -36,8 +38,8 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
         definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
-          ...(model ? { complete: async (prompt, { output }) => {
-            prompts.push(prompt);
+          ...(model ? { complete: async (prompt, { output, text_materials }) => {
+            prompts.push(prompt); deliveries.push(text_materials);
             assert.ok(output.name);
             const raw = model(prompt);
             try {
@@ -53,7 +55,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
   const as = (project_id: string, audience: ActionCallContext["audience"] = "user") =>
     bindActionClient(open(project_id).service, () => ({ actor_id: audience === "user" ? "web-user" : "assistant", project_id, audience, principal: simulatedPrincipal(audience), permissions: [...TODO_ACTION_PERMISSIONS] }));
   return { home, store: open("personal").store, storeOf: (project_id: string) => open(project_id).store, me: as("personal"), agent: as("personal", "agent"),
-    inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts };
+    inA: as("project-a"), agentA: as("project-a", "agent"), inB: as("project-b"), prompts, deliveries };
 }
 
 /** What a model would answer for the example in spec 6.6, plus one invented passage that must not survive. */
@@ -613,75 +615,22 @@ test("RAC-2159: the most one call carries: 40000 characters of 🟢, shared by s
   }
 });
 
-test("RAC-2413: one organizing call whose data is over the prompt's data slot is refused before dispatch, saying by how much", async t => {
-  // Materials are split into 40,000-character calls, so a big batch is not refused as a whole (RAC-2158 keeps that). The data of one call
-  // also carries every existing todo, and that count has no limit: here 700 todos of 200 characters push one call's data over the 180,000
-  // the Host leaves for data. The refusal comes before any model call or batch record and counts characters, saying how much over it is.
+test("RAC-2413/2414: organizing passes the whole over-budget request and evidence as a readable material", async t => {
   const f = fixture(t, nothing);
-  for (let index = 0; index < 700; index += 1) await f.me.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const refused = await f.me.invoke(organize.extract, { materials: [ofText("请周五前发新版方案。")] })
-    .then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
-  assert.ok(refused, "the call is refused instead of being sent over the Host's limit");
-  assert.equal(refused.code, "todo.invalid");
-  assert.match(refused.message ?? "", /超过数据位 180000 字，多 \d+ 个字/, "the refusal counts characters and says how much over it is");
-  assert.equal(f.prompts.length, 0, "nothing is sent to the model");
-  assert.deepEqual((await f.me.invoke(organize.list, { status: "all" })).items, [], "no batch record is written");
-});
-
-test("RAC-2414: every shard is checked before the first model call, so a later shard over the data position refuses the whole call", async t => {
-  // The approved criterion (A): every organizing call's prompt.data is checked before the first model call and before a batch is written.
-  // About 150,000 characters of existing todos keep the first shard (the one small material) under the 180,000 data position; the second
-  // shard carries the 40,000-character material and is over it. The whole call is refused with nothing sent and no batch recorded.
-  const f = fixture(t, nothing);
-  for (let index = 0; index < 500; index += 1) await f.me.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const refused = await f.me.invoke(organize.extract, { materials: [ofText("先看这条。"), ofText("字".repeat(40_000))] })
-    .then(() => null, (caught: unknown) => caught as { code?: string; message?: string });
-  assert.ok(refused, "a later shard over the data position refuses the call");
-  assert.equal(refused.code, "todo.invalid");
-  assert.match(refused.message ?? "", /超过数据位 180000 字/, "the refusal names the data position it is over");
-  assert.equal(f.prompts.length, 0, "nothing is sent to the model: every shard is checked first");
-  assert.deepEqual((await f.me.invoke(organize.list, { status: "all" })).items, [], "no batch record is written");
-});
-
-test("TODO-ORGANIZE-DATA-LIMIT: the pre-check lets a part whose data is exactly the data position through and refuses one character more", async t => {
-  // The pre-check refuses a part whose prompt.data is over the port's data position (180,000 characters). The boundary is exact: exactly
-  // 180,000 passes and is dispatched; 180,001 is refused saying it is one character over. The answer is a plain one-candidate reply whose
-  // evidence is in the material, so a passing probe really runs the model and a batch is written.
-  let answer = "";
-  const f = fixture(t, () => answer);
-  for (let index = 0; index < 480; index += 1) await f.agent.invoke(todoActions.create, { title: `已有待办 ${"字".repeat(190)} ${index}` });
-  const answerCandidate = (_title: string) => JSON.stringify({ candidates: [{ ref: "r1", kind: "request", title: "长材料", owner: { who: "你", stated: true },
-    due: { date: null, time: null, phrase: null }, evidence: [{ material: 1, excerpt: "xxx" }], uncertain: [], depends_on: [] }], reference_only: [] });
-  answer = answerCandidate("长材料");
-  /** Extract with a material of `length` ASCII characters and report either the refused over-count or the prompt data's character count. */
-  const probe = async (length: number): Promise<{ refused: number } | { dataChars: number }> => {
-    f.prompts.length = 0;
-    const outcome = await f.agent.invoke(organize.extract, { materials: [{ title: "长材料", text: "x".repeat(length) }] })
-      .then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error: error as Error & { code?: string; message?: string } }));
-    if (!outcome.ok) {
-      assert.equal(outcome.error.code, "todo.invalid", "only the data position refuses at this point");
-      const over = /多 (\d+) 个字/u.exec(outcome.error.message ?? "");
-      assert.ok(over, `the refusal says how far over it is: ${outcome.error.message}`);
-      return { refused: Number(over[1]) };
-    }
-    const data = f.prompts.at(-1)?.data;
-    assert.ok(typeof data === "string", "a passing probe dispatched the model once");
-    return { dataChars: [...data].length };
-  };
-  // Find the material length whose data is exactly the data position by walking the reported over/under amounts (deterministic, no sleeps).
-  let length = 30_000, exact = 0;
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const result = await probe(length);
-    if ("refused" in result && result.refused === 0) {
-      assert.fail("a part whose data is exactly at the data position is dispatched, not refused");
-    }
-    const dataChars = "dataChars" in result ? result.dataChars : 180_000 + result.refused;
-    if ("dataChars" in result && dataChars === 180_000) { exact = length; break; }
-    length += 180_000 - dataChars;
-  }
-  assert.ok(exact > 0, "a material length whose part data is exactly 180,000 characters was found");
-  const refused = await probe(exact + 1);
-  assert.deepEqual(refused, { refused: 1 }, "one character over the data position is refused, saying it is one character over");
+  const request = "围绕项目逐项整理。\r\n  原样的空格与换行 🟢".repeat(12_000) + "\n到这里为止";
+  const title = "这个已有事项也要交给模型";
+  const existing = (await f.me.invoke(todoActions.create, { title })).item;
+  const materials = [ofText("请周五前发新版方案。")];
+  const { batch } = await f.me.invoke(organize.extract, { materials, request });
+  assert.equal(f.prompts.length, 1);
+  const [material] = f.deliveries[0]!;
+  assert.equal(material!.delivery, "on-demand");
+  assert.ok(f.prompts[0]!.data.includes(material!.material_id));
+  assert.ok(!f.prompts[0]!.data.includes("到这里为止"));
+  assert.ok(material!.text.includes(JSON.stringify(request)));
+  assert.deepEqual(givenMaterials({ ...f.prompts[0]!, data: material!.text }).map(item => item.text), materials.map(item => item.text));
+  assert.ok(material!.text.includes(existing.id) && material!.text.includes(title));
+  assert.equal((await f.me.invoke(organize.get, { id: batch.batch_id })).batch.materials[0]!.read, "read");
 });
 
 test("split adoption records only newly enabled dependencies in the second undo batch", async t => {

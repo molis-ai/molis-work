@@ -98,7 +98,7 @@ export class AutomationRecommender {
    * was judged against the same evidence with the same instruction and reply language. With no model, or a call that fails, the
    * candidates not judged before are not suggested and the report says so (`judgment-unavailable`); there is no other way to match them.
    */
-  async #judge(candidates: readonly AutomationCandidate[], { evidence, dependencies }: Pick<AutomationFitQuestion, "evidence" | "dependencies">, gaps: AutomationGap[],
+  async #judge(candidates: readonly AutomationCandidate[], { evidence, dependencies, projectDocuments }: Omit<AutomationFitQuestion, "candidates">, gaps: AutomationGap[],
     { signal, background }: { signal: AbortSignal | undefined; background: boolean }, assertCurrent: () => void): Promise<ReadonlyMap<string, AutomationFit>> {
     const judged = candidates.filter(candidate => candidate.purpose);
     const fits = new Map<string, AutomationFit>();
@@ -110,7 +110,10 @@ export class AutomationRecommender {
     };
     const port = this.fit();
     if (!port) { unjudged(judged); return fits; }
-    const project = JSON.stringify(evidence.map(entry => [entry.workspace_id, entry.workspace, entry.path, dependencies.get(evidenceKey(entry)) ?? []]));
+    const project = createHash("sha256").update(JSON.stringify(evidence.map(entry => {
+      const key = evidenceKey(entry);
+      return [entry.workspace_id, entry.workspace, entry.path, dependencies.get(key), projectDocuments.get(key)];
+    }))).digest("hex");
     const wording = port.wording();
     const memoryKey = (candidate: AutomationCandidate) => createHash("sha256")
       .update(JSON.stringify([fitKey(candidate), candidate.title, candidate.purpose, project, wording])).digest("hex");
@@ -126,11 +129,11 @@ export class AutomationRecommender {
     const remember = (key: string) => { if (this.#unanswered.size >= MAX_FITS) this.#unanswered.delete(this.#unanswered.values().next().value!); this.#unanswered.add(key); };
     let refused: unknown;
     try {
-      const answered = await port.judge({ candidates: ask, evidence, dependencies }, { ...signal ? { signal } : {},
+      const answered = await port.judge({ candidates: ask, evidence, dependencies, projectDocuments }, { ...signal ? { signal } : {},
         beforeDispatch: () => { try { assertCurrent(); } catch (error) { refused = error; throw error; } } });
       for (const candidate of ask) {
         const verdict = answered.get(fitKey(candidate));
-        if (!verdict) { remember(memoryKey(candidate)); continue; }
+        if (!verdict) { remember(memoryKey(candidate)); unjudged([candidate]); continue; }
         this.#unanswered.delete(memoryKey(candidate));
         if (this.#fits.size >= MAX_FITS) this.#fits.delete(this.#fits.keys().next().value!);
         this.#fits.set(memoryKey(candidate), verdict);

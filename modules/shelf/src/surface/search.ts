@@ -4,7 +4,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
-import { shelfErrors } from "../index.js";
+import { isShelfFailure, shelfErrors } from "../index.js";
 
 const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
   ...definition,
@@ -27,7 +27,7 @@ export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntr
   [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 /**
- * One Shelf material by the shared subject protocol: where it is, its name and the text the shelf already shows. It
+ * One Shelf material by the shared subject protocol: where it is, its name and the contents of its text copy. It
  * reaches as far as `shelf.items.read` (no plugins); a copy deleted from the shelf answers `shelf.not_found`.
  */
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
@@ -43,24 +43,26 @@ function isDirectShelfHuman(caller: ActionCallContext): boolean {
     && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
-type ShelfFileReader = (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer };
-type ShelfItem = ShelfSnapshot["materials"][number];
+type ReadShelfFile = (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer };
 
-/** A text-shaped item's whole stored copy. The catalog's `preview_text` is display-only and may stop early, so AI reads never use it for these kinds. */
-function shelfFullText(item: ShelfItem, readFile: ShelfFileReader | undefined): string | null {
-  const textShaped = item.kind === "text" || item.kind === "markdown" || item.kind === "url" || item.kind === "website";
-  if (!textShaped || item.reference_only || item.status === "failed" || !readFile) return null;
-  return readFile(item.item_id).bytes.toString("utf8");
-}
-
-function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile?: ShelfFileReader): ActionSubjectContext {
+function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile): ActionSubjectContext {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
   if (item.sensitive && !isDirectShelfHuman(caller)) {
     throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
   }
-  const content = item.sensitive ? "" : [shelfFullText(item, readFile) ?? item.preview_text, item.failure_reason].filter(Boolean).join("\n");
+  let text = item.preview_text ?? "", missing: string | undefined;
+  if (!item.sensitive && item.relative_path && !item.reference_only && shelfMedia(item).startsWith("text/")) {
+    try {
+      const copy = readFile(id);
+      text = copy.item.sensitive ? "" : copy.bytes.toString("utf8");
+    } catch (error) {
+      if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
+      missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
+    }
+  }
+  const content = item.sensitive ? "" : [missing, text, item.failure_reason].filter(Boolean).join("\n");
   return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
     open: { surface: "shelf", id } }, request, caller);
 }
@@ -102,7 +104,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
       open: { surface: "shelf", id: item.item_id } }));
 }
 
-export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: ShelfFileReader): ActionHandlerBinding[] {
+export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile): ActionHandlerBinding[] {
   return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
@@ -120,8 +122,11 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       }
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
-      if (item.kind === "url" || item.kind === "website" || !readFile)
-        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: shelfFullText(item, readFile) ?? item.preview_text ?? "" });
+      if (item.kind === "url" || item.kind === "website") {
+        // The whole stored copy: the catalog's preview is display-only and may stop early.
+        const { bytes } = readFile(item.item_id);
+        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: bytes.toString("utf8") });
+      }
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
         : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });

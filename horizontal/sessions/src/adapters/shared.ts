@@ -1,5 +1,6 @@
 import {
   EXTERNAL_SESSION_ENTRY_MAX_BYTES,
+  EXTERNAL_SESSION_FILE_MAX_BYTES,
   EXTERNAL_SESSION_HISTORY_DEFAULT,
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_PAGE_MAX_BYTES,
@@ -166,6 +167,12 @@ export interface ParsedTranscriptResult {
   entry_source_bytes?: number[];
 }
 
+export function sessionFileTooLarge() {
+  const limit = EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024);
+  return sessionsErrors.file_too_large(`外部会话文件太大，超过单个文件的 ${limit} MiB 读取上限`, { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES },
+    { key: "workbench.sessions.file-too-large", args: { limit } });
+}
+
 /**
  * Splits `text` into consecutive parts of at most `maxBytes` UTF-8 bytes each, on code-point boundaries. Nothing is left out: the parts
  * joined are `text` exactly, so this splits a long entry for reading in turns and never shortens it.
@@ -230,9 +237,7 @@ export function paginateAndSearchTranscript(
 ): AdapterReadOutput {
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
   const baseEntries = input.opening ? parsed.entries.filter(entry => entry.role === "you").slice(0, limit) : parsed.entries;
-  if (input.opening && parsed.source_byte_limit_reached && baseEntries.length < limit) {
-    throw sessionsErrors.material_too_large("会话超过了来源读取缓冲区，未能读取完整开场");
-  }
+  if (parsed.source_byte_limit_reached && (baseEntries.length === 0 || (input.opening && baseEntries.length < limit))) throw sessionFileTooLarge();
   const forOthers = input.reader === "other";
   // Never mutate `parsed.entries` in place: `withFileTranscriptCache` caches unredacted entries for person reads. Secrets are redacted
   // on the whole entry before it is split, so none straddles two parts.
@@ -394,7 +399,7 @@ export function paginateAndSearchTranscript(
         if (ranges.length > 0) matches.push({ position: part.entry.position, ranges });
       }
     }
-    search = { scanned_all: scannedAll, next_cursor: nextSearchCursor };
+    search = { scanned_all: scannedAll && !parsed.source_byte_limit_reached, next_cursor: nextSearchCursor };
   }
 
   const stopped = parsed.partial_stop;
@@ -425,7 +430,7 @@ export interface JsonlReadStop { code: string; retryable: boolean; byte_limit?: 
 export async function readJsonlLines(
   stream: ReadableStream<Uint8Array>,
   signal: AbortSignal,
-  maxBytes = EXTERNAL_SESSION_SCAN_MAX_BYTES * 2,
+  maxBytes = EXTERNAL_SESSION_FILE_MAX_BYTES,
 ): Promise<{ lines: JsonlLineRecord[]; stopped: JsonlReadStop | null }> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
@@ -441,7 +446,7 @@ export async function readJsonlLines(
         const allowed = maxBytes - totalBytes;
         if (allowed > 0) chunks.push(Buffer.from(value.subarray(0, allowed)));
         totalBytes = maxBytes;
-        stopped = { code: "sessions.read_failed", retryable: false, byte_limit: true };
+        stopped = { code: "sessions.file_too_large", retryable: false, byte_limit: true };
         break;
       }
       chunks.push(Buffer.from(value));
@@ -466,7 +471,8 @@ export async function readJsonlLines(
       lineStart = i + 1;
     }
   }
-  if (lineStart < buffer.length) {
+  // A line crossing the byte limit is incomplete. Only complete entries may reach history.
+  if (lineStart < buffer.length && !stopped?.byte_limit) {
     const end = buffer[buffer.length - 1] === 0x0d ? buffer.length - 1 : buffer.length;
     const line = buffer.subarray(lineStart, end).toString("utf8");
     lines.push({ offset: lineStart, byteLength: buffer.length - lineStart, line });
@@ -477,7 +483,7 @@ export async function readJsonlLines(
 export async function readWholeTextBounded(
   stream: ReadableStream<Uint8Array>,
   signal: AbortSignal,
-  maxBytes = EXTERNAL_SESSION_SCAN_MAX_BYTES,
+  maxBytes = EXTERNAL_SESSION_FILE_MAX_BYTES,
 ): Promise<{ text: string; truncated: boolean }> {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];

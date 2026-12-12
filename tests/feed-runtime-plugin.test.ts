@@ -2192,13 +2192,21 @@ for (const change of ["configure", "delete", "cancel", "revoke"] as const) {
 test("QEA-73 a Runtime Feed pulls a web query through SourcePull and replays without repeated network or writes", { timeout: 30_000 }, async t => {
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   const f = await platform(t, { ledger: true });
+  const query = "interview evidence  ".repeat(120) + "full search term";
+  const name = "Team mail digest " + "briefing".repeat(260);
   const registered = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, {
-    kind: "web_query", query: "interview evidence",
+    kind: "web_query", query, name,
   }) as { source: { source_id: string } };
   const input = { source_id: registered.source.source_id, idempotency_key: "qea73-web-query" };
   const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.sync, input) as { created: number; run: { phase: string; outcome: string } };
   assert.deepEqual([result.created, result.run.phase, result.run.outcome], [1, "terminal", "completed"]);
   assert.deepEqual(seen.calls, ["search", "page"]);
+  assert.ok(JSON.stringify(seen.arguments).includes(query), "the public search receives the whole configured query");
+  const snapshot = (provider: string) => f.client.invoke(caller(BODIES).context, feedQueryActions.snapshot, {
+    filter: JSON.stringify({ search: name, provider }),
+  }) as Promise<FeedDirectorySnapshot>;
+  assert.deepEqual((await snapshot("other")).items.map(item => [item.source_id, item.provider]), [[input.source_id, "other"]]);
+  assert.deepEqual((await snapshot("gmail")).items, [], "source display words do not classify a provider");
   assert.equal(f.holds().length, 1);
   assert.ok(f.bodies().has(f.holds()[0]!.content_ref), "the real platform wrote the retained source body");
   const counts = () => [f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", input.source_id),

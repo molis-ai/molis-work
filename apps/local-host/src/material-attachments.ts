@@ -13,6 +13,7 @@ import {
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
+import { readWholeMaterial } from "./material-extraction.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
 import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
@@ -125,9 +126,13 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (materialTypeOf(name) === null) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
-  // Respect material-extraction's ceiling (`defaults.maxCharacters = 2_000_000`) while still avoiding premature 200K truncation.
-  const read = await extractHomeMaterial({ file_name: name, bytes }, { ...(signal ? { signal } : {}), textFormat: "markdown" });
+  const type = materialTypeOf(name);
+  if (type === null) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
+  const source = { file_name: name, bytes };
+  // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
+  const read = type === "text" || type === "data" || type === "html"
+    ? await readWholeMaterial(source, signal)
+    : await extractHomeMaterial(source, { ...(signal ? { signal } : {}), textFormat: "markdown" });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 

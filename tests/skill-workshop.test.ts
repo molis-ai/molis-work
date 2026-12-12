@@ -362,12 +362,16 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
   const model = modelDouble(() => answers.shift() ?? "");
   const h = await harness(model);
   try {
-    const before = fields("周报  整理", { argument_hint: "哪一周" });
-    answers.push(JSON.stringify({ name: before.name, description: "用户要整理周报时使用。", applies_to: "nobody", body: "# 周报整理\n\n按负责人分组。" }));
+    const before = fields("周报  整理", { body: "# 周报\r\n\r\n  按负责人分组。\r\n", when_not_to_use: "周末\r\n  临时报告", argument_hint: "哪一周" });
+    answers.push(JSON.stringify({ name: before.name, description: "用户要整理周报时使用。", applies_to: "nobody", body: "# 周报整理\r\n\r\n按负责人分组。" }));
     const revised = await h.call<SkillAuthoredFields>(h.person, skillWorkshopActions.revise, { scope: "project", fields: before, instruction: "按负责人分组" });
     assert.deepEqual(revised, { ...before, description: "用户要整理周报时使用。", body: "# 周报整理\n\n按负责人分组。" });
     assert.ok(model.calls[0]!.prompt.includes("按负责人分组"));
     assert.deepEqual(await h.mine(), [], "a revision is handed back to the form and saves nothing");
+    const description = "用于整理每周进展。";
+    answers.push(JSON.stringify({ description }));
+    assert.deepEqual(await h.call<SkillFieldsProposal>(h.person, skillWorkshopActions.revise,
+      { scope: "project", fields: before, instruction: "只改说明" }), { ...before, description }, "every omitted field keeps the person's input");
     // Decision 70, D-34: the answer that came back is kept. Nothing is cut to the form's limits (saving checks them), and an answer
     // that is not the fields as JSON leaves the form as it was and comes back as it came, marked.
     const longBody = "按负责人分组。\n".repeat(600);

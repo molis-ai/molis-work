@@ -37,7 +37,7 @@ export function createFormPlugin(): PluginDefinition {
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: (prompt, request) => model.complete(prompt, { output: request.output, ...(request.signal ? { signal: request.signal } : {}) }) } : {}) };
     return { kind: "app", views: [formUiContribution],
-      actions: [...createFormActionHandlers(ports), ...createFormContentHandlers(stores)],
+      actions: [...createFormActionHandlers(ports), ...createFormContentHandlers(stores, model)],
       routes: formRoutes(context) };
   } };
 }

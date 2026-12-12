@@ -15,7 +15,6 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   observationLines: 1000,
   observationBytes: 64 * 1024,
   imagesPerResponse: 4,
-  peopleBodyChars: 24_000,
   untrustedChars: 20_000,
   instructionChars: 64_000,
 };

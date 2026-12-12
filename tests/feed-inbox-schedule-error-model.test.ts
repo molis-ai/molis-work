@@ -179,7 +179,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
     const edge = await failingEdge(owner);
     try {
       const large = await edge.body(JSON.stringify({ padding: " ".repeat(356_000) }));
-      assert.deepEqual([owner, large.status, large.body], [owner, 413, { error: "请求内容过大", code: "actions.input_too_large" }]);
+      assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: 256_000 }]);
       const broken = await edge.body("{not json");
       assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
     } finally { await edge.close(); }

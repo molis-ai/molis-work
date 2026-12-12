@@ -24,6 +24,7 @@ type FormRow = {
   id: string;
   title: string;
   description: string;
+  source_text: string | null;
   status: string;
   share_id: string | null;
   questions_json: string;
@@ -106,13 +107,14 @@ export class FormStore {
     return fromRow(row, this.partition);
   }
 
-  create(input: { title?: string }): FormRecord {
+  create(input: { title?: string; source_text?: string }): FormRecord {
     const now = new Date().toISOString();
     const record: FormRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
       title: normalizeTitle(input.title ?? "未命名问卷"),
       description: "",
+      ...(input.source_text === undefined ? {} : { source_text: input.source_text }),
       status: "draft",
       share_id: null,
       questions: [],
@@ -122,7 +124,7 @@ export class FormStore {
       artifact_id: "",
       artifact_version: 0,
     };
-    this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.status, record.share_id,
+    this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.source_text ?? null, record.status, record.share_id,
       JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);
     this.changed?.(record.id);
     return record;
@@ -178,13 +180,18 @@ export class FormStore {
     return next;
   }
 
-  /** A form made from a list of questions another plugin hands over; one delivery makes one form. */
-  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = ""): FormRecord {
+  received(requestId: string): FormRecord | null {
+    const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
+    return prior ? this.get(prior.target_id) : null;
+  }
+
+  /** One delivery makes one form, holding its source separately from the questions. */
+  receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string): FormRecord {
     return this.atomically(() => {
-      const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["receive:" + requestId]) as { target_id: string } | undefined;
-      if (prior) return this.get(prior.target_id);
-      const created = this.create({ title });
-      const filled = this.update(created.id, { questions, ...(description ? { description } : {}) });
+      const prior = this.received(requestId);
+      if (prior) return prior;
+      const created = this.create({ title, source_text: sourceText });
+      const filled = this.update(created.id, { questions, description });
       this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["receive:" + requestId, "", filled.id, filled.updated_at]);
       return filled;
     });
@@ -250,9 +257,9 @@ export class FormStore {
     const current = this.get(id);
     const submissions = this.db.all("SELECT id, answers_json, submitted_at, form_version, questions_json, request_id, source FROM submissions WHERE form_id = ? ORDER BY rowid", [id])
       .map(row => JSON.stringify(row));
-    const { title, description, status, share_id, questions, created_at, updated_at, version } = current;
+    const { title, description, source_text, status, share_id, questions, created_at, updated_at, version } = current;
     return { subject: { kind: "form", id }, revision: String(version),
-      record: { title, description, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions } };
+      record: { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions } };
   }
 
   /**
@@ -267,8 +274,8 @@ export class FormStore {
         const prior = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["copy:" + requestId]) as { target_id: string } | undefined;
         if (prior) return this.get(prior.target_id);
         const now = new Date().toISOString(), copyId = crypto.randomUUID();
-        this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
-          [copyId, carried.title, carried.description, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
+        this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, 'draft', NULL, ?, ?, ?, 1)",
+          [copyId, carried.title, carried.description, carried.source_text ?? null, JSON.stringify(stampItems([], carried.questions, 1, sameQuestion)), now, now]);
         this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["copy:" + requestId, "", copyId, now]);
         this.changed?.(copyId);
         return this.get(copyId);
@@ -280,8 +287,8 @@ export class FormStore {
         throw formErrors.conflict("目标位置已经有这份问卷，而且内容或答卷不同；没有覆盖它");
       }
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [targetId]);
-      this.db.run("INSERT INTO forms (id, title, description, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [targetId, carried.title, carried.description, carried.status, carried.share_id, JSON.stringify(carried.questions), carried.created_at, carried.updated_at, carried.version]);
+      this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [targetId, carried.title, carried.description, carried.source_text ?? null, carried.status, carried.share_id, JSON.stringify(carried.questions), carried.created_at, carried.updated_at, carried.version]);
       for (const row of carried.submissions) {
         this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
           [row.id, targetId, row.answers_json, row.submitted_at, row.form_version, row.questions_json, row.request_id, row.source]);
@@ -420,6 +427,7 @@ export function fromRow(row: FormRow, partition: string): FormRecord {
     project_id: partition,
     title: row.title,
     description: row.description,
+    ...(row.source_text === null ? {} : { source_text: row.source_text }),
     status: row.status as FormStatus,
     share_id: row.share_id,
     questions: JSON.parse(row.questions_json) as FormQuestion[],
@@ -521,9 +529,9 @@ const SUBMISSION_SOURCES: readonly string[] = ["preview", "fill", "file", "agent
 
 /** A carried form's record, as `exportRecord` wrote it; its questions and every answer are checked before a row is written. */
 function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_id" | "artifact_id" | "artifact_version"> & { submissions: SubmissionRow[] } {
-  const { title, description, status, share_id, questions_json, created_at, updated_at, version, submissions } = record;
+  const { title, description, source_text, status, share_id, questions_json, created_at, updated_at, version, submissions } = record;
   const invalid = () => formErrors.invalid("带来的问卷内容不完整");
-  if (typeof title !== "string" || typeof description !== "string" || !["draft", "published", "closed"].includes(status as string)
+  if (typeof title !== "string" || typeof description !== "string" || source_text !== null && typeof source_text !== "string" || !["draft", "published", "closed"].includes(status as string)
     || share_id !== null && typeof share_id !== "string" || typeof questions_json !== "string" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(submissions) || submissions.some(row => typeof row !== "string")) throw invalid();
   const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { throw invalid(); } };
@@ -535,6 +543,6 @@ function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_
     normalizeAnswers(normalizeQuestions(parse(row.questions_json) as FormQuestionInput[]), parse(row.answers_json) as Record<string, string>);
     return row as SubmissionRow;
   });
-  return { title: normalizeTitle(title), description, status: status as FormStatus, share_id: share_id as string | null,
+  return { title: normalizeTitle(title), description, ...(source_text === null ? {} : { source_text }), status: status as FormStatus, share_id: share_id as string | null,
     questions: normalizeQuestions(parse(questions_json) as FormQuestionInput[]), created_at, updated_at, version: version as number, submissions: rows };
 }

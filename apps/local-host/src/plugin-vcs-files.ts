@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { constants as bufferConstants } from "node:buffer";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -179,31 +180,43 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
   }
 }
 
-/** A text file of a derived directory or a run's frozen place (`readFile`): a regular file, within the requested byte budget, UTF-8 without NUL. */
+/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
 export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
   if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");
   const { target, entry } = await walk(root, file.split("/"), false);
   if (!entry) throw vcsErrors.file_invalid("文件不存在");
   if (!entry.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
-  const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+  const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = await handle.stat();
     if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
-    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`);
+    const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const hash = createHash("sha256"), parts: string[] = [];
+    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, { max_bytes: maxBytes });
     if (opened.size > maxBytes) throw tooLarge();
-    const chunks: Buffer[] = [];
-    let total = 0;
-    for await (const chunk of handle.createReadStream({ autoClose: false })) {
-      total += chunk.length;
+    let total = 0, units = 0;
+    const append = (bytes?: Buffer) => {
+      let text: string;
+      try { text = utf8.decode(bytes, { stream: bytes !== undefined }); }
+      catch { throw vcsErrors.file_invalid("内容不是 UTF-8 文本"); }
+      units += text.length;
+      if (units > bufferConstants.MAX_STRING_LENGTH) throw vcsErrors.output_too_large("文件超出本机可装入编辑器的字符串大小");
+      parts.push(text);
+    };
+    for await (const bytes of handle.createReadStream({ autoClose: false })) {
+      total += bytes.length;
       if (total > maxBytes) throw tooLarge();
-      chunks.push(chunk);
+      if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
+      hash.update(bytes);
+      append(bytes);
     }
-    const bytes = Buffer.concat(chunks, total);
-    if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { throw vcsErrors.file_invalid("内容不是 UTF-8 文本"); }
-    return { text, fingerprint: vcsFingerprint(bytes), mode: opened.mode & 0o100 ? "100755" : "100644" };
+    append();
+    const after = await handle.stat();
+    const named = (await walk(root, file.split("/"), false)).entry;
+    if (!named || after.ino !== named.ino || after.dev !== named.dev || opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs) {
+      throw vcsErrors.file_invalid("读取时文件发生变化，请重新打开");
+    }
+    return { text: parts.join(""), fingerprint: hash.digest("hex"), mode: after.mode & 0o100 ? "100755" : "100644" };
   } finally { await handle.close().catch(() => undefined); }
 }
 

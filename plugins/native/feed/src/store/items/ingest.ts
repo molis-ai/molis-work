@@ -8,6 +8,7 @@ import type {
 import type { FeedRecords } from "./records.js";
 import type { FeedAttentionPort } from "./types.js";
 import { mapFeedItem, mapFeedMaterial, type Row } from "./rows.js";
+import { feedSourceUiKind } from "../../source-presentation.js";
 
 /** Writes that bring an item or its material into the Feed: ingest, and the material upsert it shares. */
 export class FeedIngest {
@@ -19,6 +20,7 @@ export class FeedIngest {
     updated: boolean;
   } {
     const { db } = this.records;
+    const provider = input.provider ?? feedSourceUiKind({ kind: input.source_kind });
     return db.transaction(() => {
       const existingRow = db.get(`
         SELECT * FROM feed_items
@@ -38,10 +40,10 @@ export class FeedIngest {
           db.run(`
             UPDATE feed_items SET
               signal_id = ?, signal_revision = ?, kind = ?, title = ?, summary = ?, body = ?,
-              source_kind = ?, source_label = ?, url = ?, priority = ?, tags_json = ?, author = ?,
+              source_kind = ?, source_label = ?, provider = ?, url = ?, priority = ?, tags_json = ?, author = ?,
               revision = revision + 1, source_updated_at = ?, updated_at = ?
             WHERE item_id = ?
-          `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, at, existing.item_id);
+          `, input.signal?.signal_id ?? existing.signal_id, input.signal?.revision ?? existing.signal_revision, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, at, existing.item_id);
           this.records.appendEvent(
             input.project_id,
             existing.item_id,
@@ -78,12 +80,12 @@ export class FeedIngest {
       db.run(`
         INSERT INTO feed_items (
           item_id, source_id, signal_id, signal_revision,
-          kind, title, summary, body, source_kind, source_label, external_id,
+          kind, title, summary, body, source_kind, source_label, provider, external_id,
           url, origin_status, priority, tags_json, author, disposition,
           read_at, revision, source_created_at, source_updated_at,
           imported_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
-      `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, input.occurred_at, at, at);
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inbox', ?, ?, ?, 'inbox', NULL, 1, ?, ?, ?, ?)
+      `, itemId, input.source_id, input.signal?.signal_id ?? null, input.signal?.revision ?? null, input.kind ?? "update", input.title.trim(), input.summary.trim(), input.body ?? null, input.source_kind, input.source_label, provider, input.external_id, input.url ?? null, input.priority ?? "medium", JSON.stringify(input.tags ?? [input.source_kind]), input.author ?? null, input.occurred_at, input.occurred_at, at, at);
       if (input.material) {
         this.upsertMaterial({
           ...input.material,

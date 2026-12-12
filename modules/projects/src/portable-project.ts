@@ -25,7 +25,7 @@ export function validatePortableProject(key:string,value:unknown,options:Project
   if(value===null)throw errors.sync_project_lifecycle('项目删除必须经过项目删除服务，原件已保留');
   if(!record(value)||!exact(value,['format','spaceId','project'])||value.format!==1||value.spaceId!==options.spaceId
     ||!record(value.project)||!exact(value.project,['id','title','created_at','updated_at'])||value.project.id!==key
-    ||typeof value.project.title!=='string'||!value.project.title.trim()||value.project.title.length>4096
+    ||typeof value.project.title!=='string'||!value.project.title.trim()
     ||!date(value.project.created_at)||!date(value.project.updated_at))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
   return {format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at}};
 }

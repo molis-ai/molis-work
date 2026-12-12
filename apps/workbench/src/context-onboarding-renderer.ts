@@ -22,7 +22,7 @@ export function renderContextOnboarding(options: MolisWorkOnboardingRenderOption
   return shell.document({
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",
     bodyAttrs: ` data-onboarding-mode="${options.mode}"`,
-    titlebar: shell.titlebar({ theme: true }), stage, bar: shell.bar({ kind: "onboard", start: exit }),
+    titlebar: { theme: true }, stage, bar: shell.bar({ kind: "onboard", start: exit }),
     after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template><dialog id="cx-dialog" class="cx-dialog" aria-labelledby="cx-dialog-title"></dialog>`,
     scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}${ONBOARDING_MODEL_SLIDE_CLIENT}`,
   });

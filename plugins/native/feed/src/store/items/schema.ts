@@ -1,3 +1,5 @@
+import { FEED_ITEM_PROVIDERS } from "../../contract/feed.js";
+
 /** The Feed tables, as one current schema; the host composes them into the project database baseline. */
 export const FEED_ITEMS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_items (
@@ -11,6 +13,7 @@ export const FEED_ITEMS_SCHEMA_SQL = `
       body TEXT,
       source_kind TEXT NOT NULL,
       source_label TEXT NOT NULL,
+      provider TEXT NOT NULL CHECK (provider IN (${FEED_ITEM_PROVIDERS.map(provider => `'${provider}'`).join(", ")})),
       external_id TEXT,
       url TEXT,
       origin_status TEXT NOT NULL,

@@ -242,8 +242,10 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; w
 
 test("RISK-07 the reader's round carries the task's object; a task without one carries none", async () => {
   const asked: Array<{ role_id: string; title: string; task: string }> = [];
-  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { phase: "completed" as const, text: "没有变化。" }; } };
-  const runner = scheduledTaskRunner(agents as never);
+  const runner = scheduledTaskRunner({ async run(request) {
+    asked.push(request);
+    return { phase: "completed", text: "没有变化。", session: { runtime_id: "prologue", session_id: "session" }, run: { session_id: "session", run_id: "round" } };
+  } });
   const h = harness(input => runner.run(input as never));
   try {
     const about = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at: inAnHour(), subject });

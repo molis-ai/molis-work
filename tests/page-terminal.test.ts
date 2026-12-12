@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { UiTerminalCommand, UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PTY_MESSAGE_MAX_BYTES, type UiTerminalCommand, type UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPageTerminal, createTerminalConnection } from "@molis-ai/molis-work-app-workbench/terminal";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -19,17 +19,17 @@ class FakeSocket {
   static all: FakeSocket[] = [];
   readyState = 0;
   sent: Array<Record<string, unknown>> = [];
-  private readonly listeners = new Map<string, Array<(event: { data?: string }) => void>>();
+  private readonly listeners = new Map<string, Array<(event: { data?: string; code?: number }) => void>>();
   constructor(readonly url: string) { FakeSocket.all.push(this); queueMicrotask(() => this.fire("open", {})); }
-  addEventListener(name: string, listener: (event: { data?: string }) => void) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]); }
+  addEventListener(name: string, listener: (event: { data?: string; code?: number }) => void) { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]); }
   send(text: string) {
     const message = JSON.parse(text) as Record<string, unknown>;
     this.sent.push(message);
     if (message.type === "auth") { this.readyState = FakeSocket.OPEN; queueMicrotask(() => this.fire("message", { data: JSON.stringify({ type: "ready" }) })); }
   }
   say(message: Record<string, unknown>) { this.fire("message", { data: JSON.stringify(message) }); }
-  drop() { this.readyState = 3; this.fire("close", {}); }
-  private fire(name: string, event: { data?: string }) { for (const listener of this.listeners.get(name) ?? []) listener(event); }
+  drop(code = 1006) { this.readyState = 3; this.fire("close", { code }); }
+  private fire(name: string, event: { data?: string; code?: number }) { for (const listener of this.listeners.get(name) ?? []) listener(event); }
 }
 
 function page(t: TestContext) {
@@ -94,6 +94,22 @@ test("RAC-901 the page terminal sends attach, write, resize and kill and nothing
   assert.deepEqual(f.socket().sent.slice(2), [
     { type: "write", panelId: "p1", data: "ls\r" }, { type: "resize", panelId: "p1", cols: 90, rows: 20 }, { type: "kill", panelId: "p1" },
   ]);
+});
+
+test("decision 91: a long terminal paste is sent in byte-bounded messages ahead of the next keystroke", async t => {
+  const f = page(t), panelId = "长终端";
+  const paste = "\0\t🙂\r\n\\\"".repeat(120_000) + " 末尾 ";
+  assert.ok(Buffer.byteLength(JSON.stringify(paste)) > PTY_MESSAGE_MAX_BYTES);
+  await Promise.all([f.terminal.send({ type: "write", panelId, data: paste }), f.terminal.send({ type: "write", panelId, data: "\r" })]);
+  const writes = f.socket().sent.filter(message => message.type === "write");
+  const chunks = writes.slice(0, -1);
+  assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.panelId === panelId && Buffer.byteLength(JSON.stringify(chunk)) <= PTY_MESSAGE_MAX_BYTES));
+  assert.deepEqual(Buffer.concat(chunks.map(chunk => Buffer.from(String(chunk.data)))), Buffer.from(paste), "UTF-8 survives each message boundary");
+  assert.equal(writes.at(-1)?.data, "\r");
+  f.socket().drop(1009);
+  const refused = f.events.at(-1);
+  assert.equal(refused?.type, "error");
+  assert.equal(refused?.type === "error" && refused.message.replace(/\D/gu, ""), String(PTY_MESSAGE_MAX_BYTES));
 });
 
 test("RAC-900 a dropped channel is reported and, once back, the panels the page had attached are attached again without being started", async t => {

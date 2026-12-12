@@ -420,16 +420,16 @@ export function setLink(chain: WorkflowChain, index: number, link: WorkflowLink)
 export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, now = new Date()): WorkflowPayload {
   const values = payloadFields(input, now);
   const token = /\{([a-z]+)\}/gu;
-  // Omit a template line when all its known fields are empty. Inserted content is copied once, verbatim.
-  const body = link.body_template.split("\n").flatMap(line => {
+  // Omit template lines with empty fields and collapse blank template lines before copying the original content.
+  const bodyTemplate = link.body_template.split("\n").filter(line => {
     const names = [...line.matchAll(token)].map(match => match[1]!).filter(name => Object.hasOwn(values, name));
-    return names.length && names.every(name => !values[name]!.trim()) ? [] : [fill(line)];
-  });
+    return !names.length || names.some(name => values[name]!.trim());
+  }).join("\n").replace(/\n{3,}/gu, "\n\n");
   function fill(template: string): string {
     return template.replace(token, (match, name: string) => Object.hasOwn(values, name) ? values[name]! : match);
   }
   const title = (link.title_template.trim() ? fill(link.title_template) : input.title).trim() || input.title;
-  return { title, body: body.join("\n").trim(), url: input.url ?? null, source: input.source ?? null };
+  return { title, body: fill(bodyTemplate).trim(), url: input.url ?? null, source: input.source ?? null };
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): InstructedPrompt {

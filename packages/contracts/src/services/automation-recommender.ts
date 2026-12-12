@@ -50,10 +50,11 @@ export interface AutomationPreference {
 export interface AutomationPreferences { readonly revision: string; readonly choices: readonly AutomationPreference[] }
 export interface AutomationGap {
   /** `judgment-unavailable`: whether this category's candidates fit the project is the text model's call, and none answered this time. */
-  readonly code: "no-workspace" | "budget" | "unreadable" | "directory-unavailable" | "preferences-unavailable" | "judgment-unavailable";
+  readonly code: "no-workspace" | "budget" | "unreadable" | "document-buffer" | "directory-unavailable" | "preferences-unavailable" | "judgment-unavailable";
   readonly workspace?: string;
   readonly path?: string;
   readonly category?: AutomationCategory;
+  readonly max_bytes?: number;
 }
 export interface AutomationReport {
   readonly groups: readonly { category: AutomationCategory; suggestions: readonly AutomationSuggestion[] }[];

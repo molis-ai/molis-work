@@ -80,7 +80,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       const project = record(wire.project);
       exact(project, ["id", "title"]);
       if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId
-        || !str(project.title, 120) || !String(project.title).trim()) invalid();
+        || typeof project.title !== "string" || !project.title.trim()) invalid();
       const task = validateTask(wire.task, id);
       const columns = [...TASK_COLUMNS, "job_id"];
       const values = [...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string|number|null), null];

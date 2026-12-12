@@ -147,7 +147,9 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
 
   try {
     // 1. Artifacts-only project without Goals works cleanly.
-    service.registerProject({ id: "no-goals", title: "纯成果项目", item_ids: [], artifacts: [] }, owner.id);
+    const title = "纯成果项目\n  ".repeat(45) + "最后一行";
+    service.registerProject({ id: "no-goals", title, item_ids: [], artifacts: [] }, owner.id);
+    assert.equal(service.projects(session).find(project => project.id === "no-goals")?.title, title);
     const emptyRead = await service.read(session, "no-goals");
     assert.deepEqual(emptyRead.items, []);
     const emptyAssets = await service.assets(session, "no-goals");

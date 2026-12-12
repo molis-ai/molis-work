@@ -77,7 +77,7 @@ export const GALLERY_STYLES = `
 
   /* A live sample occupies the canvas. The adjacent choices draw their own effects. */
   .mw-style-preview { display: grid; grid-template-columns: minmax(0,1fr) minmax(224px,28%); gap: clamp(24px,3.6vw,58px); align-items: center; container-type: inline-size; }
-  .mw-style-preview__canvas { min-height: 340px; border-radius: 18px; display: grid; place-items: center; padding: 32px; background: var(--gallery-quiet); }
+  .mw-style-preview__canvas { --pigment: var(--ink); min-height: 340px; border-radius: 18px; display: grid; place-items: center; padding: 32px; background: var(--gallery-quiet); }
   .mw-style-preview .mw-style-preview__canvas .mw-btn--primary { background: color-mix(in srgb,var(--pigment) 78%, var(--ink)); color: var(--paper); border-color: transparent; box-shadow: inset 0 1px 0 color-mix(in srgb,var(--paper) 10%,transparent),0 1px 2px var(--gallery-hairline); }
   .mw-style-preview__canvas .mw-btn--primary:hover { filter: brightness(1.1); }
   .mw-style-preview .mw-style-preview__canvas .mw-btn[aria-pressed=true] { background: color-mix(in srgb, var(--pigment) 12%,var(--paper)); color: var(--ink); box-shadow: none; }

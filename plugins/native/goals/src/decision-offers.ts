@@ -3,11 +3,11 @@ import { ActionError, bindActionHandler, type ActionHandlerBinding, type InferAc
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { goalEntryActions, type GoalDecisionActionInput } from "./contract/goal-actions.js";
-import type { GoalTreeProposalDecideInput, GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
+import { goalEntryActions, type GoalDecisionActionInput, type treeDecideInputSchema } from "./contract/goal-actions.js";
+import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import type { GoalEventDecisionRequestView, GoalEventStateView } from "./contract/goals.js";
 
-type TreeDraft = Omit<GoalTreeProposalDecideInput, "authority" | "project_id" | "runtime_actor_id">;
+type TreeDraft = InferActionInput<typeof treeDecideInputSchema>;
 type Request = InferActionInput<typeof import("@molis-ai/molis-work-contracts/services/project-approvals").TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA>;
 type Owner = ReviewTarget["owner"];
 type Choice = TrustedReviewOffer["request"]["choices"][number];

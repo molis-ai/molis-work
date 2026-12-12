@@ -6,19 +6,20 @@ import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSION_HOST_DIRECTORY, ExtensionHost, type ExtensionHostOptions, type LocalAccessPolicy } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { type PluginContribution, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { installedLocalAccess } from "../../apps/local-host/dist/installed-local-access.js";
+import { withStage } from "./code-package.js";
+import { serviceAction } from "./code-package-services.js";
 
 const pluginId = "4c38ab76-009d-46e1-b046-b985fa128b5c";
 const subjectKey = `plugin:${pluginId}`;
 const person = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
-const manifest = parsePluginManifest({
+const manifest: PluginManifest = {
   plugin_uuid: pluginId, name: "File access revocation probe", publisher: { publisher_id: "tests" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-  local_access: { files: true, reason_text: { literal: "Read a fixture" } },
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-});
+};
 
 export async function extensionHostRevocationFixture(t: TestContext) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-revoke-")));
@@ -60,8 +61,10 @@ export async function extensionHostRevocationFixture(t: TestContext) {
     permissions.close();
     await rm(base, { recursive: true, force: true });
   });
+  const fileManifest = parsePluginManifest({ ...manifest, actions: [serviceAction("probe.read", { operation: "query" })],
+    local_access: { files: true, reason_text: { literal: "Read a fixture" } } });
   const definition = codePackageDefinition({ pluginId, directory, digest: "fixture", publishedAt: "2026-12-03T00:00:00Z",
-    packaged: { manifest, code: { entrySha256: "fixture" } } }, {
+    packaged: { manifest: fileManifest, code: { entrySha256: "fixture" } } }, {
     host: async access => access?.files ? elevated : confined,
     localAccess: (value, projectId, revoke) => installedLocalAccess(home, projectId, value, revoke),
   });
@@ -99,16 +102,21 @@ export function readFromContribution(contribution: PluginContribution) {
 // Real worker, loader and UPS. Only issue/revoke are replaced, so the test can hold back a specific acknowledgement.
 export async function networkRevocationFixture(t: TestContext, forwarder: ExtensionHostOptions["forwarder"]) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "network-worker-")));
-  const networkManifest = { ...manifest, local_access: { network: true, files: true, reason_text: { literal: "Test worker revocation" } } };
+  const networkManifest = { ...manifest, actions: [serviceAction("probe.env", { operation: "query" })],
+    local_access: { network: true, files: true, reason_text: { literal: "Test worker revocation" } } };
   const directory = join(home, "plugin-packages", pluginId);
   await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, "index.mjs"), `export default {
-    start() { return { actions: [{ capability_id: "probe.env", handle(_ctx, expected) {
+  const files = { "index.mjs": `export default {
+    start() { return { views: [], actions: [{ capability_id: "probe.env", handle(_ctx, expected) {
       if (expected === "exit") process.exit(1);
       if (expected === null) return Object.keys(process.env).length === 0;
       return Object.keys(process.env).length === 2 && process.env.HTTP_PROXY === expected && process.env.HTTPS_PROXY === expected;
     } }] }; }
-  };`);
+  };` };
+  // This probe exercises credential issue and withdrawal during startup, before any action is called.
+  withStage(files, networkManifest);
+  const declared = parsePluginManifest(networkManifest);
+  await writeFile(join(directory, "index.mjs"), files["index.mjs"]);
   const launch = (network: boolean) => ({ command: process.execPath, cwd: EXTENSION_HOST_DIRECTORY,
     args: confinedNodeArgs([EXTENSION_HOST_DIRECTORY, directory], EXTENSION_HOST_DIRECTORY, { network }) });
   const confined = new ExtensionHost({ launch: launch(false) });
@@ -122,7 +130,7 @@ export async function networkRevocationFixture(t: TestContext, forwarder: Extens
   });
   const definitionAt = (dir: string) => codePackageDefinition({
     pluginId, directory: dir, digest: "fixture", publishedAt: "2026-12-11T00:00:00Z",
-    packaged: { manifest: networkManifest, code: { entrySha256: "fixture" } },
+    packaged: { manifest: declared, code: { entrySha256: "fixture" } },
   }, {
     host: async policy => policy?.network ? network : confined,
     localAccess: (value, partition, revoke) => installedLocalAccess(home, partition, value, revoke),

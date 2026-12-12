@@ -6,6 +6,7 @@ import type { StateMachineDeclaration } from "./plugin-state-machines.js";
 import type { STATE_VOCABULARIES } from "./state-vocabulary.js";
 export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-background.js";
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiContribution } from "./ui.js";
@@ -81,7 +82,9 @@ export interface PluginInstanceRecord {
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */
-export type PluginSource = (binding: import("./plugin-integrations.js").IntegrationBinding) => {
+export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
+
+export interface BoundSource {
   connector_driver: ConnectorDriver;
   signal_adapter: RawEventAdapter;
   /**
@@ -89,11 +92,11 @@ export type PluginSource = (binding: import("./plugin-integrations.js").Integrat
    * Without it the source's account label and configuration stay as they are.
    */
   account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
-};
+}
 
 /** Implementations delivered at start, checked against the Manifest before use. */
 export interface PluginContribution {
-  /** One implementation per source integration_id. */
+  /** Binding a source may first load its worker. */
   sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
   web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;

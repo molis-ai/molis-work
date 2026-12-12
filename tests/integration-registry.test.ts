@@ -537,6 +537,21 @@ test("RAC-890 a source's account reads the way its plugin says; the Host picks n
   assert.equal((await own.bind("silent", "source", binding("two"))).account, undefined, "a plugin that says nothing leaves the source's account alone");
 });
 
+test("only a web search can declare a positive integer query limit", () => {
+  const manifest = manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("library")], []);
+  const parse = (entry: Record<string, unknown>) => parsePluginManifest({ ...manifest,
+    integrations: [{ integration_id: "books", service_id: "library", ...entry }] });
+  assert.equal(parse({ kind: "web_search", max_query_characters: 1 }).integrations![0]!.max_query_characters, 1);
+  for (const limit of [0, -1, 1.5, "2", null]) {
+    assert.throws(() => parse({ kind: "web_search", max_query_characters: limit }),
+      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+  }
+  for (const entry of [{ kind: "source" }, { kind: "document_import", document_source: "books", connection_methods: ["token"] }]) {
+    assert.throws(() => parse({ ...entry, max_query_characters: 1 }),
+      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+  }
+});
+
 test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unknown on a document import, and on a source", () => {
   const base = (integration: Record<string, unknown>) => ({ ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods")], []), integrations: [integration] });
   const documents = (extra: Record<string, unknown>) => base({ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", ...extra });

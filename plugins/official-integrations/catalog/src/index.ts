@@ -89,7 +89,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   };
 }
 
-/** What the connector does with its service: pull a Feed source if it has one, and import the documents it can read. */
+/** The sources, web search and document imports this connector offers. */
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
   if (getCatalogSpec(connectorId).source_available !== false) {
@@ -97,7 +97,8 @@ function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[
     integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
   }
   const search = getCatalogSpec(connectorId).web_search;
-  if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method] });
+  if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method],
+    ...(search.max_query_characters !== undefined ? { max_query_characters: search.max_query_characters } : {}) });
   for (const [source, { service, methods, title }] of Object.entries(DOCUMENT_SOURCES)) {
     if (service === connectorId) integrations.push({ integration_id: source === connectorId ? `${source}-documents` : source, kind: "document_import",
       service_id: connectorId, document_source: source, ...(title ? { title } : {}), connection_methods: methods });

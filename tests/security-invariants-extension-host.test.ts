@@ -1914,7 +1914,7 @@ test("SEC: a committed local-files withdrawal ends an elevated worker during its
 
 test("an ordinary stop finishes its hook while its file grant is live", async t => {
   const { definition, context, stopEvidence, signal, resume } = await extensionHostRevocationFixture(t);
-  await definition.start(context);
+  await readFromContribution(await definition.start(context))();
   const stopping = definition.stop!(context);
   await signal.promise;
   resume();

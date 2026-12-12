@@ -371,6 +371,8 @@ export interface PluginIntegrationDeclaration {
   readonly connection_methods?: readonly ConnectorMethodKind[];
   /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
+  /** Only `web_search`: maximum query length in Unicode code points. */
+  readonly max_query_characters?: number;
 }
 
 /**

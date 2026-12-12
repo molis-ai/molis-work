@@ -127,6 +127,7 @@ class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
+  idle?: { lastUsed: number; hasResults(): boolean; unload(): Promise<void> };
   #syncWatches = 0;
   #syncTimer?: ReturnType<typeof setTimeout>;
 
@@ -161,6 +162,7 @@ class PluginChannel {
       const end = () => setImmediate(() => {
         this.kept.delete(kept);
         this.peer.table.drop(kept);
+        if (this.idle) this.idle.lastUsed = Date.now();
       });
       Promise.resolve(until).then(end, end);
       return kept;
@@ -214,13 +216,16 @@ class PluginChannel {
     const end = () => {
       this.calls.delete(call.token);
       this.peer.table.drop(call);
+      if (this.idle) this.idle.lastUsed = Date.now();
     };
     return { token: call.token, binding: call, end };
   }
 
   activationScope = (): CallScope<HostCall> => {
     this.activation.renew();
-    return { token: this.activation.token, binding: this.activation };
+    return { token: this.activation.token, binding: this.activation, end: () => {
+      if (this.idle) this.idle.lastUsed = Date.now();
+    } };
   };
 
   definition(sent: unknown): PluginDefinition {
@@ -327,6 +332,23 @@ export class ExtensionHost {
 
   /** Whether the instance's worker is running (loaded, or loading). */
   running(instance: string): boolean { return this.#instances.has(instance); }
+
+  /** Only a fully started worker can be idle. Its definition owns unloading and releasing local access. */
+  unloadWhenIdle(instance: string, unload: () => Promise<void>): void {
+    const channel = this.#plugins.get(this.#instances.get(instance)!)!;
+    channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), unload };
+  }
+
+  async sweepIdle(cutoff: number): Promise<void> {
+    const ending: Promise<void>[] = [];
+    for (const channel of this.#plugins.values()) {
+      const { idle } = channel;
+      if (idle && idle.lastUsed <= cutoff && channel.calls.size === 1 && !channel.kept.size && !idle.hasResults()) {
+        ending.push(idle.unload());
+      }
+    }
+    await Promise.all(ending);
+  }
 
   /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
   #forget(worker: string): void {

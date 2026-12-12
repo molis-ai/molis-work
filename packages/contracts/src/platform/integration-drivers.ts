@@ -112,7 +112,6 @@ export type WebSearchDriverResult =
   | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
 
 export interface WebSearchDriver {
-  readonly max_query_characters?: number;
   search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
 }
 

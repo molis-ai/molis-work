@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { IntegrationDriverDefinition, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { PluginContribution, PluginDefinition, PluginSource, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
@@ -155,6 +155,7 @@ export type ReservedIntegrationDeclarations = Pick<IntegrationDeclarations, "has
 export interface RegisteredWebSearch {
   readonly id: string;
   readonly title: string;
+  readonly max_query_characters?: number;
   readonly account?: SourceAccountScope;
   resolve(): Promise<WebSearchDriver>;
 }
@@ -358,6 +359,7 @@ export class IntegrationRegistry {
       if (driver.instances && !implementation(driver.currentContribution(partition))) continue;
       providers.push({
         id: declaration.service_id, title: service.word(service.declaration.title), account,
+        max_query_characters: declaration.max_query_characters,
         async resolve() {
           await driver.enabled?.consent();
           const search = implementation(await driver.ensureContribution(partition));
@@ -422,7 +424,7 @@ export class IntegrationRegistry {
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
-    retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginSource>> {
+    retain?: (validate: () => void) => void, partitionId?: string): Promise<BoundSource> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
     if (entry.declaration.kind !== kind) {
@@ -449,9 +451,8 @@ export class IntegrationRegistry {
     current();
     const source = contribution?.sources?.[integrationId];
     if (!source) throw pluginErrors.integration_unavailable(`来源 ${integrationId} 不可用`);
-    const bound = source(handedBinding(driver!, binding));
-    // Handed over a turn later and checked again (RAC-2615): a producer stopped before the caller holds the binding wins.
-    await Promise.resolve();
+    // A producer stopped while its worker loads or binds must not hand out the binding (RAC-2615).
+    const bound = await source(handedBinding(driver!, binding));
     current();
     return bound;
   }

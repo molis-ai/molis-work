@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, pluginInstallActions, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, ExtensionHost, pluginInstallActions, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -172,11 +172,13 @@ test("a selected registry contribution uses its own account and a detached provi
   assert.equal(sent.length, 3);
 });
 
-test("an installed search provider serves its partition through the same directory that listed it", async t => {
+test("an installed search provider resolves in its partition and loads only for a query within its declared limit", async t => {
   const h = await fixture(t);
   const service = "research-search", id = "library-search";
   const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
-    integrations: [{ integration_id: id, service_id: service, kind: "web_search" as const }] };
+    integrations: [{ integration_id: id, service_id: service, kind: "web_search" as const, max_query_characters: 1 }] };
+  const loads = t.mock.method(ExtensionHost.prototype, "load");
+  const workerLoads = () => loads.mock.calls.filter(call => call.arguments[2].plugin_uuid === manifest.plugin_uuid).length;
   await h.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: `
     export default { start() { return {
       web_search: { "library-search": { async search({ query, count }, control) {
@@ -198,7 +200,15 @@ test("an installed search provider serves its partition through the same directo
   const search = searchActions(h.host, h.reference);
   assert.equal((await search.settings()).sources.find(row => row.source_id === account)?.state, "ready");
   await search.choose(account);
+  const provider = registry.webSearchProviders(DEMO_PROJECT_ID).find(item => item.id === service);
+  assert.ok(provider);
+  await provider.resolve();
+  assert.equal(workerLoads(), 0);
+  await assert.rejects(search.query({ query: "文字" }), { code: "connector.web_search.query_invalid" });
+  assert.equal(workerLoads(), 0);
+  assert.equal(sent.length, 0);
   assert.deepEqual((await search.query({ query: "文", count: 2 })).results, expected);
+  assert.equal(workerLoads(), 1);
   const used = (await search.settings()).last_use;
   await assert.rejects(searchActions(h.host).query({ query: "文" }), { code: "connector.web_search.source_unusable" });
   await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);

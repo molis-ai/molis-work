@@ -185,14 +185,25 @@ export function isReviewDocumentReadable(document: AgentReviewDocument, change?:
   }
 }
 
+const SOURCE_WORD = {
+  ai: "workbench.agent-review.source-ai",
+  policy: "workbench.agent-review.source-policy",
+  person: "workbench.agent-review.source-person",
+  delegation: "workbench.agent-review.source-delegation",
+} as const;
+const RESTORE_WORD = {
+  create: "workbench.agent-review.restore-create",
+  delete: "workbench.agent-review.restore-delete",
+  restore: "workbench.agent-review.restore-text",
+} as const;
 const PHASE_MARK: Record<AgentReviewPhase, { state: StateRingState; tone: string; label: string }> = {
-  reconcile: { state: "verify", tone: "blocked", label: "workbench.agent-review.reconcile" },
-  pending: { state: "approval", tone: "attention", label: "workbench.agent-review.pending" },
-  approved: { state: "waiting", tone: "progress", label: "workbench.agent-review.approved-pending" },
-  done: { state: "done", tone: "done", label: "workbench.agent-review.completed" },
-  failed: { state: "failed", tone: "blocked", label: "workbench.agent-review.approved-failed" },
-  rejected: { state: "cancelled", tone: "blocked", label: "workbench.agent-review.rejected" },
-  cancelled: { state: "cancelled", tone: "idle", label: "workbench.agent-review.withdrawn" },
+  reconcile: { state: "verify", tone: "blocked", get label() { return uiText.text("workbench.agent-review.reconcile"); } },
+  pending: { state: "approval", tone: "attention", get label() { return uiText.text("workbench.agent-review.pending"); } },
+  approved: { state: "waiting", tone: "progress", get label() { return uiText.text("workbench.agent-review.approved-pending"); } },
+  done: { state: "done", tone: "done", get label() { return uiText.text("workbench.agent-review.completed"); } },
+  failed: { state: "failed", tone: "blocked", get label() { return uiText.text("workbench.agent-review.approved-failed"); } },
+  rejected: { state: "cancelled", tone: "blocked", get label() { return uiText.text("workbench.agent-review.rejected"); } },
+  cancelled: { state: "cancelled", tone: "idle", get label() { return uiText.text("workbench.agent-review.withdrawn"); } },
 };
 
 export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string {
@@ -225,8 +236,8 @@ function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
 
 function reviewMark(row: Pick<AgentReviewRow, "request" | "receipt">, phase: AgentReviewPhase) {
   const mark = phase === "done" && row.request.kind === "command"
-    ? { ...PHASE_MARK.done, label: "workbench.agent-review.executed" }
-    : phase === "failed" && row.receipt?.reconciliation ? { ...PHASE_MARK.failed, label: "workbench.agent-review.not-happened" } : PHASE_MARK[phase];
+    ? { ...PHASE_MARK.done, get label() { return uiText.text("workbench.agent-review.executed"); } }
+    : phase === "failed" && row.receipt?.reconciliation ? { ...PHASE_MARK.failed, get label() { return uiText.text("workbench.agent-review.not-happened"); } } : PHASE_MARK[phase];
   return mark;
 }
 
@@ -237,9 +248,9 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
   return {
     id: row.request.review_id, project_id: row.request.project_id,
     title: row.request.document.kind === "tool-operation" && row.request.document.summary ? row.request.document.summary : reviewLabel(row),
-    phase: uiText.text(reviewMark(row, phase).label),
+    phase: reviewMark(row, phase).label,
     decision: decided ? uiText.text(receipt.status === "approved" ? "workbench.authorization.review-approved" : "workbench.authorization.review-rejected") : null,
-    source: decided ? uiText.text(source ? "workbench.agent-review.source-" + source.kind : "workbench.agent-review.source-unrecorded") : null,
+    source: decided ? uiText.text(source ? SOURCE_WORD[source.kind] : "workbench.agent-review.source-unrecorded") : null,
     person: decided && source?.kind === "person" ? source.actor_id : null,
     at: receipt?.decided_at ?? row.request.requested_at,
     detail: receipt?.decision_save_error ?? receipt?.delivery_error ?? receipt?.effect_uncertain ?? receipt?.effect_error ?? null,
@@ -258,7 +269,7 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   const labelClass = document.kind === "command" || document.kind === "text-edit" ? "agent-review-title agent-review-title--code" : "agent-review-title";
   return `<article class="agent-review-row" data-agent-review-item="${p.escape(row.request.review_id)}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="${phase}">
     ${history ? '<details data-review-detail="history"><summary>' : ""}<header class="agent-review-head">
-      <span class="mw-status" data-tone="${mark.tone}">${renderStateRing({ state: mark.state })}${p.escape(uiText.text(mark.label))}</span>
+      <span class="mw-status" data-tone="${mark.tone}">${renderStateRing({ state: mark.state })}${p.escape(mark.label)}</span>
       <span class="${labelClass}"${document.kind === "command" || document.kind === "text-edit" ? ' translate="no"' : ""}>${p.escape(label)}</span>${renderOrigin(row, p)}
       <time>${p.escape(p.formatDate(row.request.requested_at))}</time>
     </header>${history ? "</summary>" : ""}
@@ -314,7 +325,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
   const error = row.receipt?.effect_error;
   const source = row.receipt?.source;
   const sourceLabel = row.receipt && ["approved", "rejected"].includes(row.receipt.status)
-    ? uiText.text(source ? `workbench.agent-review.source-${source.kind}` : "workbench.agent-review.source-unrecorded") : "";
+    ? uiText.text(source ? SOURCE_WORD[source.kind] : "workbench.agent-review.source-unrecorded") : "";
   return `<footer class="agent-review-settled">
     ${blocked}
     ${sourceLabel ? `<span data-review-source="${source?.kind ?? "unrecorded"}">${p.escape(sourceLabel)}</span> · ` : ""}
@@ -386,7 +397,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
     case "rewind": return `<div class="agent-review-doc" data-agent-review-kind="rewind">
       <p>${p.escape(uiText.text("workbench.agent-review.checkpoint", { id: document.checkpoint_id }))}</p>
       <p>${uiText("workbench.agent-review.rewind-boundary")}</p>
-      ${document.files.map(file => `<section><p class="agent-review-target">${p.escape(file.path)} · ${uiText({create:"workbench.agent-review.restore-create",delete:"workbench.agent-review.restore-delete",restore:"workbench.agent-review.restore-text"}[file.change])}</p>
+      ${document.files.map(file => `<section><p class="agent-review-target">${p.escape(file.path)} · ${uiText(RESTORE_WORD[file.change])}</p>
         <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${uiText("workbench.agent-review.current-contents")}</summary><pre>${p.escape(file.before_text === null ? uiText.text("workbench.agent-review.file-missing") : file.before_text === "" ? uiText.text("workbench.agent-review.empty-file") : file.before_text)}</pre></details>
         <p>${uiText("workbench.agent-review.after-rewind")}</p><pre>${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.file-will-be-missing") : file.after_text === "" ? uiText.text("workbench.agent-review.empty-file") : file.after_text)}</pre></section>`).join("")}</div>`;
     default:

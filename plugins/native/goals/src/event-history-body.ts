@@ -35,6 +35,8 @@ export const HISTORY_TYPE_KEYS: Record<string, string> = {
   record: "goals.history.type.record",
 };
 
+export const historyTypeLabel = (type: string) => uiText.text(HISTORY_TYPE_KEYS[type]!);
+
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
   return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
@@ -56,7 +58,7 @@ export function renderHistoryItemBody(
   const { translate: readText, escapeHtml } = primitives;
   if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgedActorKind);
   if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
-  const fallbackType = item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key) ? uiText.text(HISTORY_TYPE_KEYS[item.type_key]!) : item.type_label;
+  const fallbackType = item.type_key && Object.hasOwn(HISTORY_TYPE_KEYS, item.type_key) ? historyTypeLabel(item.type_key) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
 }
 

@@ -47,6 +47,9 @@ const keysOf = (argument: ts.Expression, tables: Map<string, Set<string>>, refer
   // A constant table of the same file: `L(LABEL[state])`, `L(LABEL.ready)`, or a constant string read through its name.
   const table = ts.isElementAccessExpression(node) || ts.isPropertyAccessExpression(node) ? reference(node.expression) : ts.isIdentifier(node) ? reference(node) : null;
   if (table !== null && tables.has(table)) return { keys: [...tables.get(table)!], dynamic: false };
+  // A key carried by a text reference (a refusal's `text_key`, a `TextRef`'s `key`) was written in full where the reference was
+  // made; the call only passes it on. Where it was made, the word counts as referenced or is reported unreferenced.
+  if (ts.isPropertyAccessExpression(node) && (node.name.text === "text_key" || node.name.text === "key")) return { keys: [], dynamic: false };
   if (ts.isConditionalExpression(node)) {
     const a = keysOf(node.whenTrue, tables, reference), b = keysOf(node.whenFalse, tables, reference);
     return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
@@ -351,7 +354,9 @@ const testCall = (name: string | null) => /^(?:globalThis\.)?(?:L|LF|LFor)$/u.te
 const escapeRegExp = (text: string) => text.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
 const scriptPattern = (names?: Wrappers) => new RegExp(String.raw`(?:\bglobalThis\.t(?:\.text)?\b|(?:\bt(?:\.text)?|\buiText(?:\.text)?|\breadText|\bL(?:F|For)?${names?.size ? `|${[...names.keys()].map(escapeRegExp).join("|")}` : ""})\()`);
 
-export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true) {
+type ReadDeclaration = (source: ts.SourceFile, node: ts.ObjectLiteralExpression) => void;
+
+export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration) {
   const source = sourceOf(file, text);
   const reference = repository ? calleeText : pluginReference(source);
   const imports = sdkTranslators(source, reference, repository);
@@ -395,6 +400,10 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
         }
       }
       mention(node);
+      if (readDeclaration && !embedded && ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.parent)) {
+        const name = nameOf(node.name);
+        if (name === "skill_id" || name === "role_id") readDeclaration(source, node.parent);
+      }
       if (repository && !embedded && (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node))) {
         const raw = ts.isTaggedTemplateExpression(node.parent) && node.parent.template === node && calleeText(node.parent.tag) === "String.raw";
         const part = (literal: ts.TemplateLiteralLikeNode) => raw ? literal.rawText ?? "" : literal.text;
@@ -410,7 +419,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   return result;
 }
 
-export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean) {
+export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean, readDeclaration?: ReadDeclaration) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
   const readModule: ReadModule = (from, specifier) => {
     const file = specifier.startsWith(".") ? resolveModule(from, specifier, known) : null;
@@ -420,7 +429,7 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
   };
   for (const file of snapshot.files.filter(isSource)) {
     const text = snapshot.read(file);
-    if (text !== null) scans.set(file, scanFile(file, text, undefined, readModule, !plugin));
+    if (text !== null) scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration));
   }
   if (!plugin) linkPrograms(scans, file => snapshot.read(file), readModule);
   return [...scans.values()];

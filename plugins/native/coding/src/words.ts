@@ -1,13 +1,16 @@
 import type { TextArgValue } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CODING_PLUGIN_ID } from "./contract.js";
+import { say, t, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A value is an SDK text argument or another of Coding's keys read in the same language (a field's name). */
 type Values = Readonly<Record<string, TextArgValue | { readonly key: string }>>;
 export type CodingText = (key: string, values?: Values) => string;
 
 /** Use the calling activation's SDK context; nested field labels are read in the same language. */
-export const codingText: CodingText = (key, values = {}) => t.text(key,
-  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" && "key" in value ? codingText(value.key) : value])));
+const resolveValues = (values: Values) =>
+  Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined).map(([name, value]) => [name, typeof value === "object" && "key" in value ? say.text({ owner: CODING_PLUGIN_ID, key: value.key }) : value]));
+
+export const codingText: CodingText = (key, values = {}) => t.text(key, resolveValues(values));
 
 /**
  * An error worded from one of Coding's stable keys: `make` builds it (a plain `Error`, an `ActionError`, one of the declared
@@ -25,7 +28,7 @@ export const codingFailure = (key: string, values?: Values): Error => codingErro
 export function codingErrorIn(error: unknown): unknown {
   if (!(error instanceof Error)) return codingFailure("coding.server.failed");
   const reported = error as Error & { codingKey?: string; codingValues?: Values };
-  if (reported.codingKey) error.message = codingText(reported.codingKey, reported.codingValues);
+  if (reported.codingKey) error.message = say.text({ owner: CODING_PLUGIN_ID, key: reported.codingKey, args: textArgs(resolveValues(reported.codingValues ?? {})) });
   return error;
 }
 

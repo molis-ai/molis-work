@@ -2,21 +2,24 @@ import { escapeHtml as esc, renderBadge, renderButton, renderSeverityGrid, rende
 import { riskSeverity } from "../model.js";
 import type { RiskLevel, RiskRecord, RiskStatus } from "./types.js";
 
-const uiText = globalThis.t;
+const STATUS_WORD = { open: "risk.status.open", mitigating: "risk.status.mitigating", accepted: "risk.status.accepted", closed: "risk.status.closed" } as const;
+const LEVEL_WORD = { high: "risk.level.high", low: "risk.level.low", medium: "risk.level.medium" } as const;
+const AXIS_WORD = { impact: "risk.field.impact", likelihood: "risk.field.likelihood" } as const;
 
-/** Small shared pieces of the risk page: words, status marks, the severity grid, buttons that carry an action. */
-export const text = (key: string, values?: Record<string, string | number>) => uiText.text(`risk.${key}`, values);
+export const statusLabel = (status: RiskStatus) => globalThis.t.text(STATUS_WORD[status]);
+export const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[level]);
+export const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
 const STATUS_MARK: Record<RiskStatus, { tone: "attention" | "progress" | "hold" | "done"; state: "answer" | "running" | "paused" | "done" }> = {
   open: { tone: "attention", state: "answer" }, mitigating: { tone: "progress", state: "running" },
   accepted: { tone: "hold", state: "paused" }, closed: { tone: "done", state: "done" },
 };
-export const statusMark = (status: RiskStatus) => renderStatusMark({ label: text(`status.${status}`), ...STATUS_MARK[status] });
+export const statusMark = (status: RiskStatus) => renderStatusMark({ label: statusLabel(status), ...STATUS_MARK[status] });
 
 const LEVEL_TONE: Record<RiskLevel, "danger" | "warning" | "neutral"> = { high: "danger", medium: "warning", low: "neutral" };
 const LEVEL_INDEX: Record<RiskLevel, number> = { low: 1, medium: 2, high: 3 };
 export const levelBadge = (axis: "impact" | "likelihood", level: RiskLevel) =>
-  renderBadge({ label: `${text(`field.${axis}`)} ${text(`level.${level}`)}`, tone: LEVEL_TONE[level] });
+  renderBadge({ label: `${axisLabel(axis)} ${levelLabel(level)}`, tone: LEVEL_TONE[level] });
 
 /** Where the risk sits: impact up, likelihood across; the lit cell's tone is its seriousness, and the words say both axes. */
 export function severityGrid(risk: Pick<RiskRecord, "impact" | "likelihood">, size: "small" | "large" = "small") {
@@ -24,7 +27,7 @@ export function severityGrid(risk: Pick<RiskRecord, "impact" | "likelihood">, si
   return renderSeverityGrid({ row: LEVEL_INDEX[risk.impact], column: LEVEL_INDEX[risk.likelihood], size,
     tone: severity === "high" ? "danger" : severity === "medium" ? "warning" : "neutral",
     // The badges beside it name both levels; axis titles would say the same a third time.
-    label: text("grid.label", { impact: text(`level.${risk.impact}`), likelihood: text(`level.${risk.likelihood}`) }) });
+    label: globalThis.t.text("risk.grid.label", { impact: levelLabel(risk.impact), likelihood: levelLabel(risk.likelihood) }) });
 }
 
 /** A button that names what it does in `data-rk-act` (and `data-rk-value`). */

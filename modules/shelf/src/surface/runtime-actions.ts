@@ -10,11 +10,17 @@ import { checkedDocument, documentFromPreview, shelfCopyOf } from "./result-docu
 const text = { type: "string" } as const;
 const preview = { type: "object", properties: { title: text, text, fingerprint: text, source: { type: "object" } }, required: ["title", "text", "fingerprint", "source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
-const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
+const ACTION_TEXT = {
+  "results.list": ["shelf.action.results-list.title", "shelf.action.results-list.description"],
+  "results.preview": ["shelf.action.results-preview.title", "shelf.action.results-preview.description"],
+  "results.receive": ["shelf.action.results-receive.title", "shelf.action.results-receive.description"],
+} as const;
+
+const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project") => {
-  const keyBase = `shelf.action.${name.replaceAll(".", "-")}`;
+  const [titleKey, descriptionKey] = ACTION_TEXT[name];
   return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { title, description,
-    title_text: { key: `${keyBase}.title` }, description_text: { key: `${keyBase}.description` },
+    title_text: { key: titleKey }, description_text: { key: descriptionKey },
     scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output });
 };
 

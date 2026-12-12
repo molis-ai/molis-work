@@ -70,7 +70,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
     dialog.dataset.positionDialog = "";
     const label = surfaceCorrectionWord("confirm-reset");
     dialog.setAttribute("aria-label", label);
-    dialog.innerHTML = '<div class="mw-dialog__shell"><h2>' + e(label) + '</h2><p>' + e(surfaceCorrectionWord("scope." + position?.kind)) + '</p>'
+    dialog.innerHTML = '<div class="mw-dialog__shell"><h2>' + e(label) + '</h2><p>' + e(surfaceCorrectionWord(`scope.${position?.kind}`)) + '</p>'
       + renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", attrs: { "data-position-reset": "cancel" } })
       + renderButton({ label: uiText.text("workbench.position.confirm"), variant: "primary", attrs: { "data-position-reset": "confirm" } }) + "</div>";
     (root.parentElement ?? doc.body).append(dialog);

@@ -12,12 +12,13 @@ const bundle = buildSync({
   absWorkingDir: root, entryPoints: ["tooling/translation-check/src/index.ts"],
   alias: {
     "@molis-ai/molis-work-plugin-sdk/ui": "./packages/plugin-sdk/src/ui.ts",
+    "@molis-ai/molis-work-plugin-sdk": "./packages/plugin-sdk/src/index.ts",
     "@molis-ai/molis-work-contracts": "./packages/contracts/src",
     typescript: import.meta.resolve("typescript"),
   },
   external: ["file:*"], bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent",
 });
-export const { scanFile, scanTree, summarise, isProductSource } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+export const { scanFile, scanTree, summarise, isProductSource, repositoryProblems } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
 
 export function workingTreeSnapshot(root) {
   const files = execFileSync("git", ["-c", "core.quotepath=off", "ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 30 }).split("\0").filter(Boolean);
@@ -37,11 +38,11 @@ export function main(argv) {
   if (flags.has("--json")) process.stdout.write(JSON.stringify(result, null, 2) + "\n");
   else {
     process.stdout.write(`${result.keys} stable words, ${result.packs} locale files, ${result.errors.length} translation problems\n`
-      + `  ${result.calls} resolved calls, ${result.dynamicCalls} dynamic calls, ${result.deadKeys} unreferenced keys (reported)\n`);
-    if (flags.has("--missing")) for (const issue of scan.problems) process.stdout.write(issue + "\n");
+      + `  ${result.calls} resolved calls, ${result.dynamicCalls} dynamic calls, ${result.deadKeys} unreferenced keys\n`);
+    if (flags.has("--missing")) for (const issue of repositoryProblems(scan)) process.stdout.write(issue + "\n");
     if (flags.has("--calls")) for (const call of scan.calls) process.stdout.write(`${call.file}:${call.line} ${call.key}\n`);
     if (flags.has("--dead")) for (const key of scan.dead) process.stdout.write(`unreferenced: ${key}\n`);
   }
-  return scan.problems.length ? 1 : 0;
+  return repositoryProblems(scan).length ? 1 : 0;
 }
 if (isMainScript(import.meta.url)) process.exitCode = main(process.argv.slice(2));

@@ -643,7 +643,23 @@ export const ACTION_INPUT_MISMATCHES = [
   "required", "type", "too_long", "too_short", "too_many", "too_few", "at_most", "at_least", "below", "above", "not_allowed", "format", "other",
 ] as const;
 export type ActionInputMismatch = (typeof ACTION_INPUT_MISMATCHES)[number];
-export const inputMismatchTextKey = (rule: ActionInputMismatch): string => `common.input-mismatch.${rule}`;
+const INPUT_MISMATCH_KEYS = {
+  required: "common.input-mismatch.required",
+  type: "common.input-mismatch.type",
+  too_long: "common.input-mismatch.too_long",
+  too_short: "common.input-mismatch.too_short",
+  too_many: "common.input-mismatch.too_many",
+  too_few: "common.input-mismatch.too_few",
+  at_most: "common.input-mismatch.at_most",
+  at_least: "common.input-mismatch.at_least",
+  below: "common.input-mismatch.below",
+  above: "common.input-mismatch.above",
+  not_allowed: "common.input-mismatch.not_allowed",
+  format: "common.input-mismatch.format",
+  other: "common.input-mismatch.other",
+} as const;
+
+export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
 
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure

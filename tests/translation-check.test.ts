@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
+import { repositoryProblems, scanFile, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 
 const DIR = "plugins/native/alpha", ID = "example.publisher.alpha";
 const ZH = DIR + "/locales/zh.json", EN = DIR + "/locales/en.json", UI = DIR + "/src/ui.ts";
@@ -37,11 +37,62 @@ test("the repository retains its TypeScript source scope and readText convention
   assert.deepEqual(result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(), ["alpha.page.missing", "原文"]);
 });
 
+test("PRM-10 4c: an unused word, a key built at runtime, a missing translation and a different argument each block the repository, and pass once undone", () => {
+  const words = (zh: Record<string, string>, en: Record<string, string>) => ({ [ZH]: messages("zh", zh), [EN]: messages("en", en) });
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭" }, en = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close" };
+  const clean = { ...core(), ...words(zh, en) };
+  const blocks = (files: Record<string, string>) => repositoryProblems(read(files));
+  assert.deepEqual(blocks(clean), []);
+  assert.equal(blocks({ ...clean, ...words({ ...zh, "alpha.page.extra": "多" }, { ...en, "alpha.page.extra": "More" }) }).length, 1, "a word nothing reads");
+  assert.equal(blocks({ ...clean, [DIR + "/src/state.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const said = (state: string) => t.text("alpha.page." + state);' }).length, 1,
+    "a key built at runtime");
+  assert.notDeepEqual(blocks({ ...clean, ...words(zh, { "alpha.page.open": "Open {name}" }) }), [], "a translation removed from one language");
+  assert.notDeepEqual(blocks({ ...clean, ...words(zh, { ...en, "alpha.page.open": "Open {title}" }) }), [], "an argument named differently in one language");
+});
+
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
   const result = read(core());
   assert.deepEqual(result.problems, []);
   assert.deepEqual(new Set(result.calls.map(call => call.key)), new Set(["alpha.page.open", "alpha.page.close"]));
   assert.deepEqual(result.dead, ["alpha.page.unused"]);
+});
+
+test("Manifest TextRefs and declared methods and roles count only their display fields", () => {
+  const files = core();
+  const words = {
+    "alpha.directory.title": "A", "alpha.permission.reason": "B", "alpha.skill.guide.description": "C",
+    "alpha.skill.guide.when-to-use": "D", "alpha.skill.guide.when-not-to-use": "E",
+    "alpha.agent-role.team-lead.name": "F", "alpha.agent-role.team-lead.purpose": "G", "alpha.agent-role.other.name": "H",
+  };
+  const result = read({ ...files, [ZH]: messages("zh", words), [EN]: messages("en", words),
+    [manifest]: 'import { methods } from "./ui.js";' + files[manifest].replace("ui: {", `name_text: { key: "alpha.directory.title" },
+      permissions: [{ reason_text: { key: "alpha.permission.reason" } }],
+      methods, agent: { roles: [{ role_id: "team.lead", name: "Lead" }] }, ui: {`),
+    [DIR + "/src/id.ts"]: files[DIR + "/src/id.ts"] + 'export const GUIDE = "guide";',
+    [UI]: `import { GUIDE as id } from "./id.js";
+      export const methods = [{ skill_id: id, name: "Guide", summary: "Help", tools: [], description: "Help", when_to_use: "Now" }];
+      const selection = { role_id: "other" };`,
+  });
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.dead.sort(), ["alpha.agent-role.other.name", "alpha.skill.guide.when-not-to-use"]);
+});
+
+test("content words follow pack TextRefs and SDK-parsed SKILL.md declarations, independent of the body", () => {
+  const root = "plugins/content/handbook/", body = root + "skills/guide/SKILL.md";
+  const words = { "alpha.directory.name": "A", "alpha.directory.summary": "B", "alpha.skill.guide.name": "C",
+    "alpha.skill.guide.description": "D", "alpha.skill.guide.when-not-to-use": "E", "alpha.skill.else.name": "F" };
+  const files = {
+    [root + "pack-content.json"]: JSON.stringify({ plugin_uuid: ID, name_text: { key: "alpha.directory.name" },
+      summary_text: { key: "alpha.directory.summary" }, locales: { default: "zh", available: ["zh", "en"], text_prefix: "alpha" } }),
+    [root + "locales/zh.json"]: messages("zh", words), [root + "locales/en.json"]: messages("en", words),
+    [body]: "---\nname: guide\ndescription: Example\napplies_to: both\n---\nalpha.skill.else.name",
+  };
+  const result = read(files);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.dead.sort(), ["alpha.skill.else.name", "alpha.skill.guide.when-not-to-use"]);
+  const wrongId = read({ ...files, [body]: files[body].replace("name: guide", "name: different") });
+  assert.ok(wrongId.problems.some(problem => problem.includes(body)));
+  assert.ok(wrongId.dead.includes("alpha.skill.guide.description"));
 });
 
 // 47-1 C (user 2026-11-22): a platform package's framed surface (the plugin studio) declares its words in its Manifest, as a plugin does.
@@ -105,9 +156,16 @@ test("FSS-53 SDK translator aliases cannot hide a missing or source-language key
 test("FSS-53 only platform common words cross a plugin owner boundary", () => {
   const registry = "packages/design-system/resources/registry.json", owner = "apps/workbench/resources/locales/";
   const file = core()[UI] + '\nsayOwn("workbench.control.private"); sayOwn("common.control.save");';
-  const platform = (locale: string) => messages(locale, { "workbench.control.private": "Private", "common.control.save": "Save" }, "workbench");
+  const platform = (locale: string) => messages(locale, { "workbench.control.private": "Private", "common.control.save": "Save",
+    "workbench.skin.name": "Skin", "workbench.skin.title": "Title", "workbench.skin.unused": "Unused" }, "workbench");
   const result = read({ ...core(), [UI]: file,
-    [registry]: JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" }] }),
+    [registry]: JSON.stringify({ resources: [
+      { kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" },
+      { kind: "skin", owner: "design-system", package: "@molis/workbench", path: "resources/skin.json",
+        title_text: { key: "workbench.skin.title" } },
+    ] }),
+    "apps/workbench/resources/skin.json": JSON.stringify({ name: { key: "workbench.skin.name" }, id: "workbench.skin.unused" }),
+    "apps/workbench/resources/other.json": JSON.stringify({ name: { key: "workbench.skin.unused" } }),
     "apps/workbench/package.json": JSON.stringify({ name: "@molis/workbench" }),
     "apps/workbench/resources/languages.json": JSON.stringify({ format_version: 1, default: "zh", languages: [
       { tag: "zh", html_lang: "zh-CN", intl: "zh-CN", direction: "ltr", name: "简体中文" },
@@ -116,6 +174,7 @@ test("FSS-53 only platform common words cross a plugin owner boundary", () => {
     [owner + "zh.json"]: platform("zh"), [owner + "en.json"]: platform("en"),
   });
   assert.deepEqual(result.problems, [UI + ":5: workbench.control.private belongs to another producer"]);
+  assert.deepEqual(result.dead.sort(), ["alpha.page.unused", "workbench.skin.unused"]);
 });
 
 test("FSS-52 the gate flags the removed translator and manifest fields even with an otherwise valid pack", () => {

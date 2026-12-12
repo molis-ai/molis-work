@@ -2,12 +2,12 @@ import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf } from "@molis-ai
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelFailure, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfExecutionControl, ShelfMaterialPorts, ShelfModelSelection } from "../contract.js";
 import { finalizeShelfRecipeResult, isShelfFailure, resolvedChoiceId, shelfErrors, type ShelfFailure } from "../index.js";
-import { shelfInstruction } from "./prompts.js";
+import { shelfPromptId } from "./prompts.js";
 
 const unavailable = () => shelfErrors.no_model("请在设置中配置 AI 模型，再为置物架选择可用模型");
 const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
@@ -40,7 +40,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       : "text";
     let execution: BoundedInferenceReceipt | undefined;
     try {
-      const result = await model.complete(instructed(shelfInstruction(input.recipe, optionId), data), { selection: input.selection,
+      const result = await model.complete({ prompt_id: shelfPromptId(input.recipe, optionId), data }, { selection: input.selection,
         signal: control.signal, images, output });
       execution = result.execution;
       // Shelf's own settings (model choice, shortcut, sources) changing while it ran do not discard the answer (SLIM-10).

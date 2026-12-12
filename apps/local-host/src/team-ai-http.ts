@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { preparePrompt } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
@@ -47,14 +46,14 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const generate = hostTextGeneration({homeDirectory: directory, selection: choice,
     resolveInference: () => resolvePrologueInference(teamHome)});
   if (!generate) throw textModelRequired();
-  let recordUse: (() => void) | undefined;
-  const request = resolveModelPrompt(teamHome, instructed(TEAM_AI_REPLY, prompt), TEAM_AI_REPLY.prompt_id,
-    { onDispatch: record => { recordUse = record; } });
-  const answer = await generate(request, { signal, beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" });
+  const sent = preparePrompt(teamHome, { ...TEAM_AI_REPLY, data: prompt });
+  const answer = await generate(sent.user, { system: sent.system, signal,
+    beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" });
   await check();
   answer.validateResult();
   const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;
-  recordUse?.();
+  // Team use waits until the member still has access to the answer.
+  sent.recordUse();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};
 }

@@ -11,6 +11,8 @@
     "form.agent-prompt.form-draft-questions.purpose": "ご要望に合わせてフォームの質問案を作成します。対象者・質問数・目的がはっきりしない場合は、先にいくつか選択式の質問をします",
     "form.agent-prompt.form-draft-questions.title": "質問を作成",
     "form.agent-prompt.form-draft-questions.used-by-1": "Form の質問作成",
+    "form.agent-prompt.form-receive-questions.purpose": "ワークフローから引き継いだ原文をもとに、フォームの質問と説明を作成します",
+    "form.agent-prompt.form-receive-questions.title": "引き継ぎ内容から質問を作成",
     "form.ai.add-this": "この内容で質問を追加",
     "form.ai.cannot-draw": "補足質問をここで表示できませんでした。要望をもう少し具体的にして再度お試しください",
     "form.ai.draft": "AI で質問を作成",

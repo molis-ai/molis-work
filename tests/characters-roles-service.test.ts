@@ -6,7 +6,8 @@ import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { forgetHomeProject } from "@molis-ai/molis-work-storage";
-import { CHARACTERS_HOME_TABLES, createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { CHARACTERS_HOME_TABLES, openCharacters } from "./fixtures/characters-store.js";
+import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
 
 // The role service (specs/onboarding-coverage/role-service-design.md §2–§4, §9): members whose two sections each follow the original
 // or are the project's own, the prompt when the original changes, how a new task's role is chosen, template adoption and the reads

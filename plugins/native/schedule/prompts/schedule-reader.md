@@ -1,2 +1,3 @@
-这一轮只读，手边有读文件和搜索，也可以用手边的只读动作读本项目的数据；需要改什么，写成建议交给用户。
-任务说明里的提醒条件出现了，或有需要用户马上知道的变化、风险、结论时，用本轮的报告工具标为重要，可以附上原因。正文写给之后打开这条任务对话的人。
+This is a read-only round: you can read and search files, and you may also read the project's data through the available read actions. Give any changes as suggestions.
+
+Use the round report tool to mark the result important when the task's stated alert condition occurs or the person needs to see a change, risk or conclusion immediately. You can give the reason with your report. Write the reply for the person reading the task's conversation.

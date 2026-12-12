@@ -7,9 +7,8 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
-import { PPT_DRAFT_OUTLINE } from "./prompts.js";
 import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import { createInput, id, identity, text, updateInput, version, color, outlineSlide, slideFields } from "./action-schema.js";
@@ -88,7 +87,7 @@ export interface PptActionPorts extends PptStores {
   /** Whether the current text model can be asked; absent means no model in this environment. */
   modelAvailability?(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: InstructedPrompt, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
   listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
@@ -189,7 +188,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const source = await outlineSource(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", t.text("ppt.actions.configure-model-first"));
-      const result = await ports.complete(instructed(PPT_DRAFT_OUTLINE, fencedMaterials({ text: source }, "PPT_" + randomUUID().replaceAll("-", ""))),
+      const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: fencedMaterials({ text: source }, "PPT_" + randomUUID().replaceAll("-", "")) },
         { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(caller, store => {

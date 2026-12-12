@@ -1,7 +1,7 @@
 export { LINGGUANG_UI_CONTRIBUTION_ID, lingguangUiContribution, lingguangUiDescriptor, renderLingguangWorkbench } from "./ui.js";
 export type { LingguangUiModel, LingguangUiPrimitives, LingguangUiSurface } from "./ui.js";
 export { LINGGUANG_STYLES } from "./styles.js";
-export { LINGGUANG_INSTRUCTIONS } from "./prompts.js";
+export { lingguangPrompts } from "./prompts.js";
 export { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID, lingguangManifest } from "./manifest.js";
 export { ownLingguangStores, LingguangStore, LINGGUANG_DATABASE } from "./store.js";

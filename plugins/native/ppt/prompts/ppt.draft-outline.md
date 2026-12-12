@@ -1,1 +1,1 @@
-把用户给的文字整理成最多 12 页的演示稿。为演示稿和每一页拟标题，每页列出 2–5 条要点，每条不超过 40 字。需要时补充讲者备注。
+Turn the person's text into a presentation of up to 12 slides. Give the presentation and each slide a title. Use two to five bullets per slide, with at most 40 characters per bullet. Add speaker notes where helpful.

@@ -1,13 +1,14 @@
 // Stage 3e-0b of specs/ai-input-receipts: the parent that hands its children their own directories (Coding's writers) may
 // say how it handles a supplement. It holds the writing tools only to hand them to its children (its own directory is read-only
 // in the runtime; tests/prologue-writer-authority.test.ts asserts those refusals) and still holds no other tool that runs anything.
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";

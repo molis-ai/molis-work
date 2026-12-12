@@ -1,3 +1,4 @@
+import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
 import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
@@ -8,7 +9,7 @@ import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
-import { CHARACTERS_HOME_TABLES } from "@molis-ai/molis-work-module-characters";
+import { charactersStore } from "./characters-store.js";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
@@ -61,6 +62,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   TEAM_PAGE_DRAFT_TABLES,
   PLACEMENT_HOME_TABLES,
   AGENT_DEFINITIONS_HOME_TABLES,
+  PROMPT_HOME_TABLES,
   AGENT_DECLARATIONS_HOME_TABLES,
   CONNECTORS_HOME_TABLES,
   OUTBOUND_MCP_HOME_TABLES,
@@ -70,7 +72,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
-  CHARACTERS_HOME_TABLES,
+  charactersStore.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,
   MEMORY_LEDGER_HOME_TABLES,

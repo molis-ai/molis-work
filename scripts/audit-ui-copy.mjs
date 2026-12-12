@@ -55,9 +55,10 @@ const ZH_RULES = [
   { id: "zh.arrow-path", label: "菜单或设置路径使用箭头（应统一用 › ）", pattern: /(?:设置|个人|项目|偏好|模型|记忆|能力|插件|工作台|目录|入口)\s*(?:->|→)\s*/u },
 ];
 
+// Names a button may capitalize past its first word. The plugins' own names are not written here: they come from each Manifest's
+// `name_text`, as the English pack words it (`pluginNames`), so a plugin added or renamed needs no change to this list.
 const EN_PROPER_NOUNS = new Set([
-  "Molis", "Work", "Goal", "Goals", "Frame", "Inbox", "Feed", "Schedule", "Coding", "Git", "Diff",
-  "Cognia", "Jelly", "Shelf", "Pages", "Forms", "Dataset", "PPT", "PowerPoint", "Issue", "Brief",
+  "Molis", "Work", "Goal", "Frame", "PowerPoint",
   "Alchemist", "Studio", "Prologue", "AI", "Runtime", "Agent", "Agents", "Skill", "Skills", "Character", "Characters",
   "TypeSafe", "MCP", "OAuth", "API", "CLI", "TUI", "SSH", "HTTP", "HTTPS", "JSON", "CSV", "PDF", "Markdown", "Word", "ID",
   "GitHub", "GitLab", "Bitbucket", "Gmail", "Google", "Drive", "Calendar", "Microsoft", "Outlook", "OneDrive", "SharePoint", "Teams",
@@ -185,12 +186,34 @@ function stripHtmlComments(source) {
   return source.replace(/<!--[\s\S]*?-->/gu, (match) => maskPreservingNewlines(match));
 }
 
-function isTitleCaseButton(key, text) {
+function isTitleCaseButton(key, text, names) {
   if (!/\.(?:btn|button|cta|submit|create|open|add|save|delete|remove)(?:$|-)/u.test(key)) return false;
   const words = text.trim().split(/\s+/u);
   if (words.length < 2 || words.length > 5) return false;
   if (!words.every((w) => /^[A-Z][A-Za-z0-9-]*$/u.test(w))) return false;
-  return words.slice(1).some((w) => !EN_PROPER_NOUNS.has(w));
+  return words.slice(1).some((w) => !EN_PROPER_NOUNS.has(w) && !names.has(w));
+}
+
+/**
+ * The words of every plugin's name as its Manifest gives it: the `name_text` key each tracked `manifest.ts` / `manifest.json` declares
+ * (read from the syntax tree, not by pattern), worded by the English packs.
+ */
+function pluginNames(root, tracked, english) {
+  const keys = new Set();
+  const collect = (node) => {
+    if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) && node.name.text === "name_text" && ts.isObjectLiteralExpression(node.initializer)) {
+      for (const property of node.initializer.properties) {
+        if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === "key" && ts.isStringLiteralLike(property.initializer)) keys.add(property.initializer.text);
+      }
+    }
+    ts.forEachChild(node, collect);
+  };
+  for (const file of tracked.filter((f) => /(?:^|\/)manifest\.(?:ts|json)$/u.test(f) && !/(?:^|\/)(?:tests|fixtures|examples)\//u.test(f))) {
+    const source = fs.readFileSync(path.join(root, file), "utf8");
+    if (file.endsWith(".json")) { const key = JSON.parse(source).name_text?.key; if (typeof key === "string") keys.add(key); }
+    else collect(ts.createSourceFile(file, source, ts.ScriptTarget.Latest));
+  }
+  return new Set([...keys].flatMap((key) => typeof english.get(key) === "string" ? english.get(key).split(/\s+/u) : []));
 }
 
 function isAllowedEnCjk(key, text) {
@@ -255,7 +278,7 @@ function stripNativeComments(source) {
   return out;
 }
 
-export function auditLocaleText({ file, locale, key, text, categoryFilter = null }) {
+export function auditLocaleText({ file, locale, key, text, categoryFilter = null, names = new Set() }) {
   const findings = [];
   const base = String(locale ?? "").split("-")[0];
   const isTierB = TIER_B_FILE.test(file) || TIER_B_KEY.test(key);
@@ -268,7 +291,7 @@ export function auditLocaleText({ file, locale, key, text, categoryFilter = null
     if (rule.pattern.test(text)) findings.push({ file, key, rule: rule.id, label: rule.label, text });
   }
   if (base === "en") {
-    if ((!categoryFilter || categoryFilter === "en.title-case-cta") && isTitleCaseButton(key, text)) {
+    if ((!categoryFilter || categoryFilter === "en.title-case-cta") && isTitleCaseButton(key, text, names)) {
       findings.push({ file, key, rule: "en.title-case-cta", label: "Button/CTA uses Title Case instead of Sentence case", text });
     }
     if ((!categoryFilter || categoryFilter === "en.cjk-leak") && CJK_SCRIPT.test(text) && !isAllowedEnCjk(key, text)) {
@@ -345,10 +368,14 @@ export function auditRepositoryCopy(root, options = {}) {
     .filter((f) => LOCALE_JSON_FILE.test(f))
     .filter((f) => !f.startsWith("examples/") && !f.startsWith("tests/") && !/(?:^|\/)fixtures\//u.test(f));
 
+  const packs = new Map(localeFiles.map((file) => [file, JSON.parse(fs.readFileSync(path.join(root, file), "utf8"))]));
+  const english = new Map([...packs].filter(([file, pack]) => (pack.locale ?? path.basename(file, ".json")) === "en")
+    .flatMap(([, pack]) => Object.entries(pack.messages ?? {})));
+  const names = pluginNames(root, tracked, english);
   const findings = [];
   for (const file of localeFiles.sort()) {
     if (ownerFilter && !file.includes(ownerFilter)) continue;
-    const parsed = JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+    const parsed = packs.get(file);
     const locale = typeof parsed.locale === "string" ? parsed.locale : path.basename(file, ".json");
     const checkEveryKey = includeCatalog || WORKBENCH_MAIN_PACK.test(file) || CATALOG_SUBPACK_FILE.test(file);
     const messages = parsed.messages ?? {};
@@ -357,7 +384,7 @@ export function auditRepositoryCopy(root, options = {}) {
       const texts = typeof entry === "string" ? [entry] : Object.values(entry?.forms ?? {});
       for (const text of texts) {
         if (typeof text !== "string") continue;
-        findings.push(...auditLocaleText({ file, locale, key, text, categoryFilter }));
+        findings.push(...auditLocaleText({ file, locale, key, text, categoryFilter, names }));
       }
     }
   }

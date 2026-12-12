@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -31,13 +32,13 @@ const until = async (what: string, check: () => boolean, ms = 20_000) => {
   for (const deadline = Date.now() + ms; !check();) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
-const plan = (title: string, file: string) => ({ source: { artifact_id: `plan-${file}`, version: 1 }, title, steps: [
+const plan = (title: string, file: string) => ({ source: { version_uuid: randomUUID() }, title, steps: [
   { id: "step-1", title: `改 ${file}`, acceptance: `${file} 的测试通过` },
   { id: "step-2", title: `给 ${file} 补用例`, acceptance: "新用例通过" },
 ] });
 /** A session title well past any list's width, emoji included: it is kept whole. */
 const titleOf = (task: string) => `${task.slice(0, 3)} ${"标题🟢".repeat(1_000)}`;
-const materialOf = (one: ReturnType<typeof plan>) => ({ material_id: "plan", source_artifact_id: one.source.artifact_id, source_version: 1, title: one.title, text: JSON.stringify(one) });
+const materialOf = (one: ReturnType<typeof plan>) => ({ material_id: "plan", source_version_uuid: one.source.version_uuid, title: one.title, text: JSON.stringify(one) });
 
 // PA-03 (specs/prologue-adoption §4.6.10): each conversation of a project works its confirmed plan on its own board (one
 // board per conversation, the user's 12-01 decision; the project's board carries only what goes between conversations).
@@ -109,8 +110,11 @@ test("PA-03: two conversations report at once on their own boards and both land;
     const one = await adapter.createSession({ ...owner, directory, title: "一号" }), two = await adapter.createSession({ ...owner, directory, title: "二号" });
     const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
     ids = { ONE: one.session_id, TWO: two.session_id, OUT: out.session_id };
-    const start = (session: typeof one, task: string, file?: string) => host.start("prologue", { ...owner, ...(session === out ? { project_id: "other" } : {}), session, directory, role_id: "builder", task,
-      session_title: titleOf(task), ...(file ? { execution_plan: plan(task, file), text_materials: [materialOf(plan(task, file))] } : {}) } as never, authority);
+    const start = (session: typeof one, task: string, file?: string) => {
+      const execution_plan = file ? plan(task, file) : undefined;
+      return host.start("prologue", { ...owner, ...(session === out ? { project_id: "other" } : {}), session, directory, role_id: "builder", task,
+        session_title: titleOf(task), ...(execution_plan ? { execution_plan, text_materials: [materialOf(execution_plan)] } : {}) } as never, authority);
+    };
     const [oneRound, twoRound] = await Promise.all([start(one, "ONE_TASK 改 a.ts", "a.ts"), start(two, "TWO_TASK 改 b.ts", "b.ts")]);
     await until("both reported", () => reported === 2);
     // The conversations are listed on the project's board under the session titles they were started with, whole.

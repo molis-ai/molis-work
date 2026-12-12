@@ -81,9 +81,9 @@ test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the c
   const listed = await handlerOf(handlers, shelfRuntimeActions.results).handle(owner, {});
   // The project's 成果库 versions first, then its process items, each in the order the platform lists them.
   assert.deepEqual(listed, { results: [
-    { reference: REPORT_REFERENCE, title: "已固定的原报告" },
-    { reference: { version_uuid: second.version_uuid }, title: "报告 run-2" },
-    { reference: CHANGESET_REFERENCE, title: "这一轮的固定变更" },
+    { reference: REPORT_REFERENCE, version: 1, title: "已固定的原报告" },
+    { reference: { version_uuid: second.version_uuid }, version: second.version, title: "报告 run-2" },
+    { reference: CHANGESET_REFERENCE, version: 1, title: "这一轮的固定变更" },
   ] });
   // The list opens no body: the plan type is not one Shelf consumes, an archived version is not listed, and a foreign producer with no
   // registered document or preview role is skipped. A version that still will not read says so when it is previewed (W5-01-CODING-11).
@@ -98,7 +98,7 @@ test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person 
   assert.equal(await code(fakePlatform({ artifacts: [reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CONSUMED), REPORT_REFERENCE), "shelf.unavailable", "another producer without a document/preview role");
   const forged = reportRecord({ payload: { title: "伪造", run_id: "other-run", source: { session_id: "session-a" }, body_markdown: "x" } });
   assert.equal(await code(fakePlatform({ artifacts: [forged] }, CONSUMED), REPORT_REFERENCE), "coding.shelf_material_invalid", "not a Coding report of that session and round");
-  const other = changeSetRecord({ artifact_id: "coding-changeset:session-a:other-run" });
+  const other = changeSetRecord({ version_uuid: "c8b4b992-afe2-4a58-81c0-e9b665b8fb24", artifact_id: "coding-changeset:session-a:other-run" });
   assert.equal(await code(fakePlatform({ processItems: [other] }, CONSUMED), { version_uuid: other.version_uuid }), "coding.shelf_material_invalid", "a change set whose round is not the one its identity names");
 });
 

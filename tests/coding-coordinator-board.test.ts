@@ -112,12 +112,14 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
   const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   try {
     const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
+    const outsidePlan = planOf("c.ts");
     const outRound = await host.start("prologue", { ...owner, project_id: "other", session: out, directory, role_id: "builder", task: "OTHER_TASK 改 c.ts",
-      execution_plan: planOf("c.ts"), text_materials: [materialOf(planOf("c.ts"))] } as never, authority);
+      execution_plan: outsidePlan, text_materials: [materialOf(outsidePlan)] } as never, authority);
     assert.equal((await ended(outRound.ref)).phase, "completed");
+    const neighbourPlan = planOf("d.ts");
     const neighbour = await adapter.createSession({ ...owner, directory, title: "同项目" });
     const peerRound = await host.start("prologue", { ...owner, session: neighbour, directory, role_id: "builder", task: "PEER_TASK 改 d.ts",
-      execution_plan: planOf("d.ts"), text_materials: [materialOf(planOf("d.ts"))] } as never, authority);
+      execution_plan: neighbourPlan, text_materials: [materialOf(neighbourPlan)] } as never, authority);
     const peerBefore = (await ended(peerRound.ref)).step_board;
     const session = await adapter.createSession({ ...owner, directory, title: "协作" });
     const first = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);

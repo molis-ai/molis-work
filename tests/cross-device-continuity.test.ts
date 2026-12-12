@@ -32,7 +32,7 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
   const db=new LocalProjectDatabase(dbPath);
   writeProjectRoot(db.db,projectId,new Date().toISOString());
   installProducers(db.db,{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',artifact_types:['io.test.document']});
-  openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
+  const {artifact} = openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
     producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
   db.close();
   const ref=molisWorkHostProjectReference({projectId,databasePath:dbPath});
@@ -49,7 +49,7 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
   let storage=openServerDatabase(join(directory,'server'));
   let identity=new Identity(storage.db),events=new ServerEvents(storage.db),service=new ContinuityService(storage.db,identity,events,factory);
   const owner=identity.createMember('桌面用户');
-  service.registerProject({id:projectId,title:'设备接续',item_ids:[],artifacts:[{artifact_id:'shared-artifact',version:2}]},owner.id);
+  service.registerProject({id:projectId,title:'设备接续',item_ids:[],artifacts:[{version_uuid:artifact.version_uuid}]},owner.id);
   let running=await startServer({identity,events,continuity:service,port:0});
   const desktop=new Client(()=>running.origin),phone=new Client(()=>running.origin),member=new Client(()=>running.origin),viewer=new Client(()=>running.origin);
   const path=`/projects/${projectId}`;
@@ -63,6 +63,7 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     assert.equal((await member.request('/continuity/api/connect',{code:pair.code,display_name:'冒用',device_label:'第三台'})).status,401);
     const first=await phone.get(path);
     assert.deepEqual(first.items,[]);
+    assert.equal(first.artifacts[0].version_uuid,artifact.version_uuid);
     assert.match(first.artifacts[0].content,/实际固定成果正文/);
     assert.doesNotMatch(JSON.stringify(first),/never-export|database_path/);
     await running.close();storage.close();await host.close();
@@ -98,6 +99,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     assert.equal((await phone.request('/continuity/api'+path)).status,401);
     const bundle=await desktop.get(path+'/assets');assert.doesNotMatch(JSON.stringify(bundle),/never-export|database_path/);
     assert.deepEqual(bundle.sections,[]);
+    assert.equal(bundle.artifacts[0].version_uuid,artifact.version_uuid);
+    assert.equal(bundle.artifacts[0].supersedes_version,null);
+    assert.equal(Object.hasOwn(bundle.artifacts[0],"source_supersedes_version"),false);
     assert.equal(invokedCapabilities.every(id => id === "artifacts.read"), true, "continuity invokes only neutral artifacts.read");
     // D0002-04: exporting a shared version grants no authority to share it in a destination Home.
     await assert.rejects(()=>restoreWorkAssets(bundle,join(directory,'refused-team-device')),{code:'actions.forbidden'});
@@ -112,7 +116,7 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     const restored=await restoreWorkAssets(personalBundle,join(directory,'new-device'));
     assert.equal(restored.restored,1);assert.ok(restored.warnings.some(w=>w.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const moved=await readRestoredAssets(join(directory,'new-device'),projectId);
-    assert.equal(moved.artifacts[0]?.artifact_id,'shared-artifact');assert.equal(moved.artifacts[0]?.version,2);
+    assert.equal(moved.artifacts[0]?.version_uuid,artifact.version_uuid);assert.equal(moved.artifacts[0]?.artifact_id,'shared-artifact');assert.equal(moved.artifacts[0]?.version,2);
     assert.deepEqual(moved.artifacts[0]?.payload,{content:'实际固定成果正文'});
     await restoreWorkAssets(personalBundle,join(directory,'new-device'));assert.equal((await readRestoredAssets(join(directory,'new-device'),projectId)).artifacts.length,1);
     const tampered=structuredClone(personalBundle);tampered.artifacts[0].content.payload={content:'tampered'};

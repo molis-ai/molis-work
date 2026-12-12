@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceErrors, type AcceptanceDecideRequest, type AcceptanceDeliverRequest, type AcceptanceEvidenceRef, type AcceptanceGap, type AcceptanceReadRequest, type AcceptanceReadResult, type AcceptanceReportInput,
   type AcceptanceReportRequest, type AcceptanceSetRequest, type AcceptanceSubject, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 import { acceptanceView, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./state.js";
 import { AcceptanceStore } from "./store.js";
@@ -12,7 +14,7 @@ export interface AcceptanceCaller { project_id: string; actor_id: string; person
 /** What the platform can look up about cited evidence, asked as the caller. A lookup that fails is evidence that could not be read. */
 export interface AcceptanceEvidencePorts {
   /** Whether this exact version is in the 成果库 for the caller to read. */
-  artifactReadable(reference: { artifact_id: string; version: number }): Promise<boolean>;
+  artifactReadable(reference: ArtifactReference): Promise<boolean>;
   /** The Agent Host's own record of commands in one round of the caller's own session; "none" when that session has no such round. */
   checkRun(runId: string, callIds: readonly string[]): Promise<{ commands: ReadonlyArray<{ call_id: string; recorded: boolean; exit_code: number | null; timed_out: boolean; cancelled: boolean; changed_after: boolean }> } | "none">;
   /** The call was cancelled: a failed lookup is then the cancellation, not unreadable evidence. */
@@ -42,7 +44,7 @@ async function checkCitedEvidence(report: AcceptanceReportInput, delivery: Deliv
     }
   };
   for (const reference of evidence) {
-    if (reference.kind === "artifact_version" && await lookup(() => ports.artifactReadable(reference)) !== true) return "evidence_unreadable";
+    if (reference.kind === "artifact_version" && await lookup(() => ports.artifactReadable({ version_uuid: reference.version_uuid })) !== true) return "evidence_unreadable";
   }
   const receipts = evidence.flatMap(reference => reference.kind === "command_receipt" ? [reference] : []);
   if (!receipts.length) return null;
@@ -160,11 +162,17 @@ export class AcceptanceService {
    */
   async report(caller: AcceptanceCaller, request: AcceptanceReportRequest, ports: AcceptanceEvidencePorts): Promise<AcceptanceView> {
     const subject = this.subject(request.subject), at = this.now();
-    for (const report of request.reports) {
+    const reports = request.reports.map(report => {
       if (!report.checked.version.trim() || !report.method.trim() || !report.observed.trim()) {
         throw acceptanceErrors.invalid("核查版本、方法与观察结果不能为空");
       }
-    }
+      const evidence = (report.evidence ?? []).map((ref): AcceptanceEvidenceRef => {
+        if (ref.kind !== "artifact_version") return ref;
+        if (!isUuid(ref.version_uuid)) throw acceptanceErrors.invalid("成果证据缺少有效的版本编号");
+        return { kind: ref.kind, version_uuid: ref.version_uuid };
+      });
+      return { ...report, evidence };
+    });
     const before = this.store.rows(this.known(caller, subject));
     if (!before.deliveries.length) throw acceptanceErrors.version_unknown("还没有记过交付，没有可核对的版本");
     // `undefined`: not this object, or not a version that was ever delivered — recorded as `wrong_object`.
@@ -178,9 +186,9 @@ export class AcceptanceService {
     const readable = new Map<string, Promise<boolean>>();
     const runs = new Map<string, ReturnType<AcceptanceEvidencePorts["checkRun"]>>();
     const asked: AcceptanceEvidencePorts = { ...ports,
-      artifactReadable: reference => once(readable, `${reference.artifact_id}@${reference.version}`, () => ports.artifactReadable(reference)),
+      artifactReadable: reference => once(readable, reference.version_uuid, () => ports.artifactReadable(reference)),
       checkRun: (runId, callIds) => once(runs, JSON.stringify([runId, callIds]), () => ports.checkRun(runId, callIds)) };
-    for (const report of request.reports) {
+    for (const report of reports) {
       const delivery = before.deliveries.find(item => item.version === report.checked.version.trim());
       citedGaps.push(!delivery || (report.checked.subject && !sameSubject(report.checked.subject, subject.subject)) ? undefined : await checkCitedEvidence(report, delivery, caller, asked));
     }
@@ -191,7 +199,7 @@ export class AcceptanceService {
       if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
       ports.assertCurrent?.();
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), current = currentRequirements(rows.requirements);
-      request.reports.forEach((report, index) => {
+      reports.forEach((report, index) => {
         const requirement = current.find(row => row.requirement_id === report.requirement_id.trim());
         if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: report.requirement_id });
         const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), cited = citedGaps[index];
@@ -199,7 +207,7 @@ export class AcceptanceService {
         const gap: AcceptanceGap | null = cited === undefined ? "wrong_object" : checked !== stands.version ? "evidence_stale" : cited;
         const round = gap === "wrong_object" || gap === "evidence_stale" ? stands.round : rows.deliveries.at(-1)!.round;
         this.store.addCheck(subjectNo, { requirement_id: requirement.requirement_id, requirement_version: requirement.version, round, kind: report.kind ?? "engineering", verdict: report.verdict,
-          gap, checked_version: checked, method: report.method.trim(), observed: report.observed.trim(), evidence: (report.evidence ?? []) as AcceptanceEvidenceRef[], reported_by: caller.actor_id, reported_at: at },
+          gap, checked_version: checked, method: report.method.trim(), observed: report.observed.trim(), evidence: report.evidence, reported_by: caller.actor_id, reported_at: at },
         { session: caller.session, actor_id: caller.actor_id });
       });
     });

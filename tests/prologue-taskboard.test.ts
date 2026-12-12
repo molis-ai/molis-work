@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -77,10 +78,10 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
-    const plan = { source: { artifact_id: "draft-plan", version: 1 }, title: "Check draft",
+    const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
       steps: [{ id: "step-1", title: "Check", acceptance: "Verified draft" }, { id: "step-2", title: "Hand back", acceptance: "Draft returned" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Verify the draft.", execution_plan: plan,
-      text_materials: [{ material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) }] },
+      text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     run.resolve(started.ref);
     const done = await until(async () => {
@@ -167,8 +168,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const make = () => boardAdapter(root, modelEndpoint, budgets);
   let adapter=await make();
   const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
-  const plan={source:{artifact_id:'fixed-plan',version:1},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
-  const material={material_id:'plan',source_artifact_id:plan.source.artifact_id,source_version:1,title:plan.title,text:JSON.stringify(plan)};
+  const plan={source:{version_uuid:randomUUID()},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
+  const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
     const host=new AgentHost({ permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
     const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});

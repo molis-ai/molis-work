@@ -18,8 +18,6 @@ export const PROJECT_ID = "project-1";
 export const PROJECT_PATH = "/projects/project-1";
 export const OWNER = "web-user";
 
-const key = (ref: ArtifactReference) => ref.version_uuid;
-
 const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "version_uuid" | "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
   version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, 
   producer_binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
@@ -77,7 +75,7 @@ export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessI
 
 /**
  * What the platform answers one plugin about the project's versions: `read` only what the plugin may still use (the Manifest's consumed
- * types, nothing archived or unavailable), `readOwn` only its own, and the listing of both stores. Whose Manifest consumes what is
+ * types, nothing archived or unavailable), `readOwn` by line and number for its own recovery, and the listing of both stores. Whose Manifest consumes what is
  * `consumes`; the real service is the artifacts plugin's `plugin-operations.ts`, which these answers follow.
  */
 export interface FakePlatform {
@@ -86,9 +84,10 @@ export interface FakePlatform {
 }
 
 export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[]; processItems?: readonly ProcessItemRecord[] }, consumes: ReadonlySet<string>): FakePlatform {
-  const artifacts = new Map((held.artifacts ?? []).map(record => [key(record), record]));
-  const processItems = new Map((held.processItems ?? []).map(record => [key(record), record]));
-  const own = <T extends FixedVersionRecord>(pluginId: string, record: T | undefined): T | null => {
+  const artifacts = new Map((held.artifacts ?? []).map(record => [record.version_uuid, record]));
+  const processItems = new Map((held.processItems ?? []).map(record => [record.version_uuid, record]));
+  const own = <T extends FixedVersionRecord>(pluginId: string, records: ReadonlyMap<string, T>, line: Pick<FixedVersionRecord, "artifact_id" | "version">): T | null => {
+    const record = [...records.values()].find(row => row.artifact_id === line.artifact_id && row.version === line.version);
     // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
     if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
     return record ?? null;
@@ -109,14 +108,14 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
     && (filter.producer_plugin_id === undefined || record.producer_plugin_id === filter.producer_plugin_id));
   return {
     artifacts: pluginId => ({
-      read: ref => usable(artifacts.get(key(ref)) ?? processItems.get(key(ref))),
-      readOwn: ref => own(pluginId, artifacts.get(key(ref))),
+      read: ref => usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid)),
+      readOwn: line => own(pluginId, artifacts, line),
       head: () => null,
       publish: () => { throw new Error("publishing is not under test"); },
       listConsumable: filter => [...usableRows(artifacts.values(), filter).map(record => listed(record, "artifact")), ...usableRows(processItems.values(), filter).map(record => listed(record, "process_item"))],
     }),
     processItems: pluginId => ({
-      readOwn: ref => own(pluginId, processItems.get(key(ref))),
+      readOwn: line => own(pluginId, processItems, line),
       head: () => null,
       record: () => { throw new Error("recording is not under test"); },
     }),

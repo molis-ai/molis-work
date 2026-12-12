@@ -134,8 +134,7 @@ export const PLUGIN_WIRING_SCHEMA_SQL = `
       project_id TEXT NOT NULL,
       target_plugin_id TEXT NOT NULL,
       target_port TEXT NOT NULL,
-      artifact_id TEXT NOT NULL,
-      version INTEGER NOT NULL,
+      version_uuid TEXT NOT NULL,
       actor_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (project_id, target_plugin_id, target_port)
@@ -151,8 +150,7 @@ export const PLUGIN_WIRING_SCHEMA_SQL = `
       project_id TEXT NOT NULL,
       plugin_id TEXT NOT NULL,
       port TEXT NOT NULL,
-      artifact_id TEXT,
-      version INTEGER,
+      version_uuid TEXT,
       invalidated_reason TEXT,
       scope_key TEXT,
       updated_at TEXT NOT NULL,
@@ -217,11 +215,11 @@ export class SqlitePluginWiringRepository implements PluginWiringRepository {
   saveArtifactBinding(record: PluginPortArtifactBindingRecord): void {
     this.db.prepare(`DELETE FROM plugin_port_bindings WHERE project_id = ? AND target_plugin_id = ? AND target_port = ?`)
       .run(record.project_id, record.target_plugin_id, record.target_port);
-    this.db.prepare(`INSERT INTO plugin_port_artifact_bindings (project_id, target_plugin_id, target_port, artifact_id, version, actor_id, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+    this.db.prepare(`INSERT INTO plugin_port_artifact_bindings (project_id, target_plugin_id, target_port, version_uuid, actor_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (project_id, target_plugin_id, target_port) DO UPDATE SET
-        artifact_id = excluded.artifact_id, version = excluded.version, actor_id = excluded.actor_id, created_at = excluded.created_at`).run(
-      record.project_id, record.target_plugin_id, record.target_port, record.artifact_id, record.version, record.actor_id, record.created_at);
+        version_uuid = excluded.version_uuid, actor_id = excluded.actor_id, created_at = excluded.created_at`).run(
+      record.project_id, record.target_plugin_id, record.target_port, record.version_uuid, record.actor_id, record.created_at);
   }
 
   deleteBinding(projectId: string, targetPluginId: string, targetPort: string): void {
@@ -266,31 +264,27 @@ export class SqlitePluginWiringRepository implements PluginWiringRepository {
     const row = this.db.prepare(`SELECT * FROM plugin_port_outputs
       WHERE project_id = ? AND plugin_id = ? AND port = ?`)
       .get(projectId, pluginId, port) as PluginPortOutputRecord | undefined;
-    return row ? { ...row, version: row.version === null ? null : Number(row.version) } : null;
+    return row ? { ...row } : null;
   }
 
   listOutputs(projectId: string): PluginPortOutputRecord[] {
     return this.db.prepare("SELECT * FROM plugin_port_outputs WHERE project_id = ? ORDER BY plugin_id, port")
       .all(projectId)
-      .map((row) => {
-        const record = row as PluginPortOutputRecord;
-        return { ...record, version: record.version === null ? null : Number(record.version) };
-      });
+      .map((row) => ({ ...(row as PluginPortOutputRecord) }));
   }
 
   saveOutput(record: PluginPortOutputRecord): void {
     this.db.prepare(`INSERT INTO plugin_port_outputs (
-      project_id, plugin_id, port, artifact_id, version, invalidated_reason, scope_key, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      project_id, plugin_id, port, version_uuid, invalidated_reason, scope_key, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (project_id, plugin_id, port) DO UPDATE SET
-      artifact_id = excluded.artifact_id, version = excluded.version,
+      version_uuid = excluded.version_uuid,
       invalidated_reason = excluded.invalidated_reason, scope_key = excluded.scope_key,
       updated_at = excluded.updated_at`).run(
       record.project_id,
       record.plugin_id,
       record.port,
-      record.artifact_id,
-      record.version,
+      record.version_uuid,
       record.invalidated_reason,
       record.scope_key,
       record.updated_at,

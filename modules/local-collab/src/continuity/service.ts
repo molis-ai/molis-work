@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ImError, clientId, textInput } from "../errors.js";
 import { transaction, type ServerDatabase } from "../database.js";
 import { Identity, type Member, type Role, type Session } from "../identity.js";
@@ -36,11 +37,14 @@ export class ContinuityService {
       throw new ImError("im.continuity.invalid_scope", "请选择不超过 100 个工作项和成果");
     }
     scope.item_ids.forEach(id => textInput(id, "工作项", 128));
-    scope.artifacts.forEach(ref => {textInput(ref.artifact_id,"成果",128);if (count(ref.version) < 1) throw new ImError("im.continuity.invalid_version","成果版本必须大于零");});
+    const artifacts = scope.artifacts.map(ref => {
+      if (!isUuid(ref?.version_uuid)) throw new ImError("im.continuity.invalid_version","请选择有效的成果版本编号");
+      return {version_uuid:ref.version_uuid};
+    });
     transaction(this.db, () => {
       const old = this.db.prepare("SELECT owner_id FROM mw_projects WHERE id=?").get(scope.id) as {owner_id:string}|undefined;
       if (old && old.owner_id !== ownerId) throw new ImError("im.continuity.owner_conflict","项目已属于另一位成员",409);
-      this.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,scope_json=excluded.scope_json").run(scope.id,scope.title,ownerId,JSON.stringify(scope));
+      this.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,scope_json=excluded.scope_json").run(scope.id,scope.title,ownerId,JSON.stringify({...scope,artifacts}));
       this.db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(scope.id,ownerId);
     });
   }
@@ -93,7 +97,7 @@ export class ContinuityService {
     const records: ArtifactVersionRecord[] = [];
     for (const reference of scope.artifacts) {
       const result = await this.actions.invoke<{selected:ArtifactVersionRecord|null}>(bound,"artifacts.read",{reference});
-      if (!result.selected) throw new ImError("im.continuity.artifact_missing","共享成果的固定版本暂不可读取",503);
+      if (!result.selected || result.selected.version_uuid !== reference.version_uuid) throw new ImError("im.continuity.artifact_missing","共享成果的固定版本暂不可读取",503);
       if (team && result.selected.scope !== "team_project") throw new ImError("im.continuity.private_artifact","成果仍是私人版本。请在桌面明确共享后再邀请成员。",403);
       records.push(result.selected);
     }
@@ -109,6 +113,7 @@ export class ContinuityService {
         project: { id: scope.id, title: scope.title, role },
         items,
         artifacts: artifacts.map(a => ({
+          version_uuid: a.version_uuid,
           artifact_id: a.artifact_id,
           version: a.version,
           title: a.title,
@@ -157,14 +162,13 @@ export class ContinuityService {
       this.items(scope.item_ids);
       validate();
       return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections:[],
-        artifacts:artifacts.map(a => ({artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
+        artifacts:artifacts.map(a => ({version_uuid:a.version_uuid,artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
           owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,binding_signature:a.producer_binding_signature},
-          content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${encodeURIComponent(a.artifact_id)}/${a.version}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
+          content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${a.version_uuid}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
           expected_digest:a.content_digest,metadata:typeof a.metadata.title === "string" ? {title:a.metadata.title} : {},scope:a.scope,
           // A 成果 travels with its origin, title and media type; its trace names process items that stay on the source device.
           origin:a.origin,title:a.title,media_type:a.media_type,trace:[],
-          availability:a.availability,lifecycle_state:a.lifecycle_state,supersedes_version:null,
-          source_supersedes_version:a.supersedes_version})),
+          availability:a.availability,lifecycle_state:a.lifecycle_state,supersedes_version:null})),
         dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,credential_required:a.content_kind === "reference"})),
         notes:["只包含明确选中的固定成果版本。","不包含原项目完整事件历史、权限或完成验收证据。","外部引用不携带文件路径和凭据，换设备后保持不可用，须重新连接来源。"]};
     });

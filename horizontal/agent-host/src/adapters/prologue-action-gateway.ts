@@ -1,3 +1,5 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -551,7 +553,7 @@ const DELIVERY_REPORT = {
     checks: { type: "array", minItems: 1, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
       requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
       hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
+      artifacts: { type: "array", items: ARTIFACT_REFERENCE_SCHEMA, description: "Exact versions in the 成果库 that show it." },
       command_call_ids: { type: "array", items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
   } },
 };
@@ -585,8 +587,8 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
         if (item.verdict !== "supports" && item.verdict !== "contradicts") throw new ActionError("actions.reference_invalid", `"${at}.verdict" must be supports or contradicts.`);
         const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) ? item.artifacts.map((one, place) => {
           const artifact = (one && typeof one === "object" ? one : {}) as Record<string, unknown>;
-          if (!Number.isInteger(artifact.version) || (artifact.version as number) < 1) throw new ActionError("actions.reference_invalid", `"${at}.artifacts[${place}].version" must be the exact version number.`);
-          return { artifact_id: requiredToolText(artifact.artifact_id, `${at}.artifacts[${place}].artifact_id`), version: artifact.version as number };
+          if (!isUuid(artifact.version_uuid)) throw new ActionError("actions.reference_invalid", `"${at}.artifacts[${place}].version_uuid" must be the exact version UUID.`);
+          return { version_uuid: artifact.version_uuid };
         }) : (() => { throw new ActionError("actions.reference_invalid", `"${at}.artifacts" must be a list.`); })();
         const calls = ids(item.command_call_ids, `${at}.command_call_ids`);
         return { requirement_id: requiredToolText(item.requirement_id, `${at}.requirement_id`), verdict: item.verdict as "supports" | "contradicts", method: requiredToolText(item.method, `${at}.method`), observed: requiredToolText(item.observed, `${at}.observed`),

@@ -1,5 +1,5 @@
 import { ActionError, type ActionAvailability, type BoundActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACT_FILE_IMPORT_ACTION } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_FILE_IMPORT_ACTION, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PLUGIN_PROJECTS_EXIST_LIMITS, type PluginDefinition, type PluginMaterialsClient, type PluginProjectsClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfDeviceSettings, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
@@ -131,10 +131,10 @@ export function createShelfPart(): PluginDefinition {
         return createShelfProjectActionHandlers(caller.project_id, { readFile: id => store().readFile(id), async publish(payload, control) {
           // Only the file name is fitted to the import's 255-unit filename field (C-03 for the separators); the title travels whole.
           const name = cutHead(payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim(), 240) || "Shelf";
-          const result = await actions.dependencies!.invoke<{ artifact_id: string; version: number }>(ARTIFACT_FILE_IMPORT_ACTION,
+          const result = await actions.dependencies!.invoke<ArtifactReference & { version: number }>(ARTIFACT_FILE_IMPORT_ACTION,
             { source: "file", filename: `${name}.md`, title: payload.title, content: payload.text, source_id: `shelf:${payload.source.item_id}` },
             { signal: control.signal, beforeEffect: () => control.beforeEffect(), assert_authority_current: control.assert_authority_current });
-          return { artifact_id: result.artifact_id, version: result.version };
+          return result;
         } }).find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
       } })),
     ], routes: [...resultRoutes(context), ...SHELF_HOME_ROUTES.map(({ route_id }): PluginRouteBinding => ({ route_id, async handle(request) {
@@ -159,7 +159,7 @@ function resultRoutes(context: PluginStartContext) {
   const body = (value: unknown) => (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   return [
     bindPluginActionRoute(context, shelfRuntimeActions.results, () => ({}), "shelf.project-results"),
-    bindPluginActionRoute(context, shelfRuntimeActions.preview, request => ({ reference: { artifact_id: request.query?.artifact_id ?? "", version: Number(request.query?.version) } }), "shelf.project-result-preview"),
+    bindPluginActionRoute(context, shelfRuntimeActions.preview, request => ({ reference: { version_uuid: request.query?.version_uuid ?? "" } }), "shelf.project-result-preview"),
     bindPluginActionRoute(context, shelfRuntimeActions.receive, request => ({ reference: body(request.body).reference as never,
       expected_fingerprint: String(body(request.body).expected_fingerprint ?? "") }), "shelf.project-result-receive"),
   ];

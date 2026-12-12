@@ -3,6 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
@@ -53,6 +54,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(refused.status, 403, JSON.stringify(refused.body));
     const elsewhereMaterial = await request(elsewhere, 'POST', elsewhereInput);
     assert.equal(elsewhereMaterial.status, 200, JSON.stringify(elsewhereMaterial.body));
+    assert.equal(elsewhereMaterial.body.version, 1);
     assert.ok(isUuid(elsewhereMaterial.body.reference.version_uuid));
     assert.equal((await request(`/api/settings/projects/${projects[0]}/plugins`, 'POST', { plugin_id: 'artifacts', expected_revision: await projectPluginRevisionAt(origin, projects[0]) })).status, 400);
     const projectMaterial = `/projects/${projects[0]}/api/platform/shelf/items/${shelfItem.body.item.item_id}/project-material`;
@@ -60,6 +62,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(materialPreview.status, 200);
     const fixedMaterial = await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint });
     assert.equal(fixedMaterial.status, 200, JSON.stringify(fixedMaterial.body));
+    assert.equal(fixedMaterial.body.version, 1);
     assert.ok(isUuid(fixedMaterial.body.reference.version_uuid));
     assert.notEqual(fixedMaterial.body.reference.version_uuid, elsewhereMaterial.body.reference.version_uuid);
     assert.deepEqual((await request(projectMaterial, 'POST', { expected_fingerprint: materialPreview.body.fingerprint })).body.reference, fixedMaterial.body.reference, "the same text saved again keeps its version");

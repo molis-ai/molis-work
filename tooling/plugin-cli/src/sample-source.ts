@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPermissionDeclaration, StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -19,9 +20,9 @@ export function samplePluginPermissions(owner: string): PluginPermissionDeclarat
 
 /** Serialized once into the generated manifest; handlers read these same definitions. */
 export function samplePluginActions(pluginId: string): ActionDefinition[] {
-  const result = { type: "object", properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 },
+  const result = { type: "object", properties: { ...ARTIFACT_REFERENCE_SCHEMA.properties, version: { type: "integer", minimum: 1 },
     payload: { type: "object", properties: { title: { type: "string" }, sequence: { type: "integer", minimum: 1 } }, required: ["title", "sequence"] } },
-    required: ["artifact_id", "version", "payload"] };
+    required: ["version_uuid", "version", "payload"] };
   const define = (name: string, title: string, description: string, permissions: string[], output_schema: Record<string, unknown>, command = false, external = false, result_view?: ActionDefinition["action"]["result_view"]): ActionDefinition => ({
     capability_id: `${pluginId}.${name}`, operation: command ? "command" : "query", action: {
       title, description, kind: command ? "operation" : "query", effect: command ? "local_write" : "read", scope: "project", audiences: external ? ["user", "workflow", "mcp"] : ["user"],
@@ -44,7 +45,7 @@ export function samplePluginActions(pluginId: string): ActionDefinition[] {
   ];
 }
 
-/** The counter is the sole stored fact; a first save moves it from empty to saved. */
+/** The first saved result moves the counter from empty to saved. */
 export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"empty" | "saved"> {
   return { machine_id: pluginId + ".result", version: 1, states: { empty: "idle", saved: "done" }, initial: "empty", terminal: [] };
 }
@@ -72,22 +73,23 @@ export default definePlugin({
     const artifactId = context.install_id + ":sample-result";
     const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_uuid + "." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
-    function savedCount() {
-      const value = storage.get("saved-count");
-      const count = value === null ? 0 : Number(value);
-      if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
-      return count;
+    function savedResult() {
+      const value = storage.get("saved-result");
+      if (value === null) return null;
+      const saved = JSON.parse(value);
+      if (!Number.isSafeInteger(saved?.count) || saved.count < 1 || typeof saved.version_uuid !== "string") throw new Error("Invalid saved result");
+      return saved;
     }
-    function resultAt(version) {
-      const result = services.artifacts.read({ artifact_id: artifactId, version });
+    function resultAt(version_uuid) {
+      const result = services.artifacts.read({ version_uuid });
       if (!result) throw new Error("Published result could not be read");
-      return { artifact_id: artifactId, version, payload: result.payload };
+      return { version_uuid: result.version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
-      const count = savedCount();
+      const count = savedResult()?.count ?? 0;
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
       const version = count + 1;
-      services.artifacts.publish({
+      const { artifact } = services.artifacts.publish({
         artifact_id: artifactId, version, artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version,
         content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
         // A 成果 says what it pins, what it is called and what its content is.
@@ -95,8 +97,8 @@ export default definePlugin({
         title: "Local sample result", media_type: "application/json",
       });
       // Publish first: if interrupted before this write, the same version/content can replay safely.
-      storage.set("saved-count", String(version));
-      return resultAt(version);
+      storage.set("saved-result", JSON.stringify({ count: version, version_uuid: artifact.version_uuid }));
+      return resultAt(artifact.version_uuid);
     }
     services.ui.register({
       descriptor: {
@@ -106,7 +108,7 @@ export default definePlugin({
       },
       render() {
         // The words live in locales/<language>.json (en/zh/ja by default); \`t\` reads the active language from the page with no language branches. Values like ' and & are escaped for HTML by \`t\`.
-        const count = savedCount();
+        const count = savedResult()?.count ?? 0;
         return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
           + "</p><p>" + t("notes.main.source", { name: SAMPLE_SOURCE }) + "</p></section>";
       },
@@ -116,8 +118,8 @@ export default definePlugin({
       async health() { return { ok: true, status: "connected", message: "Local sample is ready" }; },
       async sync() {
         const result = await services.actions.invoke(publishAction, {});
-        return { ok: true, mode: "live", cursor: { version: result.version }, items: [{
-          externalId: artifactId + "@" + result.version, title: "Local sample result", kind: "update",
+        return { ok: true, mode: "live", cursor: { version_uuid: result.version_uuid }, items: [{
+          externalId: result.version_uuid, title: "Local sample result", kind: "update",
           summary: "Saved personal Artifact version " + result.version,
         }] };
       },
@@ -126,7 +128,7 @@ export default definePlugin({
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [
       defineAction(healthAction, () => provider.health()).handler,
-      bindOwnerPluginAction(context, readAction, () => { const count = savedCount(); return { count, latest: count ? resultAt(count) : null }; }),
+      bindOwnerPluginAction(context, readAction, () => { const saved = savedResult(); return { count: saved?.count ?? 0, latest: saved ? resultAt(saved.version_uuid) : null }; }),
       bindOwnerPluginAction(context, publishAction, () => publishResult()),
       // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
       bindArtifactPreview(previewAction, resultType.artifact_type_id, artifact => ({

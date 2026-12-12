@@ -1,26 +1,13 @@
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { WorkExecutor } from "./assistant-executor.js";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** The store as these steps use it: a work, its relations, and its executor once the session is known. */
 type SessionStore = Pick<AssistantStore, "get" | "update" | "relations">;
 
-/** A mode belongs to the original executor session; choosing it before the first round opens that same session. */
-export async function setExecutorMode(store: SessionStore, actorId: string, workId: string, mode: string, ports: {
-  executor(work: StoredWork): Promise<WorkExecutor>; read(workId: string): Promise<AssistantWorkView>;
-}): Promise<AssistantWorkView> {
-  const work = store.get(actorId, workId);
-  if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
-  const executor = await ports.executor(work);
-  if (!work.executor.session_id) await openSession(store, actorId, work, executor, mode);
-  else await executor.setMode(work.executor.session_id, mode);
-  return ports.read(workId);
-}
-
 /** A work carried by a plugin whose session is known: the executor's own session the work is related to. */
-export type SessionWork = StoredWork & { executor: { kind: "plugin"; session_id: string } };
+type SessionWork = StoredWork & { executor: { kind: "plugin"; session_id: string } };
 
 /** The work (not archived) that already carries an executor's session, if any. */
 function sessionHolder(store: SessionStore, actorId: string, projectId: string, session: { kind: string; id: string }, except?: string): StoredWork | null {
@@ -49,11 +36,32 @@ export async function adoptSession(store: SessionStore, actorId: string, work: S
 }
 
 /** The executor's new session for a plugin-carried work that has none yet, linked to the work; opened in `mode` when one is given. */
-export async function openSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
+async function openSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
   const sessionId = await executor.createSession(work.title, mode);
   assertCurrent?.();
   const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id: sessionId } });
   store.relations.link(identity(opened), "session", { kind: executor.provider.session_kind, id: sessionId, revision: null }, `「${executor.provider.title}」的会话承接这项工作`);
   return opened as SessionWork;
+}
+
+/** Choosing a mode and sending for the first time share the opening, even across windows. */
+export class ExecutorSessions {
+  private readonly opening = new Map<string, Promise<SessionWork>>();
+
+  async ensure(store: SessionStore, actorId: string, workId: string, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
+    const pending = this.opening.get(workId);
+    if (pending) await pending;
+    assertCurrent?.();
+    const work = store.get(actorId, workId);
+    if (work.executor.kind !== "plugin" || work.executor.plugin_id !== executor.provider.plugin_id) throw assistantErrors.stale("这项工作的执行方已经改变");
+    if (work.executor.session_id) {
+      if (mode !== undefined) await executor.setMode(work.executor.session_id, mode);
+      return work as SessionWork;
+    }
+    const opening = openSession(store, actorId, work, executor, mode, assertCurrent);
+    this.opening.set(workId, opening);
+    try { return await opening; }
+    finally { this.opening.delete(workId); }
+  }
 }

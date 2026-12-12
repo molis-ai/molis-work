@@ -232,3 +232,18 @@ test("D0036 knowledge consumes Unicode context pages with the same cursor unit a
   const ending = await f.knowledge.read(access, { subject: { kind: "page", id: "unicode" }, anchor: "h2" });
   assert.match(ending.text, /完整尾页😀/u);
 });
+
+test("read pages preserve whole characters and a short example fence stays in its longer code block", async t => {
+  const f = await fixture(t);
+  const subject = { kind: "page", id: "p1" };
+  const access = f.access(round(undefined));
+  f.pages.set("p1", { id: "p1", title: "P", body: "甲🙂乙", version: 2 });
+  const read = (offset: number) => f.knowledge.read(access, { subject, offset, max_chars: 2 });
+  const first = await read(0), second = await read(first.end), last = await read(second.end);
+  assert.deepEqual([first.text, second.text, last.text], ["甲", "🙂", "乙"]);
+  assert.deepEqual([first.remaining, second.remaining, last.remaining], [3, 1, 0]);
+  f.pages.set("p1", { id: "p1", title: "P", version: 3,
+    body: ["# Start", "~~~~md", "~~~", "# Example", "~~~~", "# End"].join("\n") });
+  const outline = await f.knowledge.outline(access, { subject });
+  assert.deepEqual(outline.sections.map(section => section.title), ["Start", "End"]);
+});

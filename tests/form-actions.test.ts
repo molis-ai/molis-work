@@ -616,3 +616,19 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   assert.equal((await receive()).subject.id, draft.id);
   assert.equal(calls, 1);
 });
+
+test("statistics and CSV keep the text originally asked when an id is reused for a rating", async t => {
+  const { bound } = await fixture(t);
+  const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
+  await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Notes" }] });
+  await bound.invoke(actions.submit, { id, answers: { q: "A\nB" }, request_id: "first" });
+  await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "rating", title: "Score" }] });
+  await bound.invoke(actions.submit, { id, answers: { q: "5" }, request_id: "second" });
+  const { analysis } = await bound.invoke(actions.results, { id });
+  assert.deepEqual(analysis.statistics?.answers.map(row => [row.title, row.type, row.value, row.count]).sort(),
+    [["Notes", "text", "", 1], ["Score", "rating", "5", 1]]);
+  const { content } = await bound.invoke(actions.csv, { id });
+  assert.ok(content.split("\r\n")[0]!.endsWith(",Score,Notes"));
+  assert.ok(content.includes(',,\"A\nB\"\r\n'));
+  assert.ok(content.includes(',5,\r\n'));
+});

@@ -196,7 +196,7 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     return row ? this.map(row) : null;
   }
 
-  listVersions(projectId: string, artifactId: string): R[] {
+  listVersions(projectId: string, artifactId: string, selection: "all" | "latest" = "all"): R[] {
     return (this.db.prepare(`
       SELECT version.*, identity.project_id, identity.owner_actor_id,
              identity.producer_plugin_id, identity.producer_binding_signature
@@ -204,13 +204,12 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
       JOIN ${this.tables.identities} identity
         ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
       WHERE identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ?
-      ORDER BY version.version ASC
+      ORDER BY version.version ${selection === "latest" ? "DESC LIMIT 1" : "ASC"}
     `).all(projectId, artifactId, this.tables.visibility) as Row[]).map(row => this.map(row));
   }
 
   latestVersion(projectId: string, artifactId: string): R | null {
-    const versions = this.listVersions(projectId, artifactId);
-    return versions.at(-1) ?? null;
+    return this.listVersions(projectId, artifactId, "latest")[0] ?? null;
   }
 
   listArtifacts(projectId: string, query: ArtifactListQuery = {}): R[] {

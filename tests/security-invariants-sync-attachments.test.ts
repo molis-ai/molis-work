@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -287,4 +288,44 @@ test("PCSYNC stored originals must arrive intact before the version can be used"
   assert.ok(readFileSync(target).equals(bytes));
   rmSync(artifactOriginalPath(home, "project", ref.sha256));
   await assert.rejects(send.encodeAsync!(key, input), { code: "ENOENT" });
+});
+
+test('an explicit retry resumes the already verified versions of a multi-file item across transfer windows',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'molis-retry-stage-'));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
+  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'};
+  const namespace=syncNamespace(selection),scope={spaceId:space.spaceId,revision:1,selections:[selection]};
+  const versions=Array.from({length:40},(_,i)=>Buffer.from('version '+i));
+  const attachments=versions.map(bytes=>({size:bytes.length,digest:createHash('sha256').update(bytes).digest('hex')}));
+  const event={key:'file',base:0,operationId:'remote',revision:1,value:{},attachments};
+  const downloads:string[]=[];
+  let received:unknown;
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',
+    authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},
+    registrations:[{selection,title:'Files',async refresh(){},async prepare(){},
+      content:{encode(value){return {value,blobs:[]};},async decode(_key,_value,read){
+        const bodies:string[]=[];
+        for(const ref of attachments) bodies.push(Buffer.from(await read(ref)).toString());
+        return bodies;
+      }},
+      withReplica:run=>run({cursor:()=>received?1:0,next:()=>null,receive(item){received=item.value;},acknowledge(){},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],
+    fetch:async input=>{
+      const url=new URL(String(input));
+      if(url.pathname==='/v1/round')return syncRoundResponse(scope,1);
+      if(url.pathname==='/v1/changes')return Response.json({events:[event],more:false});
+      const index=attachments.findIndex(ref=>ref.digest===url.searchParams.get('digest')),ref=attachments[index]!;
+      if(url.pathname==='/v1/blobs/status')return Response.json({...ref,ready:true,parts:[{part:0,checksum:ref.digest}]});
+      assert.equal(url.pathname,'/v1/blobs/chunk');
+      downloads.push(ref.digest);
+      return new Response(versions[index]);
+    }});
+  t.after(()=>client.close());
+  await client.run();
+  await assert.rejects(client.retryItem(namespace,event.key,'download'),syncRefusal('sync.attachment_pending'));
+  assert.equal(received,undefined);
+  await client.retryItem(namespace,event.key,'download');
+  assert.deepEqual(received,versions.map(bytes=>bytes.toString()));
+  assert.deepEqual(downloads,attachments.map(ref=>ref.digest),'no verified version was requested twice');
+  assert.deepEqual(client.status().collections[0]?.failures,[]);
 });

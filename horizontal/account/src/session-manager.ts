@@ -135,7 +135,7 @@ class HostAccountSessions implements AccountSessionManager {
     const session = latestAccountSession(active.tokens.session, view.session);
     if (JSON.stringify(active.user) !== JSON.stringify(user) || JSON.stringify(active.tokens.session) !== JSON.stringify(session))
       this.state.write({ state: "ACTIVE", user, tokens: { ...active.tokens, session } });
-    return view;
+    return { ...view, user, session };
   }
   localOwner(): UserView | null {
     const saved = this.state.load();

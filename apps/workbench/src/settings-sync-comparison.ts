@@ -49,7 +49,8 @@ export const SYNC_COMPARISON_SCRIPT=String.raw`
       }body.append(table);
       const raw=node('details','settings-data-disclosure');raw.append(node('summary','',readText("workbench.settings-sync-comparison.complete-versions")));
       for(const [side,label] of [['local',localLabel],['remote',cloudLabel]]){
-        const text=JSON.stringify(view[side],null,2)||'null';raw.append(node('h3','',readText(label)),node('pre','settings-connection-output',text.length>20000?text.slice(0,20000)+'\n… '+readText("workbench.settings-sync-comparison.long-content-shortened-preview"):text));
+        const text=JSON.stringify(view[side],null,2)||'null';raw.append(node('h3','',readText(label)));
+        appendVersion(raw,text,"workbench.settings-sync-comparison.long-content-shortened-preview");
         raw.append(button("workbench.settings-sync-comparison.export-complete-version",()=>{const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),link=node('a','');link.href=url;link.download='sync-'+side+'-'+view.revision+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}));
       }body.append(raw);
       if(view.location){const target=new URL(view.location,location.origin);if(target.origin===location.origin&&target.protocol===location.protocol){const link=node('a','mw-btn mw-btn--secondary',readText("workbench.settings-sync-comparison.locate-current-content"));link.href=target.pathname+target.search+target.hash;body.prepend(link);}}

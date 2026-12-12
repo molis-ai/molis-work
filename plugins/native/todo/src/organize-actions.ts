@@ -114,7 +114,8 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       // The specialist works by the basic rules and then its own: the rules go first, in the person's version when they edited them.
       const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
       const parts = organizeParts(input.materials);
-      // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked, with why, to organize again (Q4).
+      // A long material can have both successful and failed parts.
+      const organized = new Set<number>();
       const unorganized = new Map<number, TodoMaterialFailure>();
       let failure: unknown;
       for (const [part, pieces] of parts.entries()) {
@@ -139,18 +140,22 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
           reason = materialFailure(error);
         }
         if (!parsed) {
-          const indexes = [...new Set(parts[part]!.map(piece => piece.index))];
+          const indexes = pieces.map(piece => piece.index);
           for (const index of indexes) unorganized.set(index, reason);
           // BP todo raw reply kept: an answer that could not be read is paid for; the person sees it as it came, next to the mark.
           if (unread !== undefined) rawReplies.push({ materials: indexes.map(index => index + 1), text: unread });
           continue;
         }
+        for (const piece of pieces) organized.add(piece.index);
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
         reference.push(...parsed.reference_only);
       }
       // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
-      if (!rawReplies.length && unorganized.size && parts.every(pieces => pieces.every(piece => unorganized.has(piece.index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
-      const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
+      if (!rawReplies.length && !organized.size && unorganized.size) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      const materials = input.materials.map((material, index) => {
+        const failure = unorganized.get(index);
+        return failure ? { ...material, read: organized.has(index) ? "truncated" as const : "failed" as const, failure } : material;
+      });
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
   };

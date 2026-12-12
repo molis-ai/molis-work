@@ -393,7 +393,7 @@ export class FormStore {
 
   submissionPage(id: string, request: PageRequest): Page<FormSubmissionRecord> & { analysis: ResultAnalysis } {
     const { size, after } = pageWindow(request, formErrors.invalid);
-    const form = this.get(id);
+    this.get(id);
     const where = after ? "AND (submitted_at, id) < (?, ?)" : "";
     const rows = this.rows<SubmissionRow>(`SELECT * FROM submissions WHERE form_id = ? ${where} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
       [id, ...(after ?? []), size + 1]);
@@ -401,12 +401,13 @@ export class FormStore {
     if (after) return { ...page, analysis: this.countSubmissions(id) };
     const sources = this.db.all("SELECT source, COUNT(*) AS count FROM submissions WHERE form_id = ? GROUP BY source", [id])
       .map(row => ({ source: String(row.source), count: Number(row.count) }));
-    const choices = form.questions.filter(question => usesOptions(question.type) || question.type === "rating").map(question => question.id);
-    const answers = this.db.all(`SELECT answer.key AS question_id,
-        CASE WHEN answer.key IN (SELECT value FROM json_each(?)) THEN answer.value ELSE '' END AS bucket,
-        COUNT(*) AS count FROM submissions, json_each(submissions.answers_json) AS answer
-        WHERE form_id = ? AND answer.value <> '' GROUP BY answer.key, bucket`, [JSON.stringify(choices), id])
-      .map(row => ({ question_id: String(row.question_id), value: String(row.bucket), count: Number(row.count) }));
+    // Interpret each answer using the question saved with it. Text is counted here and read only on the requested page.
+    const answers = this.db.all(`SELECT a.key AS question_id, q.value ->> 'type' AS question_type, q.value ->> 'title' AS title,
+        CASE WHEN q.value ->> 'type' IN ('text','date') THEN '' ELSE a.value END AS bucket, COUNT(*) AS count
+        FROM submissions s, json_each(s.answers_json) a JOIN json_each(s.questions_json) q ON a.key = q.value ->> 'id'
+        WHERE s.form_id = ? AND a.value <> '' GROUP BY question_id, question_type, title, bucket`, [id])
+      .map(row => ({ question_id: String(row.question_id), type: row.question_type as FormQuestionType, title: String(row.title),
+        value: String(row.bucket), count: Number(row.count) }));
     return { ...page, analysis: { form_id: id, submission_count: sources.reduce((sum, row) => sum + row.count, 0), statistics: { sources, answers } } };
   }
 

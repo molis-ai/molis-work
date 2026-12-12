@@ -84,7 +84,6 @@ export interface ArtifactDocumentImportPorts {
   /** The file the Host was given for this import, when an `original_file` comes without its bytes. */
   offered?: OfferedOriginal;
   signal?: AbortSignal;
-  now?: () => string;
   /** Trusted Host checks cancellation/revocation again after external reads and before writes. */
   beforeSave?: () => void | Promise<void>;
 }
@@ -160,8 +159,9 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
     artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
     producer: ARTIFACT_PRODUCER,
     content: { kind: "inline", payload },
+    // The version’s created_at records the import time. Metadata is compared across independent imports.
     metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
-      title: document.title, imported_at: (ports.now ?? (() => new Date().toISOString()))(), ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
+      title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
     scope: "personal", supersedes_version: latest?.version ?? null,
     // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
     origin: { kind: "imported", file_name: localFile ? String(input.filename) : document.title },

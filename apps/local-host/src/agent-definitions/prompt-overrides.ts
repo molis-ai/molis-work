@@ -12,7 +12,8 @@ import { promptEditor } from "./instructions.js";
 /** `default_changed`: written against another default than this Home ships. It can be brought back all the same, and then shows as “default updated”. */
 type Status = "applicable" | "default_changed" | "prompt_missing" | "same";
 interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; status: Status; diff: DiffView }
-interface Held { actor_id: string; project_id: string | null; rows: Map<string, { key: string; body: string; base_hash: string; status: Status }> }
+interface HeldRow { key: string; body: string; base_hash: string; status: Status }
+interface Held { actor_id: string; project_id: string | null; rows: Map<string, HeldRow> }
 const FORMAT_VERSION = 1;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const file = { type: "object", required: ["format", "format_version", "exported_at", "overrides"], properties: {
@@ -96,20 +97,27 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
       const preview = held.get(input.preview_id);
       if (!preview || preview.actor_id !== caller.actor_id || preview.project_id !== (caller.project_id ?? null))
         throw promptErrors.overrides_preview_unknown("这次导回预览不存在、用过了、已换成你更新的一次预览，或不是你在这个项目里做的，请重新预览");
-      const picked = input.row_ids.map(row_id => ({ row_id, row: preview.rows.get(row_id) }));
-      const refused = picked.find(({ row }) => row?.status !== "applicable" && row?.status !== "default_changed");
-      if (refused) throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id: refused.row_id, status: refused.row?.status ?? "unknown" });
-      const keys = picked.map(({ row }) => row!.key), by = promptEditor(caller, permissions());
+      const picked = new Map<string, { row_id: string; row: HeldRow }>();
+      for (const row_id of input.row_ids) {
+        const row = preview.rows.get(row_id);
+        if (row?.status !== "applicable" && row?.status !== "default_changed")
+          throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id, status: row?.status ?? "unknown" });
+        const prior = picked.get(row.key)?.row;
+        if (prior && (prior.body !== row.body || prior.base_hash !== row.base_hash))
+          throw new ActionError("actions.input_invalid", "Choose only one edit per prompt.");
+        picked.set(row.key, { row_id, row });
+      }
+      const keys = [...picked.keys()], by = promptEditor(caller, permissions());
       refuseUneditable(keys, by);
       held.delete(input.preview_id);
       await caller.beforeEffect();
       // Asked again after the wait, for every picked row, so a batch never stops halfway at a prompt that became internal, or no longer theirs to change, meanwhile.
       refuseUneditable(keys, by);
       const applied: Array<{ key: string; revision: number }> = [], skipped: Array<{ row_id: string; reason: string }> = [];
-      for (const { row_id, row } of picked) {
+      for (const { row_id, row } of picked.values()) {
         // An edit made since the preview is replaced, as a save on the 「提示词」 page would. Which default it was written against is kept.
         try {
-          applied.push({ key: row!.key, revision: prompts().bringIn(row!.key, { body: row!.body, base_hash: row!.base_hash }, by) });
+          applied.push({ key: row.key, revision: prompts().bringIn(row.key, { body: row.body, base_hash: row.base_hash }, by) });
         } catch (error) {
           if (error instanceof ActionError && (error.code === "prompts.internal" || error.code === "prompts.edit_not_allowed")) throw error;
           skipped.push({ row_id, reason: error instanceof ActionError ? error.code : "failed" });

@@ -8,6 +8,7 @@ import { ledgerErrors } from "./errors.js";
 export interface ContextLedgerOptions {
   authorize(access: ContextAccess, operation: "read" | "write"): boolean;
   now?: () => Date;
+  changed?(edge: ContextEdge): void;
 }
 
 function sameScope(a: ContextScope, b: ContextScope): boolean { return a.kind === b.kind && a.id === b.id; }
@@ -19,7 +20,7 @@ export function sameRef(a: ObjectRef, b: ObjectRef): boolean {
 /** Shared owner validation before a caller namespaces keys or issues SQL. */
 export function contextEdgeQueryKeys(value: unknown): readonly string[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > 200 || value.some(key => typeof key !== "string" || !key || key.length > 512)) throw ledgerErrors.invalid_reference("引用键必须是不超过 200 个的非空字符串");
+  if (!Array.isArray(value) || value.length > 200 || value.some(key => typeof key !== "string" || !key)) throw ledgerErrors.invalid_reference("引用键必须是不超过 200 个的非空字符串");
   return value;
 }
 
@@ -52,13 +53,10 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
     remove: (access: ContextAccess, key: string, cause: string, recordedAt?: string) => {
       this.checkAccess(access, "write");
       if (!key.trim() || !cause.trim()) throw ledgerErrors.invalid_reference("关系 key 和 cause 不能为空");
-      return this.repository.transaction(() => {
-        const previous = this.repository.latest(access.scope, key);
+      return this.revise(access, key, previous => {
         if (!previous || previous.state === "removed") return previous;
-        const value: ContextEdge = { ...previous, revision: previous.revision + 1, state: "removed",
+        return { ...previous, revision: previous.revision + 1, state: "removed" as const,
           actor_id: access.actor_id, cause, recorded_at: recordedAt ?? this.now() };
-        this.repository.insert(access.scope, value);
-        return value;
       });
     },
   };
@@ -80,17 +78,25 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
     if (!input.key.trim() || !input.type.trim() || !input.cause.trim()) {
       throw ledgerErrors.invalid_reference("关系 key、type 和 cause 不能为空");
     }
-    return this.repository.transaction(() => {
-      const previous = this.repository.latest(access.scope, input.key);
+    return this.revise(access, input.key, previous => {
       if (previous && (!sameRef(previous.source, input.source) || previous.type !== input.type)) {
         throw ledgerErrors.key_conflict("关系 key 已属于另一个来源或关系类型");
       }
       if (previous?.state === "active" && sameRef(previous.target, input.target)) return previous;
-      const value: ContextEdge = { ...input, revision: (previous?.revision ?? 0) + 1,
-        state: "active", actor_id: access.actor_id, recorded_at: input.recorded_at ?? this.now() };
-      this.repository.insert(access.scope, value);
-      return value;
+      return { ...input, revision: (previous?.revision ?? 0) + 1,
+        state: "active" as const, actor_id: access.actor_id, recorded_at: input.recorded_at ?? this.now() };
     });
+  }
+
+  private revise<T extends ContextEdge | null>(access: ContextAccess, key: string, next: (previous: ContextEdge | null) => T): T {
+    const { edge, changed } = this.repository.transaction(() => {
+      const previous = this.repository.latest(access.scope, key);
+      const edge = next(previous);
+      if (edge && edge !== previous) this.repository.insert(access.scope, edge);
+      return { edge, changed: edge !== previous };
+    });
+    if (edge && changed) this.options.changed?.(edge);
+    return edge;
   }
 
   private now(): string { return (this.options.now?.() ?? new Date()).toISOString(); }

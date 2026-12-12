@@ -14,6 +14,7 @@ import {
   type ActionSchema,
   type ActionView,
   type EffectClass,
+  type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -296,6 +297,7 @@ function listingChange(previous: ConnectorMcpSeenEntry["tools"], next: Connector
 
 export const connectorMcpCapabilityId = (connectionId: string, tool: string) =>
   `${CONNECTOR_MCP_CAPABILITY_PREFIX}${mcpIdPart(connectionId)}.${mcpIdPart(tool)}`;
+const resourceInput = { type: "object", properties: { uri: { type: "string", minLength: 1, maxLength: 4096 } }, required: ["uri"] } as const;
 /** Reading a resource is a read by the protocol itself (resources/read), not by a server's hint. */
 export const connectorMcpResourceCapabilityId = (connectionId: string) =>
   `${CONNECTOR_MCP_CAPABILITY_PREFIX}${mcpIdPart(connectionId)}.resources.read`;
@@ -354,7 +356,7 @@ export function createConnectorMcpDirectory(options: {
       const shape = mcpInputFingerprint(tool.input_schema), effect = mcpToolEffect(tool.annotations);
       const contract = mcpInputContract(tool.input_schema);
       // The version follows the input shape and the effect, so a listing whose annotations changed is a new action version.
-      const definition: ActionDefinition = {
+      const definition: ActionDefinition<Parameters<typeof call>[3]> = {
         capability_id: connectorMcpCapabilityId(connectionId, tool.name),
         operation: "command",
         action: {
@@ -375,38 +377,34 @@ export function createConnectorMcpDirectory(options: {
       toolIdentity.set(definition.capability_id, { name: tool.name, digest: shape });
       return {
         definition,
-        handler: {
-          capability_id: definition.capability_id,
-          availability: () => contract.availability,
-          handle: async (caller, input) => {
-            const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
-            await beforeEffect();
-            try {
-              return await observeConnectorCall(
-                options.homeDirectory,
-                connectionId,
-                { capability_id: definition.capability_id, provider_id: providerId },
-                caller,
-                dispatched => call(options.homeDirectory, connectionId, tool.name, input as Record<string, unknown>, {
-                  signal: caller.signal,
-                  beforeDispatch: beforeEffect,
-                  assertCurrent: caller.assert_authority_current,
-                  expectedInputFingerprint: shape,
-                  onBusinessDispatch: dispatched,
-                  session: mcpSessionOwner(caller),
-                  readOnly: effect === "read",
-                  onInspection: inspection => remember(connectionId, inspection.tools, inspection.resources),
-                }),
-              );
-            } catch (error) {
-              throw failure(error);
-            }
-          },
-        },
+        handler: bindActionHandler(definition, async (input, caller) => {
+          const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
+          await beforeEffect();
+          try {
+            return await observeConnectorCall(
+              options.homeDirectory,
+              connectionId,
+              { capability_id: definition.capability_id, provider_id: providerId },
+              caller,
+              dispatched => call(options.homeDirectory, connectionId, tool.name, input, {
+                signal: caller.signal,
+                beforeDispatch: beforeEffect,
+                assertCurrent: caller.assert_authority_current,
+                expectedInputFingerprint: shape,
+                onBusinessDispatch: dispatched,
+                session: mcpSessionOwner(caller),
+                readOnly: effect === "read",
+                onInspection: inspection => remember(connectionId, inspection.tools, inspection.resources),
+              }),
+            );
+          } catch (error) {
+            throw failure(error);
+          }
+        }, { availability: () => contract.availability }),
       };
     });
     if (resources) {
-      const definition: ActionDefinition = {
+      const definition: ActionDefinition<InferActionInput<typeof resourceInput>> = {
         capability_id: connectorMcpResourceCapabilityId(connectionId),
         operation: "query",
         action: {
@@ -420,36 +418,33 @@ export function createConnectorMcpDirectory(options: {
           audiences: ["user", "workflow", "agent", "mcp", "plugin"],
           permissions: [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION],
           subject_kinds: [],
-          input_schema: { type: "object", properties: { uri: { type: "string", minLength: 1, maxLength: 4096 } }, required: ["uri"] },
+          input_schema: resourceInput,
           output_schema: { type: "object" },
         },
       };
       entries.push({
         definition,
-        handler: {
-          capability_id: definition.capability_id,
-          handle: async (caller, input) => {
-            const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
-            try {
-              return await observeConnectorCall(
-                options.homeDirectory,
-                connectionId,
-                { capability_id: definition.capability_id, provider_id: providerId },
-                caller,
-                dispatched => read(options.homeDirectory, connectionId, (input as { uri: string }).uri, {
-                  signal: caller.signal,
-                  beforeDispatch: beforeEffect,
-                  assertCurrent: caller.assert_authority_current,
-                  onBusinessDispatch: dispatched,
-                  session: mcpSessionOwner(caller),
-                  readOnly: true,
-                }),
-              );
-            } catch (error) {
-              throw failure(error);
-            }
-          },
-        },
+        handler: bindActionHandler(definition, async (input, caller) => {
+          const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
+          try {
+            return await observeConnectorCall(
+              options.homeDirectory,
+              connectionId,
+              { capability_id: definition.capability_id, provider_id: providerId },
+              caller,
+              dispatched => read(options.homeDirectory, connectionId, input.uri, {
+                signal: caller.signal,
+                beforeDispatch: beforeEffect,
+                assertCurrent: caller.assert_authority_current,
+                onBusinessDispatch: dispatched,
+                session: mcpSessionOwner(caller),
+                readOnly: true,
+              }),
+            );
+          } catch (error) {
+            throw failure(error);
+          }
+        }),
       });
     }
     const current = registered.get(connectionId) ?? {
@@ -691,7 +686,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     remember(key, { ...place, plugin_id: pluginId, runtime_id: runtimeId, tools });
     const byServer = new Map<string, AgentMcpToolDescriptor[]>();
     for (const tool of tools) byServer.set(tool.server, [...byServer.get(tool.server) ?? [], tool]);
-    const next: Array<{ server: string; label: string; entries: Array<{ definition: ActionDefinition; tool: AgentMcpToolDescriptor; contract: ReturnType<typeof mcpInputContract> }> }> = [];
+    const next: Array<{ server: string; label: string; entries: Array<{ definition: ActionDefinition<Parameters<typeof library.call>[2]>; tool: AgentMcpToolDescriptor; contract: ReturnType<typeof mcpInputContract> }> }> = [];
     for (const [server, list] of byServer) {
       // The effect is part of the tool's shape: an annotation that changes it makes a new version.
       const entries = list.map(tool => {
@@ -738,39 +733,37 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
           () => registry.registerProvider({
             provider: { provider_id: projectMcpProviderId(owner, server), title: label, kind: "mcp", project_id: place.project_id },
             definitions: [definition],
-            handlers: [{
-              capability_id: definition.capability_id,
+            handlers: [bindActionHandler(definition, async (input, caller) => {
+              // Permission comes before any process/network start; the library reconnects and checks the exact live shape.
+              await caller.beforeEffect();
+              const call = (onBusinessDispatch?: () => void, onBusinessResult?: (outcome: "succeeded" | "failed" | "unknown") => void) =>
+                library.call!(owner, tool, input, {
+                  signal: caller.signal,
+                  beforeDispatch: caller.beforeEffect,
+                  assertCurrent: caller.assert_authority_current,
+                  onBusinessDispatch,
+                  onBusinessResult,
+                });
+              return options.homeDirectory
+                ? observeConnectionCall(
+                    options.homeDirectory,
+                    server,
+                    { capability_id: definition.capability_id, provider_id: projectMcpProviderId(owner, server) },
+                    caller,
+                    async () => {
+                      const current = (await library.list(owner)).find(row => row.id === server);
+                      return current ? projectMcpRevision(options.homeDirectory!, current) : undefined;
+                    },
+                    call,
+                  )
+                : call();
+            }, {
               availability: () => !contract.availability.available
                 ? contract.availability
                 : servers.get(server)?.enabled !== false
                   ? { available: true }
                   : { available: false, code: "actions.connection_unavailable", reason: `外部 MCP「${label}」已停用，请检查连接` },
-              handle: async (caller, input) => {
-                // Permission comes before any process/network start; the library reconnects and checks the exact live shape.
-                await caller.beforeEffect();
-                const call = (onBusinessDispatch?: () => void, onBusinessResult?: (outcome: "succeeded" | "failed" | "unknown") => void) =>
-                  library.call!(owner, tool, input as Record<string, unknown>, {
-                    signal: caller.signal,
-                    beforeDispatch: caller.beforeEffect,
-                    assertCurrent: caller.assert_authority_current,
-                    onBusinessDispatch,
-                    onBusinessResult,
-                  });
-                return options.homeDirectory
-                  ? observeConnectionCall(
-                      options.homeDirectory,
-                      server,
-                      { capability_id: definition.capability_id, provider_id: projectMcpProviderId(owner, server) },
-                      caller,
-                      async () => {
-                        const current = (await library.list(owner)).find(row => row.id === server);
-                        return current ? projectMcpRevision(options.homeDirectory!, current) : undefined;
-                      },
-                      call,
-                    )
-                  : call();
-              },
-            }],
+            })],
           }),
         );
       }

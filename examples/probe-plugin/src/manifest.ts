@@ -1,6 +1,7 @@
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_PLUGIN_ID, PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
+import { service } from "./service.js";
 import { probeMethods, probePrompt } from "./methods.js";
 
 export { PROBE_PLUGIN_ID };
@@ -26,6 +27,7 @@ export const probeManifest: PluginManifest = {
     { permission: "attention:write", reason: "标记分享的笔记" },
     { permission: "notifications:write", reason: "通知你查看笔记" },
   ],
+  ...service,
   capabilities: { provides: [] },
   actions: localizeManifestActions(PROBE_ACTIONS, Object.fromEntries(PROBE_ACTIONS.map(({ capability_id: id }) => [id, [id, id]]))),
   artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },

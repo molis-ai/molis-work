@@ -11,7 +11,7 @@ import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platf
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference,
+import { bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, homeAgentDefinitions, homeIntegrationRegistry, existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference,
   installDatabaseOf, pluginInstallRecords, pluginPackageExport, projectArtifactDeclaration, runningPluginDirectory, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 const [mode, scratch, saved] = process.argv.slice(2);
@@ -82,7 +82,18 @@ async function page(prefix, surface, record) {
   };
 }
 
+async function serviceCalls(registry, partition) {
+  const control = { signal: new AbortController().signal, current() {}, async beforeEffect() {} };
+  const source = await registry.bind("probe-source", "source", { source_id: "notebook", connection_id: "private",
+    credential_ref: "secret:private", config: {} }, undefined, partition);
+  const poll = await source.connector_driver.poll({ cursor: null, intent: {} }, control);
+  const provider = registry.webSearchProviders(partition).find(item => item.id === "probe");
+  const search = await (await provider.resolve()).search({ query: "notes", count: 1 }, control);
+  return { owner: registry.connectionService("probe")?.owner, cursor: poll.cursor_after, title: search.results[0].title };
+}
+
 async function walk() {
+  if (mode === "personal") out.global = await serviceCalls(await homeIntegrationRegistry(home));
   const created = restart ? null : await request("/api/settings/projects", "POST", { display_name: "Probe project", user_confirmed: true });
   if (created) assert.equal(created.status, 201, JSON.stringify(created.body));
   const { project_id: projectId, database_path: databasePath } = created ? created.body.project : restart;
@@ -110,6 +121,32 @@ async function walk() {
     const expected_revision = await projectPluginRevision({ get: async path => (await request(path)).body }, projectId);
     return request(`/api/settings/projects/${projectId}/plugins`, method, { plugin_id: id, expected_revision });
   };
+  if (mode === "personal") {
+    const registry = await homeIntegrationRegistry(home);
+    const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
+    const spaceRef = molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id });
+    const invoke = async reference => {
+      const person = await host.localPersonContext(reference), client = host.actionClient(reference);
+      const view = (await client.discover(person)).find(item => item.capability_id === "probe.service.read" && item.provider.plugin_id === id);
+      return view ? client.invoke(person, { capability_id: view.capability_id, provider_id: id }, {}) : null;
+    };
+    out.project = await invoke(ref);
+    out.personal = await invoke(spaceRef);
+    out.source = await serviceCalls(registry, projectId);
+    // The partition switch records the implicit member and its off bit together (rememberSwitch).
+    await withCatalog({ homeDirectory: home }, catalog => {
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      assert.ok(!current.plugins.includes(id));
+      catalog.setProjectPlugin(projectId, "owner", { plugin_id: id, enabled: true, expected_revision: current.revision });
+      assert.ok(catalog.setPartitionPluginDisabled(projectId, id, "owner", true));
+    });
+    assert.deepEqual(await existingPartitionPluginHost(home).refresh(projectId), []);
+    out.off = await invoke(ref);
+    assert.equal(registry.sourceAccount("probe-source", projectId), undefined);
+    out.still = await invoke(spaceRef);
+    out.sync = await serviceCalls(registry);
+    return out;
+  }
   const install = async file => {
     if (mode === "shipped") {
       const result = await membership("POST");
@@ -136,6 +173,7 @@ async function walk() {
     out.official = official ?? null;
     assert.equal(project_id, projectId);
     out.provider = provider;
+    out.service = await serviceCalls(await homeIntegrationRegistry(home), projectId);
     const running = await platform();
     const directoryFor = locale => runWithLocale(locale, () => runningPluginDirectory(running.supervisor, home).find(entry => entry.plugin_id === id));
     const directory = directoryFor("zh");
@@ -236,8 +274,12 @@ async function walk() {
     installation: await installation() };
 
   out.disable = (await membership("DELETE")).status;
+  const registry = await homeIntegrationRegistry(home);
+  assert.equal(registry.integration("probe-source"), undefined);
+  assert.equal(registry.webSearchProviders(projectId).some(item => item.id === "probe"), false);
   out.disabled = { ...await visible(), state: (await installation()).state, type: await artifactType() };
   out.reenable = (await membership("POST")).status;
+  out.serviceAgain = await serviceCalls(registry, projectId);
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
 
   const running = await platform(), { install_id } = upgraded;

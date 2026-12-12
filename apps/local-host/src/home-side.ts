@@ -11,7 +11,9 @@ import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-wo
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
 import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";
 import type { StoredServiceAllows } from "./plugin-service-allow.js";
-import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-host.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { molisWorkHostProjectReference, type MolisWorkLocalHost, type MolisWorkLocalHostOptions } from "./project-host.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -48,6 +50,15 @@ const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptio
 function sideKey(home: string): string {
   const resolved = path.resolve(home);
   try { return realpathSync(resolved); } catch { return resolved; }
+}
+
+/** An unscoped service call belongs to the personal partition, even before any project page opens. */
+export async function openPersonalPlugins(home: string): Promise<void> {
+  const side = sides.get(sideKey(home));
+  if (!side?.catalog || existingPartitionPluginHost(home)?.isPartitionOpen(PERSONAL_SPACE_PROJECT_ID)) return;
+  const space = await side.catalog({ homeDirectory: home }, catalog => catalog.ensurePersonalSpace());
+  const reference = molisWorkHostProjectReference({ projectId: space.project_id, databasePath: space.database_path });
+  await side.host.withProject(reference, () => {}, { activatePlugins: true });
 }
 
 /** Project activations read the same catalog owner that settings commit to. */

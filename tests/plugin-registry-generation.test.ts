@@ -22,7 +22,7 @@ import { projectRuntimePackages } from "../scripts/gates/home-runtime-entries.mj
 // loader boundary, proving that module initialization itself refuses them.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(file => file && existsSync(path.join(root, file)));
 const FEED = "plugins/native/feed/src/registration.ts", FEED_PACKAGE = "plugins/native/feed/package.json";
 const readReal = (file: string): string | null => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } };
 
@@ -193,17 +193,19 @@ test("113-B1 platform framed surfaces stay outside the plugin catalog and match 
 
 test("W5-02-REG-02: loading the Host rejects an invalid catalog before the module becomes available", () => {
   const runner = `
-    import { registerHooks } from "node:module";
-    const target = new URL("./plugin-registry.generated.js", import.meta.resolve("@molis-ai/molis-work-app-local-host")).href;
-    registerHooks({ load(url, context, nextLoad) {
-      const loaded = nextLoad(url, context);
-      if (url !== target || process.argv[1] === "valid") return loaded;
-      const source = typeof loaded.source === "string" ? loaded.source : new TextDecoder().decode(loaded.source);
-      const mutation = process.argv[1] === "duplicate"
-        ? "PLATFORM_PLUGIN_REGISTRATIONS.push({ ...PLATFORM_PLUGIN_REGISTRATIONS[0] });"
-        : 'PLATFORM_PLUGIN_REGISTRATIONS.splice(0, 1, { ...PLATFORM_PLUGIN_REGISTRATIONS[0], manifest: { ...PLATFORM_PLUGIN_REGISTRATIONS[0].manifest, dependencies: [{ plugin_uuid: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }] } });';
-      return { ...loaded, source: source + "\\n" + mutation };
-    } });
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const target = new URL("./builtin-plugins/catalog.json", import.meta.resolve("@molis-ai/molis-work-app-local-host"));
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...args) => {
+      const data = read(path, ...args);
+      if (path.href !== target.href || process.argv[1] === "valid") return data;
+      const entries = JSON.parse(data);
+      if (process.argv[1] === "duplicate") entries.push(entries[0]);
+      else entries[0].manifest.dependencies = [{ plugin_uuid: "da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181", enable_with: true, reason: "test" }];
+      return JSON.stringify(entries);
+    };
+    syncBuiltinESMExports();
     await import("@molis-ai/molis-work-app-local-host");
     process.stdout.write("host loaded");
   `;

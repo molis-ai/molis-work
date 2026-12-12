@@ -27,6 +27,7 @@ export const gmailIntegrationManifest = {
   name: "Gmail",
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
+  runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 账号信息与收件箱邮件", reason_text: { key: "gmail.permission.network.reason" } },

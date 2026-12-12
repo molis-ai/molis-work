@@ -3,6 +3,7 @@ import test from "node:test";
 import { CATALOG_CONNECTORS, createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -12,8 +13,9 @@ import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench
 // A Home's registry is keyed by its path and nothing here reads the disk; the directory is what a Home with no installed package lists,
 // without the three flags a listing adds from this machine's own settings.
 const HOME = "connector-method-directory-test-home";
-const listConnectorSettingsCards = async (home: string) => connectorDirectory(await homeIntegrationRegistry(home));
-const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
+const directory = fixtureIntegrations(() => assert.fail("listing never binds"), undefined, await homeIntegrationRegistry(HOME));
+const listConnectorSettingsCards = async () => connectorDirectory(await directory);
+const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
 const notNeeded = () => assert.fail("No provider binding is needed to inspect its declared guides");
 const official = [createGithubIntegrationPlugin({ providerFor: notNeeded }), createGmailIntegrationPlugin({ providerFor: notNeeded }),
   ...CATALOG_CONNECTORS.map(({ id }) => createCatalogIntegrationPlugin({ connectorId: id, providerFor: notNeeded }))];
@@ -90,7 +92,7 @@ test("all current Connector cards expose a method directory with safe official l
       assert.ok(method.links.every((link) => link.url.startsWith("https://")), `${row.connector_id}:${method.kind}`);
     }
   }
-  const settingsCards = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
+  const settingsCards = await runWithLocale("zh", () => listConnectorSettingsCards());
   assert.deepEqual(new Set(settingsCards.map((row) => row.connector_id)), new Set(HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id)));
   assert.ok(settingsCards.every((row) => row.method_options?.length), "settings endpoint cards must forward method options");
   const html = renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY });
@@ -118,7 +120,7 @@ test("every displayed official method has an executable host adapter and configu
 });
 
 test("ASC-28: MCP method facts distinguish authentication from OAuth client registration", async () => {
-  const cards = await runWithLocale("zh", () => listConnectorSettingsCards(HOME));
+  const cards = await runWithLocale("zh", () => listConnectorSettingsCards());
   const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
   const github = mcp("github");
   assert.equal(github.mcp?.client_registration, "manual");

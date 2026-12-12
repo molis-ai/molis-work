@@ -33,8 +33,8 @@ const uninstallTarget = { type: "object", required: ["install_id", "installation
   properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, installation_generation: { type: "string", minLength: 1, maxLength: 200 }, manifest_digest: { type: "string", minLength: 1, maxLength: 200 } } } as const;
 const installedView = {
   type: "object",
-  required: ["install_id", "plugin_id", "name", "state", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
-  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, permissions: { type: "array", items: permissionView },
+  required: ["install_id", "plugin_id", "name", "state", "manifest_available", "has_views", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
+  properties: { install_id: text, plugin_id: text, name: text, state: text, manifest_available: { type: "boolean" }, has_views: { type: "boolean" }, permissions: { type: "array", items: permissionView },
     jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],

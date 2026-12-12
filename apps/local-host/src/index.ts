@@ -215,7 +215,6 @@ export { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
 export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
 export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
-export type { IntegrationProviderFactory } from "./integration-providers.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-dock-http.js";
 export { handleFunctionsHttp } from "./judgment-rules-http.js";

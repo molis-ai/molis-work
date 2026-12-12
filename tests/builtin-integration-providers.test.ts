@@ -1,8 +1,6 @@
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -11,6 +9,8 @@ import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
+import { openTestHome } from "./fixtures/test-home.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
@@ -19,7 +19,6 @@ import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.
 // credential is decided where the built-in integrations are listed, one per kind, and not by a function that guesses the kind from the
 // integration id. The cases that say "unchanged" were run on the tree before the move and passed there.
 
-const root = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = "dummy-fixture-token";
 const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
 
@@ -48,21 +47,32 @@ function accountControl(home: string, registry: IntegrationRegistry, service: st
   return connectionId ? { ...base, account: sourceAccountClientFor(home, registry, service, connectionId, base) } : base;
 }
 
-test("RAC-2660 integration-providers.ts imports no connector and names no integration: the kinds are wired where the built-in integrations are listed", () => {
-  const file = "apps/local-host/src/integration-providers.ts";
-  const source = ts.createSourceFile(file, readFileSync(`${root}${file}`, "utf8"), ts.ScriptTarget.Latest, true);
-  const imported: string[] = [], literals: string[] = [], comparisons: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) imported.push(node.moduleSpecifier.text);
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteral(node.arguments[0])) imported.push(node.arguments[0].text);
-    if (ts.isStringLiteral(node) && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent)) literals.push(node.text);
-    if (ts.isBinaryExpression(node) && [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(node.operatorToken.kind)) comparisons.push(node.getText(source));
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.deepEqual(imported.filter(specifier => specifier.startsWith("./")), [], "it imports no Host file, so no connector");
-  assert.deepEqual(literals.filter(text => BUILTIN_IDS.includes(text)), [], "it names no integration");
-  assert.deepEqual(comparisons, [], "it chooses nothing by comparison");
+test("a running source loses its in-flight and next request in the partition where the person withdrew its grant", async t => {
+  const { host, home, createProject } = await openTestHome(t);
+  const registry = await homeIntegrationRegistry(home);
+  const project = await createProject("Source permission");
+  await host.withProject(project.reference, () => {}, { activatePlugins: true });
+  const id = registry.integration("github")!.plugin_id;
+  const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: FIXTURE }));
+  const client = (partitionId?: string) => sourceAccountClientFor(home, registry, "github", connection.connection_id, connectorControl(), { partitionId });
+  const inProject = client(project.project_id), personal = client();
+  const request = { url: "https://api.github.com/user" };
+  const entered = Promise.withResolvers<AbortSignal | undefined>(), reply = Promise.withResolvers<void>();
+  const sent = oauthNetwork(t, (_url, { signal }) => {
+    entered.resolve(signal);
+    return reply.promise.then(() => Response.json({ login: "owner" }));
+  });
+  const pending = inProject.request(request);
+  try {
+    const signal = await Promise.race([entered.promise, pending.then(() => assert.fail("the request must reach the transport"))]);
+    await setServiceSwitch(host.permissions!.service, id, project.project_id, "connections:use", false);
+    await assert.rejects(pending, { code: "actions.forbidden" });
+    assert.equal(signal?.aborted, true);
+    await assert.rejects(inProject.request(request), { code: "actions.forbidden" });
+    assert.deepEqual(sent, [request.url]);
+  } finally { reply.resolve(); }
+  assert.equal((await personal.request(request)).status, 200);
+  assert.deepEqual(sent, [request.url, request.url]);
 });
 
 test("RAC-2661 every built-in integration reads through the connector of its own kind (unchanged)", async t => {
@@ -88,7 +98,7 @@ test("RAC-2661 every built-in integration reads through the connector of its own
   });
 });
 
-test("RAC-2662 a Host that brings its own provider factory is asked once for each built-in integration, by its id, with its binding, and gets a registry of its own (unchanged)", async () => {
+test("RAC-2662 each fixture plugin gets its own binding on first use", async () => {
   const asked: Array<{ id: string; source_id: string }> = [];
   const stand: IntegrationProviderPort = {
     type: "stand-in",
@@ -96,12 +106,12 @@ test("RAC-2662 a Host that brings its own provider factory is asked once for eac
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: {} }; },
   };
   const factory = (id: string, seen: IntegrationBinding): IntegrationProviderPort => { asked.push({ id, source_id: seen.source_id }); return stand; };
-  const registry = await homeIntegrationRegistry("unused-home", factory);
+  const registry = await fixtureIntegrations(factory);
   const ids = served(registry);
   assert.ok(ids.length > 3);
   for (const id of ids) await registry.bind(id, "source", binding({ source_id: `source-${id}` }));
   assert.deepEqual(asked, ids.map(id => ({ id, source_id: `source-${id}` })));
-  assert.notEqual(await homeIntegrationRegistry("unused-home", factory), registry, "a caller's own factory shares nothing");
+  assert.notEqual(await fixtureIntegrations(factory), registry, "a caller's own factory shares nothing");
 });
 
 test("RAC-2663 RAC-2861 each source reads its current connection through ExtensionHost + control.account: an old credential_ref cannot select another account, and no binding sends nothing", async t => {
@@ -440,44 +450,4 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   assert.equal(multiMail.mailboxDriver("mail-a"), mailbox);
   assert.equal(multiMail.mailboxDriver("mail-b"), mailB);
   assert.equal(multiMail.mailboxDriver("mail-c"), undefined);
-});
-
-test("44C-2 PSD-08 retries only the failed built-in driver and releases its failed start", async t => {
-  const original = IntegrationRegistry.prototype.enable;
-  const starts: string[] = [], stops: string[] = [];
-  let interrupted: string | undefined;
-  t.mock.method(IntegrationRegistry.prototype, "enable", function (this: IntegrationRegistry, driver: Parameters<IntegrationRegistry["enable"]>[0]) {
-    const id = driver.manifest.plugin_uuid;
-    return original.call(this, { ...driver,
-      execution: undefined,
-      async start() {
-        starts.push(id);
-        if (starts.length === 2) { interrupted = id; throw new Error("temporary device failure"); }
-        return {
-          sources: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "source").map(i => [i.integration_id, () => { throw new Error("unused"); }])),
-          web_search: Object.fromEntries((driver.manifest.integrations ?? []).filter(i => i.kind === "web_search").map(i => [i.integration_id, { search() { throw new Error("unused"); } }])),
-          ...(driver.manifest.source_presentations?.length ? { presentSource: () => ({}) } : {}),
-        };
-      },
-      async stop() { stops.push(id); },
-    });
-  });
-  await withIntegrationHome(async home => {
-    const registry = await homeIntegrationRegistry(home.directory);
-    assert.ok(interrupted);
-    assert.deepEqual(stops, [interrupted]);
-    assert.ok(starts.length > 2);
-    const activeBefore = registry.listIntegrations().map(item => item.declaration.integration_id);
-    assert.ok(activeBefore.length > 0);
-    assert.equal(registry.pluginName(interrupted), undefined);
-    const count = starts.length;
-    const [first, concurrent] = await Promise.all([homeIntegrationRegistry(home.directory), homeIntegrationRegistry(home.directory)]);
-    assert.equal(first, registry);
-    assert.equal(concurrent, registry);
-    assert.deepEqual(starts.slice(count), [interrupted]);
-    assert.ok(registry.pluginName(interrupted));
-    assert.ok(activeBefore.every(id => registry.integration(id)));
-    assert.equal(await homeIntegrationRegistry(home.directory), registry);
-    assert.equal(starts.length, count + 1);
-  });
 });

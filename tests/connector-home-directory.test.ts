@@ -6,7 +6,7 @@ import test from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { connectorDirectory, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
@@ -35,12 +35,10 @@ function packageManifest(serviceId = SERVICE): PluginManifest {
 const attach = async (home: TestHome, serviceId = SERVICE) => (await homeIntegrationRegistry(home.home)).attach(packageManifest(serviceId), "install-home-directory", () => null, () => true);
 const detach = async (home: TestHome) => (await homeIntegrationRegistry(home.home)).detach(PLUGIN_ID);
 const cards = async (home: TestHome) => (await home.web.get<{ connectors: Array<ConnectorDirectoryEntry & Record<string, unknown>> }>("/api/settings/connectors")).connectors;
-// A registry keyed by a path no test attaches to lists only the built-in services; nothing reads the disk for it.
-const builtinIds = async () => connectorDirectory(await homeIntegrationRegistry("connector-home-directory-test-builtin")).map(entry => entry.connector_id);
-
 test("RAC-2466 a service an installed package declares has its settings card, and the card goes when the package is detached", async t => {
   const home = await openTestHome(t);
-  assert.deepEqual((await cards(home)).map(card => card.connector_id), await builtinIds(), "a Home with no package lists the built-in services, in their order");
+  const builtinIds = (await cards(home)).map(card => card.connector_id);
+  assert.ok(builtinIds.includes("github"));
   assert.equal(await attach(home), true);
   const attached = await cards(home);
   const card = attached.find(entry => entry.connector_id === SERVICE);
@@ -48,9 +46,9 @@ test("RAC-2466 a service an installed package declares has its settings card, an
   assert.deepEqual([card.availability, card.source_available, card.title], ["live", true, "Example feed"]);
   assert.equal(card.uses?.includes("source_pull"), true, "Decision 70 equal-standing: any integration package declaring kind=source and origins gets source_pull without a built-in allowlist");
   assert.ok(card.method_options?.some(method => method.kind === "token" && method.support === "paste"), "its token can be pasted");
-  assert.deepEqual(attached.map(entry => entry.connector_id).filter(id => id !== SERVICE), await builtinIds(), "the built-in cards are the same, in the same order");
+  assert.deepEqual(attached.map(entry => entry.connector_id).filter(id => id !== SERVICE), builtinIds, "the built-in cards are the same, in the same order");
   await detach(home);
-  assert.deepEqual((await cards(home)).map(entry => entry.connector_id), await builtinIds(), "detached: the card is gone");
+  assert.deepEqual((await cards(home)).map(entry => entry.connector_id), builtinIds, "detached: the card is gone");
 });
 
 test("RAC-2467 a connection can be made to a package's service by pasting a credential, and removing the package keeps the person's connection", async t => {

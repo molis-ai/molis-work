@@ -417,10 +417,8 @@ export interface SourcePresentation {
 }
 
 /**
- * What the platform gives a plugin for one source: references only, never a secret. The connection is the one the source
- * already holds, never one looked up by `service_id`. An installed package learns only whether the source has an account (`has_account`):
- * the registry hands it `connection_id` and `credential_ref` as `null` and its pulls reach the account through `ConnectorCallControl.account`
- * (S-95, C7). All shipped official integrations run through `ExtensionHost` with the same confined binding.
+ * A plugin learns only whether the person bound an account. Both references are null (S-95, C7).
+ * The call's ConnectorCallControl.account is the only way to use the selected account.
  */
 export interface IntegrationBinding {
   readonly source_id: string;

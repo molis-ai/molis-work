@@ -9,9 +9,7 @@ import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-wo
 import { cliApiFetch } from "../apps/local-host/dist/connectors/cli.js";
 import { listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
-
-// What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
-const HOST_CONNECTOR_DIRECTORY = (await listConnectorSettingsCards("connector-oauth-choice-test-home"));
+import { openTestHome } from "./fixtures/test-home.js";
 
 async function isolated<T>(run: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), "connector-oauth-choice-"));
@@ -85,14 +83,16 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.equal(createFileSecretStore().get("connector:feishu:token"), null, "the CLI's user token is never copied");
 }));
 
-test("settings show the available method choices for Gmail, Notion, and Feishu", () => {
+test("settings show the available method choices for Gmail, Notion, and Feishu", async t => {
+  const { home } = await openTestHome(t);
+  const directory = await listConnectorSettingsCards(home);
   const cards = [
     { connector_id: "gmail", title: "Gmail", auth_kind: "oauth", group_id: "mail" },
     { connector_id: "notion", title: "Notion", auth_kind: "oauth", group_id: "files" },
     { connector_id: "feishu", title: "飞书", auth_kind: "token", group_id: "chat" },
   ] as const;
   const html = renderConnectorsSettings({ connectors: cards.map((card) => ({
-    ...card, ...(({ method_options, card: declared }) => ({ method_options, card: declared }))(HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === card.connector_id)!), availability: "live" as const, summary: card.title,
+    ...card, ...(({ method_options, card: declared }) => ({ method_options, card: declared }))(directory.find(row => row.connector_id === card.connector_id)!), availability: "live" as const, summary: card.title,
   })) }, { readText: (value) => value, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
   for (const marker of ["data-protocol-start=\"oauth\"", "data-connector-token=\"gmail\"", "data-connector-token=\"notion\"", "data-cli-login", 'data-connector-auth="feishu" data-credential-separator=":"']) assert.ok(html.includes(marker), marker);
   assert.match(html, /data-credential-part type="text"[^>]*placeholder="cli_…"/);

@@ -1,7 +1,7 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostSurfaceRegistration, BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { readFileSync } from "node:fs";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
@@ -9,15 +9,22 @@ import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
-// The platform's facts about the plugins this build ships, derived in this one place from the plugins' own registrations
-// (W5-02 PR-B, PG-065 in specs/archive/repository-anti-corruption/privileges.md). scripts/generate-plugin-registry.mjs writes the list
-// beside the shell's copy (apps/workbench/src/builtin-plugins.ts); the Host decides from this one, never from the workbench, and
-// hands the shell what it needs to draw (S-08, S-15: the start list is one).
+/** The build writes the declarations and assets beside the confined entrypoints. No plugin code runs to read them. */
+export interface ProjectRuntimeDeclaration {
+  readonly manifest: PluginManifest;
+  readonly package_name: string;
+  readonly locales: Readonly<Record<string, string>>;
+  readonly iconDataUris: Readonly<Record<string, string>>;
+  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts"> & {
+    readonly contributions: readonly Pick<PluginWorkbenchRegistration["contributions"][number], "descriptor">[];
+  };
+}
 
-export { PLATFORM_PLUGIN_REGISTRATIONS };
+export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] =
+  JSON.parse(readFileSync(new URL("../dist/builtin-plugins/catalog.json", import.meta.url), "utf8"));
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
-export type ShippedPart = BuiltinPluginEntry | HostSurface;
+export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;
 
 /**
  * Everything this build ships that runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
@@ -25,7 +32,6 @@ export type ShippedPart = BuiltinPluginEntry | HostSurface;
  * alone is for what a person chooses: membership, the market, the directory, enablement.
  */
 export function shippedParts(): readonly ShippedPart[] {
-  // Read at each use, not copied once: callers that extend the catalog list (tests add a probe plugin to it) are seen.
   return [...PLATFORM_PLUGIN_REGISTRATIONS, SHELF_SURFACE];
 }
 
@@ -34,9 +40,9 @@ export function shippedPartByManifestId(pluginId: string): ShippedPart | undefin
   return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
 }
 
-/** Check all Manifest identities together, then verify the catalog's partition scope and dependencies. */
+/** Check all Manifest identities together, then verify the catalog's dependencies. */
 export function catalogProblems(
-  catalog: readonly BuiltinPluginEntry[],
+  catalog: readonly { manifest: PluginManifest }[],
   hostSurfaces: readonly HostSurfaceRegistration[] = [],
 ): string[] {
   const problems: string[] = [];
@@ -48,10 +54,6 @@ export function catalogProblems(
     if (platformSurface(plugin_uuid)) problems.push(`${plugin_uuid}: the id belongs to the platform, not a Plugin`);
   }
   for (const entry of catalog) {
-    // A catalog plugin runs once in each partition that enables it; nothing of the catalog runs in the Home (batch 109-3, 113-4).
-    if (entry.manifest.runtime?.scope === "home") {
-      problems.push(`${entry.manifest.plugin_uuid}: a catalog plugin runs in each partition, never in the Home (no runtime.scope)`);
-    }
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
     for (const dependency of entry.manifest.dependencies ?? []) {
       if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_uuid)) problems.push(`${entry.manifest.plugin_uuid} enables ${dependency.plugin_uuid} with it, which is not in the catalog`);
@@ -65,34 +67,21 @@ if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CAT
 
 const byManifestId = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, entry]));
 
-export function builtinPluginByManifestId(pluginId: string): BuiltinPluginEntry | undefined {
+export function builtinPluginByManifestId(pluginId: string): ProjectRuntimeDeclaration | undefined {
   return byManifestId.get(pluginId);
 }
 
 /** R8, C-10: only the build's own declaration supplies a bundled client. */
-export function buildRegistration(manifest: PluginManifest): BuiltinPluginEntry | undefined {
+export function buildRegistration(manifest: PluginManifest): ProjectRuntimeDeclaration | undefined {
   const entry = builtinPluginByManifestId(manifest.plugin_uuid);
   return entry && (manifest === entry.manifest || pluginManifestDigest(manifest) === pluginManifestDigest(entry.manifest)) ? entry : undefined;
 }
 
-/**
- * Every built-in plugin, in catalog order. Each is enabled per partition like any other (batch 108 removed the personal plugins that were
- * on everywhere); a partition shows what it enabled.
- */
+/** All build-owned UUIDs, independent of partition membership. */
 export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
 
-/** A project instance a registration declares (PG-067): the factory the project supervisor starts. */
-export interface ProjectRuntimeDeclaration {
-  readonly manifest: PluginManifest;
-  readonly create: () => PluginDefinition;
-  readonly package_name: string;
-  readonly factory_export: string;
-}
-
-/** Each project's built-in start list, in catalog order: every registration's project instance. */
-export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.map(entry => ({ manifest: entry.manifest,
-    create: entry.create, package_name: entry.package_name, factory_export: entry.factory_export }));
+export function projectRuntimeDeclarations(): readonly ProjectRuntimeDeclaration[] {
+  return PLATFORM_PLUGIN_REGISTRATIONS;
 }
 
 /** The Projects registry reads membership and companion relationships from Manifest UUIDs. */

@@ -68,7 +68,6 @@ interface ExtensionCodeSpec {
   readonly instructions?: readonly InstructionPrompt[];
   readonly methods?: readonly PluginMethodDefinition[];
   readonly hasHealth?: boolean;
-  readonly passive?: boolean;
 }
 
 interface Instance {
@@ -152,13 +151,12 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     const activeHost = await ports.host(access?.policy);
     assertGranted();
     instance.host = activeHost;
-    const options = spec.passive ? { passive: true } : undefined;
     const forwarder = access?.policy.network && activeHost.forwarder;
     if (!forwarder) {
       if (access?.policy.network) {
         throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable' });
       }
-      return activeHost.load(instance.key, entry, about, options);
+      return activeHost.load(instance.key, entry, about);
     }
 
     // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
@@ -171,7 +169,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     token = await issued;
     assertGranted();
     return activeHost.load(instance.key, entry, about, {
-      ...options, proxy: forwarderProxyUrl(token, forwarder.port),
+      proxy: forwarderProxyUrl(token, forwarder.port),
       // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
       onEnd: () => { void revoke().catch(() => {}); },
     });
@@ -410,12 +408,14 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
 export function codePackageDefinition(release: InstalledRelease, ports: CodeDefinitionPorts): PartitionCodeDefinition {
   const bodies = packageAgentBodies(release);
-  return extensionCodeDefinition({
+  const definition = extensionCodeDefinition({
     manifest: release.packaged.manifest,
     entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
     packageDigest: release.digest,
     ...bodies,
   }, ports);
+  installedAssets.set(definition, { localePacks: release.packaged.localePacks, iconDataUris: release.packaged.iconDataUris });
+  return definition;
 }
 
 /**
@@ -440,14 +440,6 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
   }, ports);
 }
 
-/**
- * A shipped integration definition executed inside the exact same confined `ExtensionHost` process as installed integration
- * packages (Wave B2, SLIM-07 / C-02 / C-04 / C-10).
- */
-export function integrationCodeDefinition(manifest: PluginManifest, entry: string, ports: CodeDefinitionPorts): PluginDefinition {
-  return extensionCodeDefinition({ manifest, entry, passive: true }, ports);
-}
-
 /** What a project's installed plugins build their definitions from (code packages and content packs). */
 export interface InstalledDefinitionPorts {
   /** Hold verified Agent declarations while an instance runs. */
@@ -459,11 +451,13 @@ export interface InstalledDefinitionPorts {
 }
 
 /** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */
-const installedWords = new WeakMap<PluginDefinition, PluginLocaleReader | null>();
+const installedAssets = new WeakMap<PluginDefinition, Pick<InstalledRelease['packaged'], 'localePacks' | 'iconDataUris'>>();
 
 /** The words a stored package ships, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null =>
-  installedWords.get(definitionOrigin(definition)) ?? null;
+  installedAssets.get(definitionOrigin(definition))?.localePacks ?? null;
+
+export const installedIcons = (definition: PluginDefinition) => installedAssets.get(definitionOrigin(definition))?.iconDataUris;
 
 const releaseDefinitionKey = (release: InstalledRelease) => JSON.stringify([release.pluginId, release.digest]);
 
@@ -484,7 +478,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
         value = codePackageDefinition(release, { host: ports.extensionHost, ...(ports.localAccess ? { localAccess: ports.localAccess } : {}), hold: ports.holdAgentDefinitions });
       }
-      installedWords.set(value, release.packaged.localePacks ?? null);
+      if (!release.packaged.code) installedAssets.set(value, { localePacks: release.packaged.localePacks });
       definitions.set(releaseDefinitionKey(release), { pluginId: release.pluginId, value });
       return value;
     },

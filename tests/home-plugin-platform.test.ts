@@ -10,7 +10,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { type ActionDefinition, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { inListingPass } from "@molis-ai/molis-work-kernel";
+import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { watchSelfRefresh, homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
@@ -290,7 +290,7 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
     last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true });
   const first = openHomePluginStore(home);
   pluginInstallRecords(first.db).save(record("install-a", ["notes:read"]));
-  const rows = pluginInstallRecords(first.db), listed = () => inListingPass(() => rows.list());
+  const rows = pluginInstallRecords(first.db), listed = () => inDirectoryPass(() => rows.list());
   listed(); listed();
 
   const given = listed();
@@ -300,15 +300,15 @@ test("AVC-7 kept installation records are frozen, a closed connection refuses, a
   assert.ok(Object.isFrozen(kept) && Object.isFrozen(kept.grants), "a kept record is frozen through");
   assert.throws(() => { (kept.grants as string[]).push("notes:write"); }, TypeError);
   assert.throws(() => { (kept as { state: string }).state = "crashed"; }, TypeError);
-  assert.deepEqual(inListingPass(() => rows.get("install-a"))?.grants, ["notes:read"], "the next listing reads what the table holds");
+  assert.deepEqual(inDirectoryPass(() => rows.get("install-a"))?.grants, ["notes:read"], "the next listing reads what the table holds");
 
   // A row written on another connection to the same table, then the first connection closed: nothing kept for it is answered.
   const second = openHomePluginStore(home);
   new SqlitePluginRuntimeRepository(second.db).save(record("install-b", []));
   first.db.close();
   assert.throws(() => listed(), Error, "a closed connection refuses a listing");
-  assert.throws(() => inListingPass(() => rows.get("install-a")), Error, "and one record's read");
+  assert.throws(() => inDirectoryPass(() => rows.get("install-a")), Error, "and one record's read");
   const reopened = pluginInstallRecords(second.db);
-  assert.deepEqual(inListingPass(() => reopened.list()).map(row => row.install_id).sort(), ["install-a", "install-b"], "a connection opened again reads afresh");
+  assert.deepEqual(inDirectoryPass(() => reopened.list()).map(row => row.install_id).sort(), ["install-a", "install-b"], "a connection opened again reads afresh");
   second.db.close();
 });

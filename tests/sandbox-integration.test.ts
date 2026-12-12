@@ -1,3 +1,4 @@
+import { startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -47,13 +48,13 @@ test("RAC-899: shipped and installed integrations both declare origins in their 
   const source = pollingSource({ manifest: declared,
     createProvider: () => ({ type: "probe", health: async () => ({ ok: true, status: "connected", message: "" }), sync: async () => ({ ok: true, mode: "live", items: [], cursor: null }) }) });
   const plugin = definePlugin({ manifest: declared, async start() { return { sources: { "example-feed": source } }; } });
-  await registry.enable(plugin);
+  await startFixture(registry, plugin);
   assert.deepEqual(registry.requestService("example-feed")?.origins, ["https://api.example-feed.com"]);
   assert.equal(registry.connectionServices().some(item => item.declaration.service_id === "example-feed"), true);
-  await registry.disable(PLUGIN_ID);
+  registry.detach(PLUGIN_ID);
   // Invalid origin is still refused by the registry via parsePluginManifest (C-04).
   const badManifest = manifest({ connection_services: [service("example-feed", { origins: ["http://api.example-feed.com"] })] });
-  await assert.rejects(registry.enable({ ...plugin, manifest: badManifest }), refusedWith(/origins|来源/u));
+  await assert.rejects(startFixture(registry, { ...plugin, manifest: badManifest }), refusedWith(/origins|来源/u));
 });
 
 test("C-04: tenant.gateway.path refuses query, fragment, traversal, double slashes, trailing slash, and whitespace/control characters", () => {

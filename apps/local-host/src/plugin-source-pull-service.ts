@@ -19,7 +19,6 @@ import { createConnectorSourcePort } from "./connectors/access.js";
 import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
 import { builtinPublicFeedDriver } from "./builtin-drivers.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { homeConnectorDirectory } from "./connectors/directory.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -67,9 +66,8 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
   const secretStore = options.secretStore ?? createLazyFileSecretStore(home);
   const content = options.content ?? runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore }));
   return {
-    vocabulary: createSourceVocabulary(builtinPublicFeedDriver(), options.integrations ?? (() => homeIntegrationRegistry(home))),
-    connector: createConnectorSourcePort({ home, registry: options.integrations ?? (() => homeIntegrationRegistry(home)),
-      titles: async () => new Map((await homeConnectorDirectory(home)).map(entry => [entry.connector_id, entry.title])) }),
+    vocabulary: createSourceVocabulary(builtinPublicFeedDriver(), options.integrations ?? (() => homeIntegrationRegistry(home)), options.partitionId),
+    connector: createConnectorSourcePort({ home, partitionId: options.partitionId, registry: options.integrations ?? (() => homeIntegrationRegistry(home)) }),
     plan: request => ({ intent_fingerprint: request.kind === "web_query" ? webQueryFingerprint(request) : sourcePullFingerprint(request, options.limits) }),
     async pull(request, run) {
       // The Home's evidence key is lost while bodies sealed with it remain (BL-1065): stop before fetching what could not be kept.
@@ -220,14 +218,14 @@ function sourcePullResult(result: IntelligenceCollectResult, runtime: SourcePull
  * are the project's). Installed code packages use the same service through the ExtensionHost (S-60). Every call rechecks its grant.
  */
 export function pluginSourcePullFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
-  library: PluginDatabaseConnection | undefined, seams: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> = {}): PluginSourcePullClient | undefined {
+  library: PluginDatabaseConnection | undefined, ports: Pick<SourcePullPortOptions, "fetch" | "home" | "git" | "integrations"> & { partitionId: string }): PluginSourcePullClient | undefined {
   const { manifest } = definition;
   const db = library;
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
   // The Manifest's own defaults, read the same way for every plugin: built in, made in the studio or installed.
   const limits = manifest.limits?.public_feed_pull;
-  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, partitionId: context.project_id ?? undefined, ...(limits ? { limits } : {}), ...seams }), {
-    install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
+  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...(limits ? { limits } : {}), ...ports }), {
+    install_id: context.install_id, installation_generation: context.installation_generation, project_id: ports.partitionId, assertActive, requireGrant: permission => context.requireGrant(permission),
     requireRead: permission => requirePluginReadGrant(context, permission),
   });
 }

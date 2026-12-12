@@ -12,7 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { controlConnectorConnection } from "./connectors/actions.js";
-import { connectorDirectory } from "./connectors/directory.js";
+import { connectorMethodsOf } from "./host-connector-methods.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { withConnectorProtocols } from "./connectors/store.js";
 import { checkConnectorSetupSubmission, startConnectorSetupSubmission } from "./connectors/oauth.js";
@@ -77,19 +77,18 @@ export async function handleConnectorConnectionsHttp(
     }
     if (request.method === "POST" && collection) {
       const body = await readLocalWebBody(request);
-      // The card and the package behind it are read from one registry with nothing awaited between them: a package detached in between
-      // would leave a card with no declarer, and a connection made unpinned that a different plugin could then use (T-134).
       const registry = await homeIntegrationRegistry(homeDirectory);
-      const service = connectorDirectory(registry).find(entry => entry.connector_id === body.service_id);
-      if (!service?.method_options?.some(method => method.kind === "token" && method.support === "paste")) throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
-      // A package's service: the new connection is pinned to the package that declares it now, read from the Home's registry, never from the body (T-134).
-      const declarer = registry.connectionDeclarer(service.connector_id);
-      const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: body.service_id as string, method: "token" as const };
+      const service = registry.connectionServices().find(entry => entry.declaration.service_id === body.service_id);
+      if (!service || !connectorMethodsOf(service, registry.mcpOwner(service.declaration.service_id)).some(method => method.kind === "token" && method.support === "paste")) {
+        throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
+      }
+      const { declarer } = service;
+      const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: service.declaration.service_id, method: "token" as const };
       // The key is checked before anything is written (§13.6 ④d): a key the service refuses leaves no connection, and a prepared request
       // stays open for another try. The request is begun only after the check, so a refusal does not end it.
       checkConnectorSetupSubmission(homeDirectory, setupId, plan);
       const completion: ConnectorActivation = { kind: "token", input: normalizeConnectorTokenInput({
-        serviceId: body.service_id as string, displayName: body.display_name as string,
+        serviceId: plan.service_id, displayName: body.display_name as string,
         token: body.token as string, accountLabel: typeof body.account_label === "string" ? body.account_label : null,
       }), ...(declarer ? { declarer } : {}) };
       const checked = await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId, token: completion.input.token }, { signal: controller.signal });

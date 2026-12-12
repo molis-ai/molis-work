@@ -12,6 +12,8 @@ Local Host 是本地产品的“总装配间”。以前 Web、CLI、MCP 各自�
 
 ## 当前真实实现
 
+项目和个人空间都经 `PartitionPluginHost` 启动插件。全局设置在没有项目打开时使用个人空间的实例，列出服务无需加载插件代码。`IntegrationRegistry` 记录运行中的声明与各分区实例，`bind`、网页搜索和来源展示只选择调用所在分区的实例。实例停止时立即撤下，构建清单里的插件和服务 ID 仍不可被安装包占用。
+
 - `@molis-ai/molis-work-contracts/platform/app-host`（源码 `packages/contracts/src/platform/app-host.ts`）定义 versioned Capability、Project reference、Host Client 和状态类型。
 - `packages/kernel` 提供 Provider-neutral `CapabilityRegistry`；它只做注册、查找和调用，不保存业务事实。
 - `apps/local-host` 按 `storage_key` 发现 Project Runtime。并发连接同一 Project 只调用一次 factory，Capability 调用按 Project 串行，关闭会等待正在使用的 Runtime。

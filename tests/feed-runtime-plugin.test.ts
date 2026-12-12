@@ -1,3 +1,4 @@
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-network.js";
@@ -15,9 +16,9 @@ import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_A
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, homeIntegrationRegistry, LocalProjectDatabase, openHomePluginStore, openPartitionPluginLibrary, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, openPartitionPluginLibrary, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, installHostUiText, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -135,6 +136,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
 }
 
 async function platform(t: TestContext, options: { afterPlan?: () => Promise<void>; fetch?: (input: string | URL) => Promise<Response>; ledger?: boolean; git?: ReturnType<typeof libraryGit>; clock?: boolean; goals?: readonly string[]; provider?: (binding: IntegrationBinding) => IntegrationProviderPort } = {}) {
+  installHostUiText();
   const home = mkdtempSync(join(tmpdir(), "feed-runtime-plugin-")), file = join(home, "projects", DEMO_PROJECT_ID, "molis-work.db");
   mkdirSync(join(home, "projects", DEMO_PROJECT_ID), { recursive: true });
   ensureStorageSpace(home);
@@ -147,11 +149,11 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   const homeInstalls = openHomePluginStore(home);
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, FEED_PLUGIN_ID, installIdentity(feedManifest));
   const platformHome = standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null });
+  if (options.provider) await fixtureIntegrations((_integration, binding) => options.provider!(binding), DEMO_PROJECT_ID, await homeIntegrationRegistry(home));
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     home: platformHome, installDatabase: homeInstalls.db, partitionScope: scope,
-    ...(options.provider ? { sourcePullIntegrations: () => homeIntegrationRegistry(home, (_integration, binding) => options.provider!(binding)) } : {}),
     ...(options.fetch ? { sourcePullFetch: options.fetch } : {}), ...(options.git ? { sourcePullGit: options.git } : {}) });
   const goalsRunning = options.goals ? createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
@@ -1004,8 +1006,9 @@ test("RAC-1024 a Runtime Feed pulls an account source with the account the perso
   const synced = await f.sync("account-sync-key");
   assert.deepEqual([synced.created, synced.replayed, synced.run.phase, synced.run.outcome], [1, false, "terminal", "completed"]);
   assert.equal(f.items(), 1);
-  // The provider was handed the bound account by the platform; the source shows the person's name for it and holds nothing of it.
-  assert.deepEqual([f.calls.length, f.calls[0]!.connection_id, f.calls[0]!.credential_ref, f.calls[0]!.source_id], [1, account.connection_id, account.credential_ref, f.sourceId]);
+  // Only the Host sees the binding. The provider gets a source id and the person sees the account name.
+  assert.equal(f.bound()?.connection_id, account.connection_id);
+  assert.deepEqual([f.calls.length, f.calls[0]!.connection_id, f.calls[0]!.credential_ref, f.calls[0]!.source_id], [1, null, null, f.sourceId]);
   assert.equal(f.row().account_label, "Work");
   assert.equal(f.row().credential_ref, null);
   const everything = JSON.stringify(["feed_sources", "feed_source_runs", "feed_items", "events"].map(table => f.feedDb.prepare(`SELECT * FROM ${table}`).all()));
@@ -1094,7 +1097,7 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
     pluginId: feedManifest.plugin_uuid, slotId: "github", serviceId: "github", connectionId: account.connection_id }));
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: added.source.source_id, enabled: true });
   const pulled = await sync("added-bound");
-  assert.deepEqual([pulled.run.outcome, pulled.created, f.calls[0]?.source_id, f.calls[0]?.connection_id], ["completed", 1, added.source.source_id, account.connection_id]);
+  assert.deepEqual([pulled.run.outcome, pulled.created, f.calls[0]?.source_id, f.calls[0]?.connection_id], ["completed", 1, added.source.source_id, null]);
   const row = f.feedDb.prepare("SELECT config_json, credential_ref FROM feed_sources WHERE source_id = ?").get(added.source.source_id) as { config_json: string; credential_ref: string | null };
   assert.deepEqual([JSON.parse(row.config_json), row.credential_ref], [{}, null], "the source holds nothing of the account");
 
@@ -1136,7 +1139,8 @@ test("RAC-2668 changing a source's account is disconnecting and binding again: t
   f.bind(second.connection_id);
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
   const pulled = await f.sync("second-account");
-  assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", second.connection_id, f.sourceId]);
+  assert.deepEqual([pulled.run.outcome, f.calls.at(-1)?.connection_id, f.calls.at(-1)?.source_id], ["completed", null, f.sourceId]);
+  assert.equal(f.bound()?.connection_id, second.connection_id);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources"), 1, "no second source was made for the other account");
 });
 

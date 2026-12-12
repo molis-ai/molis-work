@@ -1,0 +1,31 @@
+import type { PluginDefinition, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import { IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { ownersOf } from "./isolated-host.js";
+
+export type FixtureProvider = (id: string, binding: IntegrationBinding) => IntegrationProviderPort;
+
+/** A test's own build admits a definition by object identity. Use the Runtime for installation, redemption and live grants. */
+export async function startFixture(registry: IntegrationRegistry, definition: PluginDefinition, partition: string = PERSONAL_SPACE_PROJECT_ID) {
+  const { manifest } = definition, id = manifest.plugin_uuid;
+  const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
+  registerHostCode(definition);
+  registry.assertFree(manifest, definition);
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]) });
+  runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
+  await runtime.start(id);
+  const reader = entry ? registeredBuiltinText(entry.manifest) : null;
+  registry.attach(manifest, id, () => runtime.contribution(id), () => runtime.get(id).state === "running", reader, partition,
+    permission => runtime.holds(id, permission), entry?.iconDataUris, definition);
+  return runtime;
+}
+
+/** The definitions are test input, never a provider override on the product's Home. */
+export async function fixtureIntegrations(provider: FixtureProvider, partition: string = PERSONAL_SPACE_PROJECT_ID, registry = new IntegrationRegistry()) {
+  const definitions = drivers.integrations!({ provider: id => binding => provider(id, binding) });
+  for (const definition of definitions) await startFixture(registry, definition, partition);
+  return registry;
+}

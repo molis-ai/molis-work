@@ -1,9 +1,10 @@
+import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createConnectorSourcePort, createHostObservation, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, createHostObservation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
@@ -19,11 +20,11 @@ async function boundSource(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), "observation-source-classes-")), observation = createHostObservation(home);
   t.after(async () => { observation.close(); await rm(home, { recursive: true, force: true }); });
   const seen: (string | undefined)[] = [];
-  const registry = homeIntegrationRegistry(home, (): IntegrationProviderPort => ({
+  const registry = fixtureIntegrations((): IntegrationProviderPort => ({
     type: "github",
     async health() { return { ok: true, status: "connected", message: "ok" }; },
     async sync() { seen.push(currentObservationSource()); return { ok: true, mode: "live", items: [{ externalId: "n1", title: "Review requested", summary: "Wants review" }], cursor: "c1" }; },
-  }));
+  }), "p-1");
   const port = createConnectorSourcePort({ home, registry: () => registry });
   const target = { plugin_id: PLUGIN, install_id: INSTALL, slot_id: "github", service_id: "github", project_id: "p-1", record_key: "src-1" };
   const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-token-for-source-classes" }));

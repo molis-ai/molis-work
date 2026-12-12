@@ -12,7 +12,7 @@ import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, register
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
+import { buildRegistration, PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
@@ -125,7 +125,8 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest === manifest) ?? HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
   if (!entry) return null;
-  const reader = pluginLocaleReader(manifest, registeredPluginLocaleFiles(entry.package_name, manifest));
+  const reader = pluginLocaleReader(manifest, "locales" in entry
+    ? path => entry.locales[path] ?? null : registeredPluginLocaleFiles(entry.package_name, manifest));
   registeredWords.set(manifest, reader);
   return reader;
 }
@@ -248,7 +249,7 @@ export function installHostUiText(): void {
   if (platformText === null) {
     platformText = BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => row.owner === workbenchPlatformText.owner ? workbenchPlatformText : platformLocaleReader(row));
     platformText.forEach(registerPlatformText);
-    installCatalogTextScope(drawRegisteredText);
+    installCatalogTextScope((manifest, draw) => drawRegisteredText(buildRegistration(manifest)?.manifest ?? manifest, draw));
   }
   installUiText(provider);
 }

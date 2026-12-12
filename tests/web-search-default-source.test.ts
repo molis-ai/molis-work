@@ -1,3 +1,5 @@
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { startFixture } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,6 +50,7 @@ async function withHome(t: test.TestContext, run: (home: string, seen: Seen[], a
   });
 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   try { await run(home, seen, fn => { reply = fn; }, searchActions(host)); }
   finally {
     await host.close();
@@ -141,7 +144,7 @@ test("a selected registry contribution uses its own account and a detached provi
     } } },
   };
   const ambiguous = { ...manifest, integrations: [...manifest.integrations, { ...manifest.integrations[0]!, integration_id: "other-search" }] };
-  await assert.rejects(registry.attach(ambiguous, "installed-archive", () => contribution, () => true, null, DEMO_PROJECT_ID),
+  assert.throws(() => registry.attach(ambiguous, "installed-archive", () => contribution, () => true, null, DEMO_PROJECT_ID),
     { code: "plugin.integration_declaration_conflict" });
   const attach = (partition: string) => registry.attach(manifest, "installed-archive", () => contribution, () => true, null, partition, p => p === "connections:use");
   await attach(DEMO_PROJECT_ID);
@@ -492,7 +495,7 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
 test("SLIM-09: the catalog search driver uses only the supplied account handle and preserves its provider's result", async () => {
   const registry = new IntegrationRegistry();
   const definition = createCatalogIntegrationPlugin({ connectorId: "tavily", providerFor() { throw new Error("search does not bind a feed"); } });
-  await registry.enable(definition);
+  await startFixture(registry, definition);
   try {
     const driver = await registry.webSearchProviders().find(item => item.id === "tavily")!.resolve();
     const input = { query: " 水 ", count: 3 }, snippet = "  provider excerpt\n\n ";
@@ -508,7 +511,7 @@ test("SLIM-09: the catalog search driver uses only the supplied account handle a
       },
     } });
     assert.deepEqual(await driver.search(input, control), { ok: true, results: [{ title: "A", url: "https://a.example/", snippet }] });
-  } finally { await registry.disable(definition.manifest.plugin_uuid); }
+  } finally { registry.detach(definition.manifest.plugin_uuid); }
 });
 
 test("SLIM-09: a connected search the caller stops ends with the caller's reason, and records no last use", async t => {

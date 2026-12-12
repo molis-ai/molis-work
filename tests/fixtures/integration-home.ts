@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeHomeExtensionHost, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { accountSourceRecord } from "./feed-account-source.js";
@@ -17,18 +18,21 @@ export async function withIntegrationHome(run: (home: {
   const directory = mkdtempSync(join(tmpdir(), "integration-progress-"));
   const previous = [process.env.MOLIS_WORK_HOME, process.env.MOLIS_WORK_SECRET_BACKEND, process.env.NODE_ENV];
   const path = join(directory, "project.sqlite");
+  let host: MolisWorkLocalHost | undefined;
   let store: LocalProjectDatabase | undefined;
   try {
     process.env.MOLIS_WORK_HOME = directory;
     process.env.MOLIS_WORK_SECRET_BACKEND = "file";
     process.env.NODE_ENV = "test";
     resetSecretStoreCache();
+    host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
+    host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog);
     seedDemoBoard(path);
     store = new LocalProjectDatabase(path);
     await run({ directory, store: () => store!, reopen() { store!.close(); store = new LocalProjectDatabase(path); },
       chain: port => integrationChain(store!, port, directory) });
   } finally {
-    await closeHomeExtensionHost(directory);
+    await host?.close();
     store?.close(); resetSecretStoreCache();
     ["MOLIS_WORK_HOME", "MOLIS_WORK_SECRET_BACKEND", "NODE_ENV"].forEach((name, index) => {
       if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index];

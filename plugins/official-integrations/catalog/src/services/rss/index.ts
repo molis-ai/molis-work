@@ -21,6 +21,7 @@ export const rssIntegrationManifest = {
   summary_text: { key: "rss.directory.summary" },
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["rss-http"],
+  runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:rss", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },

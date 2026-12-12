@@ -4,7 +4,7 @@ import { type PluginManifest, pluginErrors } from "@molis-ai/molis-work-contract
 import type { PluginRemoteMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { shippedIntegrationManifests } from "../shipped-integrations.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
 import { publicAddress } from "../public-https.js";
 
 export const OAUTH_CALLBACK = "/api/settings/connectors/methods/oauth/callback";
@@ -48,7 +48,7 @@ export function installedAuthPins(manifest: PluginManifest) {
     if (method.kind !== "mcp") return [];
     if ("stdio" in method) {
       // C-06: a pinned package alone cannot authorize a different entry, arguments, destination or child environment.
-      const pinned = shippedIntegrationManifests().some(bundle => bundle.connection_services?.some(service =>
+      const pinned = PLATFORM_PLUGIN_REGISTRATIONS.some(({ manifest }) => manifest.connection_services?.some(service =>
         service.auth.methods.some(candidate => candidate.kind === "mcp" && "stdio" in candidate && isDeepStrictEqual(candidate, method))));
       if (!pinned) throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 只能使用宿主自带并锁定的 MCP 程序和启动参数`);
       const { package: name, entry, args } = method.stdio;

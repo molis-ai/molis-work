@@ -11,17 +11,16 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  type PluginLocaleRead,
   type TextOwner,
   UI_TEXT_UNAVAILABLE,
   WORKBENCH_TEXT_OWNER,
   directoryPackProblems,
-  pluginLocaleReader,
   pluginTextOwner,
   tryOwnedTextRef,
   ownedTextRef,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
 import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
 import { WORKBENCH_LANGUAGES } from "./web-locale.js";
 
@@ -31,14 +30,6 @@ export const literalConnectorWord: ConnectorWordReader = word => typeof word ===
 export interface ConnectorTextSource {
   readonly reader: PluginLocaleReader | null;
   current?(): boolean;
-}
-
-export interface BuiltinConnectorText {
-  readonly readLocale: PluginLocaleRead;
-}
-
-export function builtinConnectorText(manifest: PluginManifest, source?: BuiltinConnectorText): ConnectorTextSource | undefined {
-  return source ? { reader: pluginLocaleReader(manifest, source.readLocale) } : undefined;
 }
 
 /** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
@@ -105,6 +96,8 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
 ];
 
 export interface RegisteredConnectionService {
+  /** S-104: a service and the installation a new connection must be pinned to are one snapshot. */
+  readonly declarer?: ConnectorConnectionDeclarer;
   readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
   /** A plugin id, or `platform`. */
@@ -178,7 +171,8 @@ export class IntegrationDeclarations {
     }
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>): void {
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>,
+    declarer?: ConnectorConnectionDeclarer): void {
     if (this.declared.has(manifest.plugin_uuid)) return;
     this.assertFree(manifest);
     const services = manifest.connection_services ?? [];
@@ -191,7 +185,7 @@ export class IntegrationDeclarations {
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri, declarer });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });

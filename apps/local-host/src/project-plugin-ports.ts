@@ -1,6 +1,6 @@
 import { hasStoredPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -31,7 +31,7 @@ import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { projectPluginJudge, projectReachStamp } from "./project-action-availability.js";
+import { projectReachState, projectReachStamp } from "./project-action-availability.js";
 import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
@@ -450,16 +450,18 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     recordBuildMemberPermissions: permissions ? async pluginId => {
-      const record = () => recordBuildMemberPermissions(permissions, options.homeDirectory, runtime.project_id, pluginId);
       const catalog = source.catalog?.();
       if (catalog && options.homeDirectory) {
         // C-09: opening a sleeping partition may have yielded since acquire checked membership. Check at the write.
-        await catalog({ homeDirectory: options.homeDirectory }, current => {
-          if (projectPluginJudge(current, runtime.project_id)(pluginId) === true) record();
+        await readPartitionMembership(options.homeDirectory, current => {
+          const directory = pluginReachDirectory(options.homeDirectory);
+          if (projectReachState(current, runtime.project_id, options.homeDirectory, directory)(pluginId) === "reachable") {
+            recordBuildMemberPermissions(permissions, runtime.project_id, directory.get(pluginId));
+          }
         });
       } else if (options.membersWithoutCatalog === "every shipped plugin") {
         // R8 product decision: a disposable Host may explicitly declare all shipped plugins as members.
-        record();
+        recordBuildMemberPermissions(permissions, runtime.project_id, pluginReachDirectory(options.homeDirectory).get(pluginId));
       }
     } : undefined,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },

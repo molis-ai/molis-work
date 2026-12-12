@@ -4,7 +4,6 @@ import type {
   AccountDriver,
   CliDriver,
   DocumentDriver,
-  IntegrationDriverDefinition,
   IntegrationDrivers,
   IntegrationHostPorts,
   MailboxDriver,
@@ -111,9 +110,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     };
   })();
   return {
-    /** The integrations, in the order their packages declare them: the order services are listed in. */
-    integrations: (ports: IntegrationHostPorts): IntegrationDriverDefinition[] =>
-      declared.flatMap(drivers => drivers.integrations?.(ports) ?? []),
     /** How an account is read, by service. */
     accounts,
     documents: documents.single,
@@ -163,5 +159,3 @@ export const mailboxDriver = (service: string): MailboxDriver | undefined => loa
 const own = <T>(table: Readonly<Record<string, T>>, service: string): T | undefined => Object.hasOwn(table, service) ? table[service] : undefined;
 /** How a service's account is read, if an integration declares it. */
 export const accountDriver = (service: string): AccountDriver | undefined => own(loadDirectory().accounts, service);
-/** Test-override factory: builds shipped integration definitions with a caller-supplied provider override (preserving `presentAccount` & `presentSource`). */
-export const builtinIntegrationDrivers = (ports: IntegrationHostPorts): IntegrationDriverDefinition[] => loadDirectory().integrations(ports);

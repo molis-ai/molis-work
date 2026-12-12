@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openHomePluginStore, pluginInstallRecords, PluginPackageStore, readHomePluginInstallations, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
-import { inListingPass } from "@molis-ai/molis-work-kernel";
+import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { pluginManifestDigest, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { codeBundle } from "./fixtures/code-package.js";
@@ -107,7 +107,7 @@ test("install reads see other connections and transaction-local changes without 
   const list = () => rows.list().find(row => row.install_id === install.install_id)?.grants;
   const revoke = other.prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?");
   const revoked = { ...install, grants: [] };
-  inListingPass(() => {
+  inDirectoryPass(() => {
     assert.deepEqual(get(), install.grants);
     assert.deepEqual(list(), install.grants);
     revoke.run(JSON.stringify(revoked), install.install_id);

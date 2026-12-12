@@ -52,7 +52,7 @@ async function pruneStaleEntries(directory, keep) {
   }
 }
 
-const { registeredPackageDirectory } = await import(pathToFileURL(join(root, "apps/local-host/dist/registered-plugin-files.js")).href);
+const { registeredPackageDirectory, registeredPluginLocaleFiles } = await import(pathToFileURL(join(root, "apps/local-host/dist/registered-plugin-files.js")).href);
 
 function runtimeEntryFor(packageName) {
   const pkgDir = registeredPackageDirectory(`${packageName}/registration`);
@@ -66,14 +66,15 @@ function runtimeEntryFor(packageName) {
 const { PLATFORM_PLUGIN_REGISTRATIONS } = await import(pathToFileURL(join(root, "apps/local-host/dist/plugin-registry.generated.js")).href);
 await mkdir(outRoot, { recursive: true });
 
-const keep = new Set();
+const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
+const catalog = [];
+const keep = new Set(["catalog.json"]);
 let builtCount = 0;
 let unchangedCount = 0;
 
 for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
   const { manifest } = registration;
   const uuid = manifest.plugin_uuid;
-  keep.add(uuid);
 
   const { pkgDir, entry } = runtimeEntryFor(registration.package_name);
   const stdinSource = `import { ${registration.factory_export} as __createBuiltinPlugin } from ${JSON.stringify(entry)};\nexport default __createBuiltinPlugin();\n`;
@@ -115,6 +116,38 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
   }
 
   const definition = registration.create();
+  const { package_name, workbench } = registration;
+  await writePlugin(package_name, definition, code, registeredPluginLocaleFiles(package_name, manifest), pkgDir, workbench);
+}
+
+async function writePlugin(package_name, definition, code, readLocale, pkgDir, workbench) {
+  const { manifest } = definition;
+  const uuid = manifest.plugin_uuid;
+  if (keep.has(uuid)) throw new Error(`${package_name}: duplicate plugin_uuid ${uuid}`);
+  keep.add(uuid);
+  const locales = {};
+  for (const lang of manifest.ui.locales?.available ?? []) {
+    const path = `locales/${lang}.json`;
+    const text = readLocale(path);
+    if (text === null) throw new Error(`${package_name}: missing ${path}`);
+    locales[path] = text;
+  }
+  const iconDataUris = {};
+  for (const path of manifestSvgIconPaths(manifest)) {
+    const uri = svgIconToDataUri(await readFile(join(pkgDir, path), "utf8"));
+    if (!uri) throw new Error(`${package_name}: invalid SVG icon ${path}`);
+    iconDataUris[path] = uri;
+  }
+  for (const service of manifest.connection_services ?? []) for (const method of service.auth.methods) {
+    // C-06: these launch declarations are the programs available at install, all pinned by the Host.
+    if (method.stdio && !/^\d+\.\d+\.\d+$/u.test(hostPackage.dependencies[method.stdio.package] ?? "")) {
+      throw new Error(`${package_name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
+    }
+  }
+  catalog.push({ package_name, manifest, locales, iconDataUris, workbench: workbench && {
+    contributions: workbench.contributions.map(({ descriptor }) => ({ descriptor })),
+    clientFactory: workbench.clientFactory, clientMounts: workbench.clientMounts,
+  } });
   const entrySha256 = createHash("sha256").update(code, "utf8").digest("hex");
   const meta = {
     plugin_uuid: uuid,
@@ -208,8 +241,6 @@ const integrationPackageEntries = existsSync(integrationsSourceRoot)
       .sort()
   : [];
 
-const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
-const shippedIntegrationRecords = [];
 const hostDriverImports = [];
 const hostDriverNames = [];
 const runtimeImports = [];
@@ -246,43 +277,12 @@ for (const dirName of integrationPackageEntries) {
   for (const definition of definitions) {
     const manifest = definition.manifest;
     const uuid = manifest.plugin_uuid;
-    if (keep.has(uuid)) throw new Error(`${pkgJson.name}: duplicate plugin_uuid ${uuid}`);
-    keep.add(uuid);
-
-    const locales = {};
-    const available = manifest.ui?.locales?.available ?? [];
-    for (const lang of available) {
-      const rel = `locales/${lang}.json`;
-      const text = definition.connectionText?.readLocale(rel) ?? null;
-      if (text !== null) locales[rel] = text;
-    }
-    const iconDataUris = {};
-    for (const path of manifestSvgIconPaths(manifest)) {
-      const uri = svgIconToDataUri(await readFile(join(pkgDir, path), "utf8"));
-      if (!uri) throw new Error(`${pkgJson.name}: invalid SVG icon ${path}`);
-      iconDataUris[path] = uri;
-    }
-    for (const service of manifest.connection_services ?? []) for (const method of service.auth.methods) {
-      // C-06: these launch declarations are the programs available at install, all pinned by the Host.
-      if (method.stdio && !/^\d+\.\d+\.\d+$/u.test(hostPackage.dependencies[method.stdio.package] ?? "")) {
-        throw new Error(`${pkgJson.name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
-      }
-    }
-    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales, iconDataUris });
-
-    if (runtimeAlias) {
-      runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);
-      const entryDir = join(outRoot, uuid);
-      await mkdir(entryDir, { recursive: true });
-      const entrySource = `import { createOfficialIntegration } from "../integrations/runtime.mjs";\nexport default createOfficialIntegration(${JSON.stringify(uuid)}, ${JSON.stringify(manifest)});\n`;
-      const changed = await writeIfChanged(join(entryDir, "index.mjs"), entrySource);
-      if (changed) builtCount += 1;
-      else unchangedCount += 1;
-    }
+    if (!runtimeAlias) throw new Error(`${pkgJson.name}: missing extension entry`);
+    runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);
+    const entrySource = `import { createOfficialIntegration } from "../integrations/runtime.mjs";\nexport default createOfficialIntegration(${JSON.stringify(uuid)}, ${JSON.stringify(manifest)});\n`;
+    await writePlugin(pkgJson.name, definition, entrySource, definition.connectionText?.readLocale, pkgDir);
   }
 }
-
-await writeIfChanged(join(integrationOutDir, "manifests.json"), `${JSON.stringify(shippedIntegrationRecords, null, 2)}\n`);
 
 if (runtimeImports.length > 0) {
   const runtimeSource = [
@@ -367,5 +367,7 @@ const hostDriversCode = hostDriversResult.outputFiles[0]?.text;
 if (!hostDriversCode) throw new Error("official integrations host-drivers: esbuild produced empty bundle");
 await writeIfChanged(join(integrationOutDir, "host-drivers.cjs"), hostDriversCode);
 
+await writeIfChanged(join(outRoot, "catalog.json"), `${JSON.stringify(catalog)}\n`);
+await pruneStaleEntries(integrationOutDir, new Set(["runtime.mjs", "host-drivers.cjs"]));
 await pruneStaleEntries(outRoot, keep);
-process.stdout.write(`builtin plugins: ${keep.size} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);
+process.stdout.write(`builtin plugins: ${catalog.length} ready (${builtCount} updated, ${unchangedCount} unchanged) -> ${outRoot}\n`);

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { assertAllowedEffects, callerSees, captureActionRegistration, pluginPrincipalCall, visibleAction } from "./action-execution-context.js";
 import { actionDirectoryLookup, actionKey } from "./action-directory-lookup.js";
 import { assertSceneHandler, consumeScene, protectSceneReads, runSceneEffect } from "./action-scene-execution.js";
-import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, inListingPass, inListingPassAsync, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
+import { inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, rememberInDirectoryPass } from "./directory-pass.js";
 import { discoveredActionViews, discoveredActionViewsAsync, registeredActionMetadata, registeredOneActionMetadata, type ActionSelection, type ObserveActionRegistration } from "./action-metadata.js";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import {
@@ -454,14 +454,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     // Visibility is checked before any row is made. One pass: a provider is asked once for all its actions, the caller once for its authority.
     const visible = inspection ? undefined : (definition: ActionDefinition, provider: ActionProvider) =>
       (!select || select(definition, provider)) && visibleAction(definition, provider, context), caller = rowCaller(context);
-    return inListingPass(() => discoveredActionViews(this.registry, caller,
+    return inDirectoryPass(() => discoveredActionViews(this.registry, caller,
       registeredActionMetadata(this.registry, context, visible), observe));
   }
 
   private directoryAsync(context: ActionCallContext, inspection: boolean, observe?: ObserveActionRegistration, select?: ActionSelection): Promise<ActionView[]> {
     const visible = inspection ? undefined : (definition: ActionDefinition, provider: ActionProvider) =>
       (!select || select(definition, provider)) && visibleAction(definition, provider, context), caller = rowCaller(context);
-    return inListingPassAsync(() => discoveredActionViewsAsync(this.registry, caller,
+    return inDirectoryPassAsync(() => discoveredActionViewsAsync(this.registry, caller,
       registeredActionMetadata(this.registry, context, visible), observe));
   }
 
@@ -1080,7 +1080,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   /**
-   * Non-blocking counterpart to `requireCompatible`: evaluates inside an isolated `inCheckPassAsync` (never reuses cross-listing cache,
+   * Non-blocking counterpart to `requireCompatible`: evaluates inside an isolated `inCheckPassAsync` (never reuses a listing’s answers,
    * C-09) and projects only the target judgment, subject-offer sources, and their declared offer target actions via `discoverAsync` so
    * `subject-offers` scenes never trigger synchronous `Atomics.wait` `discover()` storms.
    */

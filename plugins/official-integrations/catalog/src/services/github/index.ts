@@ -17,6 +17,7 @@ export const githubIntegrationManifest = {
   publisher: {
     publisher_id: "io.adeptify",
   },
+  runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },

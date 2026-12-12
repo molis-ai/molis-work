@@ -1,3 +1,4 @@
+import { fixtureIntegrations, type FixtureProvider } from "./integration-plugins.js";
 import type { TestSourcePullClient } from "./source-pull.js";
 import { createDemoFeedApplication, createDemoFeedSourceService, feedDatabaseOf, type DemoFeedApplicationOptions } from "./feed-assembly.js";
 import { createHash } from "node:crypto";
@@ -5,7 +6,7 @@ import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections, type IntegrationProviderFactory } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -70,10 +71,10 @@ export function seedLocalFeedSourceAccount(homeDirectory: string, source: FeedSo
   });
 }
 
-export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: string, homeDirectory: string, providerFactory?: IntegrationProviderFactory,
+export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: string, homeDirectory: string, providerFactory?: FixtureProvider,
   feed: FeedApplication = createLocalFeedApplication(db, undefined, projectId)): FeedConnectorSync {
   const feedDb = feedDatabaseOf(db, projectId);
-  const registry = homeIntegrationRegistry(homeDirectory, providerFactory);
+  const registry = providerFactory ? fixtureIntegrations(providerFactory) : homeIntegrationRegistry(homeDirectory);
   const journal = new LocalSqliteJournal(feedDb);
   const readAccount = ({ scopeId, pluginId, slotId, serviceId }: ReturnType<typeof accountTarget>) => withConnectorConnections(homeDirectory, store => {
     const account = store.binding(scopeId, pluginId, slotId);

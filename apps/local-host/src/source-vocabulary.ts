@@ -8,11 +8,11 @@ import type { PublicFeedDriver } from "./public-feed-driver.js";
  * cursor (M10: the integration declares them; the Host names none), and source presentations from the running integration registry.
  * Pure over the driver: no I/O, no state, so the same input is the same answer.
  */
-export function createSourceVocabulary(driver: PublicFeedDriver, registry?: () => Promise<IntegrationRegistry>): PluginSourceVocabulary {
+export function createSourceVocabulary(driver: PublicFeedDriver, registry?: () => Promise<IntegrationRegistry>, partitionId?: string): PluginSourceVocabulary {
   return Object.freeze<PluginSourceVocabulary>({
     presentation: async (id, input) => {
       if (!registry) throw pluginErrors.integration_unavailable("此来源词汇没有运行中的集成登记表");
-      return (await registry()).presentSource(id, input);
+      return (await registry()).presentSource(id, input, partitionId);
     },
     catalog: () => driver.catalog(),
     addressed: () => driver.addressed(),

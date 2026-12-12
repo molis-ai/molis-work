@@ -37,7 +37,7 @@ export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readT
       <div class="plugin-trust-preview" data-plugin-trust-preview hidden></div>`,
       renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.settings-plugins.choose-package"), attrs: { "data-plugin-trust-choose": true } }))}
     ${section("list", "workbench.settings-plugins.installed-plugins", list("list"))}
-    ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared")}</p>${list("home")}`)}
+    ${section("home", "workbench.settings-plugins.plugins-personal-space", `<p class="mw-settings-section__note">${uiText("workbench.settings-plugins.personal-space-scope")}</p>${list("home")}`)}
     <template data-plugin-trust-chevron>${chevron}</template>
     ${Object.entries(kinds).map(([kind, mark]) => `<template data-plugin-trust-kind="${kind}">${mark}</template>`).join("")}
   </section>`;
@@ -108,7 +108,19 @@ return row(readText(words.name), said, words.meaning ? readText(words.meaning, {
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
 row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
-const draw = (target, empty, nodes) => { target.replaceChildren(...(nodes.length ? nodes : [el("li", "settings-muted", empty)])); };
+const draw = (target, empty, plugins, render) => {
+const rows = [], services = [];
+for (const plugin of plugins) (plugin.manifest_available && !plugin.has_views ? services : rows).push(render(plugin));
+if (services.length) {
+const item = el("li"), group = el("details", "settings-advanced"), summary = el("summary");
+summary.append(el("strong", "", readText("workbench.settings-plugins.services-and-actions")));
+const mark = $("chevron"); if (mark) summary.append(mark.content.cloneNode(true));
+const list = el("ul", "plugin-trust-list"); list.append(...services);
+group.open = Boolean(target.querySelector("details[open] > .plugin-trust-list") || list.querySelector("details[open]"));
+group.append(summary, list); item.append(group); rows.push(item);
+}
+target.replaceChildren(...(rows.length ? rows : [el("li", "settings-muted", empty)]));
+};
 // A bundled plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
 const pending = (plugin, wait) => {
 const what = { plugin: plugin.name, port: wait.port, source: SYSTEM_SOURCES[wait.source_plugin_id] ? readText(SYSTEM_SOURCES[wait.source_plugin_id]) : wait.source_name, source_port: wait.source_port };
@@ -142,7 +154,7 @@ const node = button(text, variant);
 node.addEventListener("click", async () => {
 if (title && !await ask(title, detail, text)) return;
 error.hidden = true; node.disabled = true; node.setAttribute("aria-busy", "true");
-const row = node.closest(".plugin-trust-list > li"), list = act === homeApi ? "home" : "list";
+const list = act === homeApi ? "home" : "list", row = node.closest("[data-plugin-trust-" + list + "] > li");
 try {
 const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
@@ -189,7 +201,6 @@ const artifactReads = (types) => types?.length ? el("p", "settings-muted", readT
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
-// Where it came from is the platform's word: code that ships with Molis Work runs in the Host, every other plugin was installed from a package.
 status.append(pluginWord(el("span"), plugin.uninstall_target ? "workbench.package-install-card.installed-from-package" : "workbench.package-install-card.ships-with-molis-work"), " · ");
 status.append(pluginWord(el("span"), STATE[plugin.state] || plugin.state));
 copy.append(el("strong", "", plugin.name), status);
@@ -205,7 +216,6 @@ if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_i
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
 if (plugin.manifest_available) body.append(permissions(plugin.permissions), artifactReads(plugin.artifact_reads), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
 body.append(consents(plugin, plugin.consents));
-// A sandboxed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
 if (plugin.uninstall_target && act !== homeApi) body.append(controls(plugin, act)); box.append(summary, body);
 const item = el("li"); item.append(box); return item;
 };
@@ -238,13 +248,13 @@ const data = await api("/overview");
 const homeData = (await homeApi("list")).plugins;
 if (revision !== loading) return;
 current = data.plugins; personal = homeData;
-draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins.map((plugin) => {
+draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins, (plugin) => {
 const item = installed(plugin);
 // A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
 if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
 return item;
-}));
-draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, homeApi)));
+});
+draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal, (plugin) => installed(plugin, homeApi));
 if (outcome) result();
 };
 const preview = $("preview");

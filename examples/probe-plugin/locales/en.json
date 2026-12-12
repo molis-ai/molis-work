@@ -3,6 +3,8 @@
   "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
   "locale": "en",
   "messages": {
+    "probe.service": "Sync and search notes",
+    "probe.token": "Token",
     "probe.name": "Probe notes",
     "probe.notebook": "Default notebook",
     "probe.notes.list": "List notes",

@@ -1,3 +1,9 @@
+import { definitionOrigin, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
+import { hasIntegrationDeclarations } from "./integration-declarations.js";
+import { integrationRegistryFor } from "./integration-registry.js";
+import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
+import { buildRegistration } from "./plugin-registry.js";
+import { registeredBuiltinText } from "./ui-text-provider.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -306,6 +312,23 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   };
   const shell = options.home && pluginPagesFor(options.home.directory).events;
   const detachActivation = supervisor.observeActivation(pluginId => {
+    const manifest = supervisor.manifest(pluginId);
+    if (directoryHome && manifest && hasIntegrationDeclarations(manifest)) {
+      const instance = supervisor.activeInstance(pluginId), source = instance?.source?.();
+      if (instance && source) {
+        const definition = definitionOrigin(executor.runningDefinition(instance.install_id)!);
+        const registry = integrationRegistryFor(directoryHome);
+        const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest);
+        const icons = installedIcons(definition) ?? buildRegistration(definition.manifest)?.iconDataUris;
+        const live = () => {
+          const record = records.get(instance.install_id);
+          return !closed && instance.active() && record?.state === "running" && record.installation_generation === source.activation.installation_generation;
+        };
+        registry.attach(source.manifest, instance.install_id, () => instance.contribution, live, reader, options.project_id,
+          permission => pluginHoldsNow(source.activation, permission), icons, definition);
+        instance.watch(() => registry.detach(pluginId, options.project_id));
+      }
+    }
     shell?.directory(options.project_id);
     if (supervisor.state(pluginId)?.status !== "running") abortDue(pluginId);
     if (!stopArtifactRefresh && options.journal && supervisor.manifest(pluginId)?.ports?.inputs.length) {

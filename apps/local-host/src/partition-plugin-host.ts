@@ -100,7 +100,10 @@ export class PartitionPeers {
     });
     const stopOutputs = peer.wiring.observeOutputs(() => { for (const other of others()) other.inputsChanged(); });
     // Told once the plugin is a source there (enabled, its installation resolved), not when the instance joins before it starts.
-    const stopActivation = peer.supervisor.observeActivation(() => { for (const other of others()) other.defaultsChanged(); });
+    const stopActivation = peer.supervisor.observeActivation(pluginId => {
+      if (!peer.supervisor.manifest(pluginId)?.ports?.outputs.length) return;
+      for (const other of others()) other.defaultsChanged();
+    });
     return () => {
       stopObserving(); stopOutputs(); stopActivation(); leaveWiring();
       this.#peers.delete(peer);
@@ -282,10 +285,7 @@ export class PartitionPluginHost {
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      partitioned: pluginId => {
-        this.syncInstalledEntries();
-        return this.entries.has(pluginId);
-      },
+      partitioned: pluginId => this.entryOf(pluginId) !== undefined,
       members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
         const manifest = this.manifestOf(pluginId);
@@ -333,7 +333,8 @@ export class PartitionPluginHost {
 
   /** Resolves any per-partition plugin entry (built-in, fixture, or installed external code package) from the unified `this.entries` table. */
   private entryOf(pluginId: string): PartitionPluginEntry | undefined {
-    this.syncInstalledEntries();
+    // A package refresh can never replace an entry declared by this Host.
+    if (!this.declaredIds.has(pluginId)) this.syncInstalledEntries();
     return this.entries.get(pluginId);
   }
 

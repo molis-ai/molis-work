@@ -704,10 +704,9 @@ export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull
   provider_failed: "unavailable", provider_invalid: "invalid" });
 
 export interface ConnectorSourcePortOptions {
+  readonly partitionId?: string;
   readonly home: string;
   readonly registry: () => Promise<IntegrationRegistry>;
-  /** Each service's name as the person reads it (the service directory's titles); a service without one is named by its id. */
-  readonly titles?: () => Promise<ReadonlyMap<string, string>>;
   /** Only for tests: how the source account's requests resolve names and which local server they may reach. */
   readonly requests?: PluginConnectionsPortOptions;
 }
@@ -732,7 +731,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
   return {
     async catalog() {
       const registry = await options.registry();
-      return registry.listIntegrations("source").flatMap(({ declaration: { integration_id, service_id } }) => {
+      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id } }) => {
         const service = registry.connectionService(service_id);
         return service ? [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category }] : [];
       });
@@ -740,7 +739,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
     async open(service_id, integration_id) {
       const registry = await options.registry();
       requireSource(registry, integration_id, service_id);
-      return (await registry.bind(integration_id, "source", noAccount("-"))).signal_adapter.adapter;
+      return (await registry.bind(integration_id, "source", noAccount("-"), undefined, options.partitionId)).signal_adapter.adapter;
     },
     async pull(target, request, run) {
       const registry = await options.registry(), source_id = target.record_key!;
@@ -840,14 +839,17 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       return adapter.toSignalDraft(event, { project_id: target.project_id!, source_id: target.record_key! });
     },
     async accounts(service_ids) {
-      const [registry, titles] = await Promise.all([options.registry(), options.titles?.() ?? Promise.resolve(new Map<string, string>())]);
-      const pullable = new Set(registry.listIntegrations("source").map(entry => entry.declaration.service_id));
+      const registry = await options.registry();
+      const pullable = new Set(registry.listIntegrations("source", options.partitionId).map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
           && supportsAccountSource(row) && !pinnedToAnother(store, row.connection_id, registry.connectionDeclarer(id)?.install_id)
           && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
         : new Set<string>();
-      return Object.fromEntries(service_ids.map(id => [id, { bound: bound.has(id), pullable: pullable.has(id), title: titles.get(id) ?? id }]));
+      return Object.fromEntries(service_ids.map(id => {
+        const service = registry.connectionService(id);
+        return [id, { bound: bound.has(id), pullable: pullable.has(id), title: service ? service.word(service.declaration.title) : id }];
+      }));
     },
   };
 }

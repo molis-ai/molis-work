@@ -15,12 +15,10 @@ import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
 export {
   assertConnectorText,
-  builtinConnectorText,
   connectorLinks,
   connectorWords,
   literalConnectorWord,
   platformConnectorWords,
-  type BuiltinConnectorText,
   type ConnectorTextSource,
   type ConnectorWordReader,
 } from "../integration-declarations.js";

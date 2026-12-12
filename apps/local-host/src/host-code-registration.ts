@@ -1,9 +1,9 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin } from "@molis-ai/molis-work-plugin-runtime";
 import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { builtinCodeDefinition } from "./installed-code-definition.js";
-import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { registeredBuiltinText } from "./ui-text-provider.js";
 
 /** The definition objects the Host's code registered from its build's plugin registry, by identity (`HOST_CODE_OWNERS.owns`). */
 const registered = new WeakSet<PluginDefinition>();
@@ -26,7 +26,7 @@ export function registerHostCode<Definition extends PluginDefinition>(definition
  * registered by object identity as code owned by this build (`registerHostCode`) with no `package_digest`.
  */
 export function registeredNativePlugin(
-  entry: { manifest: PluginManifest; create: () => PluginDefinition; package_name: string; factory_export: string },
+  entry: { manifest: PluginManifest },
   homeDirectory?: string,
   standaloneScopeKey?: string,
 ) {
@@ -37,7 +37,6 @@ export function registeredNativePlugin(
       ? () => standaloneExtensionHost(standaloneScopeKey)
       : () => Promise.reject(new ActionError("actions.plugin_unavailable", "项目插件按分区运行，需要 Home 目录"));
   const definition = registerHostCode(builtinCodeDefinition(manifest, { host }));
-  const read = registeredPluginLocaleFiles(entry.package_name, manifest);
-  const reader = pluginLocaleReader(manifest, read);
+  const reader = registeredBuiltinText(manifest);
   return { definition, preparePartitionSync: definition.preparePartitionSync, localePacks: (current: PluginDefinition) => definitionOrigin(current) === definition ? reader : null };
 }

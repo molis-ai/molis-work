@@ -55,7 +55,8 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
     let stored = storedDeclarations.get(db);
     if (!stored) {
       stored = readPluginRuntimeRecords(db)
-        .map(record => ({ record, manifest: record.state !== "uninstalled" || record.retain_private_data ? readInstalledManifest(db, record) : null }));
+        .map(record => ({ record, manifest: !entries.has(record.plugin_id) && (record.state !== "uninstalled" || record.retain_private_data)
+          ? readInstalledManifest(db, record) : null }));
       storedDeclarations.set(db, stored);
     }
     for (const { record, manifest: storedManifest } of stored) {

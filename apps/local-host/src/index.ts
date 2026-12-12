@@ -3,7 +3,7 @@ export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-document-files.js';
 export { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-project-copy.js";
-export { installMolisWorkHome } from "./installer/home.js";
+export { installMolisWorkHome, prepareDesktopHome } from "./installer/home.js";
 export {openProjectCopyJournal} from './project-copy-journal.js';
 export {
   listCopyableLocalProjects,
@@ -247,6 +247,7 @@ export type { DraftTarget } from "./drafting/draft-data.js";
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
 export { createLocalWebAssets } from "./web-assets.js";
+export { tightenServedCss } from "./served-page-text.js";
 
 export { handleLocalRuntimeSettingsHttp, serviceProcessId } from "./web-runtime-settings.js";
 export { assembleMcpCatalog, findAssembledMcpTool } from "./mcp-catalog.js";

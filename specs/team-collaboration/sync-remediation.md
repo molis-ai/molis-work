@@ -2,7 +2,7 @@
 
 **修复负责人 zhuanghaozhe · 2026-12-12 · 已在独立分支实现，验证范围见第 6 节**
 
-目标是让任一入口确认的撤权对所有相关入口生效，并让成员找回自己的未发文字。先修已经合入主线的路径，再按原批次扩展项目共享。本文是[团队协作需求](spec.md)的实施子文档。合入本文只交付方案，修复、部署和验收分别记录。
+目标是让任一入口确认的撤权对所有相关入口生效，并让成员找回自己的未发文字。先修已经合入主线的路径，再按原批次扩展项目共享。本文是[团队协作需求](spec.md)的实施子文档。[PR #3097](https://github.com/molis-ai/molis-work/pull/3097) 在原方案上提交修复。第 1 至 5 节保留复现条件和验收要求，第 6 节列出实现、实测结果和待验项。
 
 [授权与恢复](#access) · [逐项修复](#fixes) · [PR 顺序](#delivery) · [审查标准](#quality) · [后续批次](#roadmap) · [验证命令](#verification)
 
@@ -12,7 +12,7 @@
 
 - **范围**　按 [molis-code-review](../../skills/molis-code-review/SKILL.md) 专项模式复核 [#3053](https://github.com/molis-ai/molis-work/pull/3053)、[#3055](https://github.com/molis-ai/molis-work/pull/3055)、[#3060](https://github.com/molis-ai/molis-work/pull/3060)。初审 `da53b013a2`，方案核对基线 [09d37ef660](https://github.com/molis-ai/molis-work/commit/09d37ef660049cb6c84c1185c91f47957330cf63)。下面的编号沿用初审，复现、设计和验收均写在本文，不依赖本机审查附件。
 - **保留**　[#2429](https://github.com/molis-ai/molis-work/pull/2429) 与 [#2484](https://github.com/molis-ai/molis-work/pull/2484) 已有统一权限服务（UPS）。[#3020](https://github.com/molis-ai/molis-work/pull/3020) 已有 IM 提交时核验。团队已复用 Auth 成员与角色、Billing 席位、[个人复制引擎及变更日志](../../apps/local-host/src/team-sync.ts)、两字段集合、精确回执回滚、公开房间 SDK 和[清退恢复](../../apps/local-host/src/team-revocation.ts)。继续保留本机暂停、冲突双版本和账号隔离。
-- **本轮范围**　5 项 P0、3 项 P1、3 项 P2。先证明撤权后没有旧写入、回收项目不会继续广播、本人未发内容可恢复。P0-5 在托管推理绑定时生效。P2-2 来自后续主线变化，P2-3 是旧文冲突，均单列处理。
+- **本轮范围**　原方案的 5 项 P0、3 项 P1、3 项 P2，另补普通草稿和表单字段在撤权后丢字的 P0。先证明撤权后没有旧写入、回收项目不会继续广播、本人未发内容可恢复。P0-5 在托管推理绑定时生效。P2-2 来自后续主线变化，P2-3 是旧文冲突，均单列处理。
 - **后续范围**　项目三档、完整邀请流程、全插件覆盖和团队记忆融合按第 4 节对接。当前缺少项目共享关系的入口不能宣称已完成项目隔离。禁止为赶本轮进度把“加入团队”解释成“已获全部项目权限”。
 
 <a id="access"></a>
@@ -272,7 +272,7 @@ pnpm t1
 
 ## 6. 本地实现与验证（2026-12-12）
 
-[PR #3097](https://github.com/molis-ai/molis-work/pull/3097) 的方案版本为 `035ad54618`。独立分支 `feature/pr3097-sync` 已同步主线至 `dd75d36f2b`，以下记录对应代码与测试提交 `85c03c4777`。原复现描述留在第 3 节。本地尚未推送、部署或由一骏验收。
+[PR #3097](https://github.com/molis-ai/molis-work/pull/3097) 的方案版本为 `035ad54618`。独立分支 `feature/pr3097-sync` 已同步主线至 `dd75d36f2b`，以下记录对应代码与测试提交 `85c03c4777`。方案与修复在同一 PR 提审。未部署，尚待一骏验收。
 
 | 项目 | 提交 | 实际核对 |
 | --- | --- | --- |
@@ -289,4 +289,4 @@ pnpm t1
 
 **容量与部署边界**　[房间与托管结果](../../server/README.md#live-collaboration)共用 D1 的提交检查与 256 KiB 分块，DO 负责连接或恢复调度。隔离 SQLite 调用生产提交与回放函数，257 条操作分 17 页逐条比对，包含一条 2 MiB 帧，压缩后分 7 块，目录配额增量为 0。该次本地读取约 39 毫秒，未计真实网络与逐页远程核权。真实 D1 的容量、账单与长历史延迟尚未验收。部署时需配套 Host、Worker 和现行干净数据库基线，本次未变更线上环境。
 
-**未通过或未运行**　在 `32e2bedb31` 运行 `pnpm t1` 时，构建完成后本机估算 556 个受影响文件约 210 分钟，超过 30 分钟上限，测试阶段未启动。后续使用上述定向回归，未放宽保护。Rust 综合检查中，未改动的桌面 `native07_posix_login_script_reads_carried_vars_under_bash_and_zsh` 失败，本机 zsh 会在测试指定的 PATH 前加上 Cargo 目录，独立桌面复跑 162/163。未运行远端 CI、T2、真实双设备和外装插件全流程，也未使用真实 Home、真实模型或真实计费。第 4.3 节后续共享及融合工作仍按原批次验收。
+**未通过或未运行**　在 `32e2bedb31` 运行 `pnpm t1` 时，构建完成后本机估算 556 个受影响文件约 210 分钟，超过 30 分钟上限，测试阶段未启动。后续使用上述定向回归，未放宽保护。Rust 综合检查中，未改动的桌面 `native07_posix_login_script_reads_carried_vars_under_bash_and_zsh` 失败，本机 zsh 会在测试指定的 PATH 前加上 Cargo 目录，独立桌面复跑 162/163。本地验证不含远端 CI、T2、真实双设备和外装插件全流程，也未使用真实 Home、真实模型或真实计费。第 4.3 节后续共享及融合工作仍按原批次验收。

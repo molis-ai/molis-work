@@ -55,7 +55,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", principal: { kind: "mcp_client", client_id: "mcp:pin-fixture" }, runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
           assert_authority_current: assertGrant,
           validate_authority: async target => {
-            const committed = artifacts.query.getArtifactVersion(projectId, { artifact_id: artifactId, version: 1 }) !== null;
+            const committed = artifacts.query.getLineVersion(projectId, artifactId, 1) !== null;
             if (!holding && (phase === "before_dispatch" ? target.capability_id === pagesActions.artifactPin.capability_id
               : target.capability_id === role.pin.capability_id && committed && pagesReturned())) {
               holding = true; reached(); await gate;
@@ -86,7 +86,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         assert.deepEqual(versions.map(row => row.version), phase === "after_pin" ? [1] : []);
         if (phase === "after_pin" && interruption !== "archive_goal") {
           parentAllowed = true; disabled = false;
-          const input = { goal_id: "G1", reference: { artifact_id: artifactId, version: 1 } };
+          const input = { goal_id: "G1", reference: { version_uuid: versions[0]!.version_uuid } };
           await client.invoke(user, role.add, input);
           assert.equal((await client.invoke(user, role.add, input) as { replayed: boolean }).replayed, true);
           assert.deepEqual(artifacts.query.listArtifactVersions(projectId, artifactId).map(row => row.version), [1], "recovering the committed owner version does not pin it again");

@@ -627,7 +627,8 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   };
 
   const versions = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(project.project_id, artifactId).map(row => row.version);
-  const linked = async () => (await home.web.get<{ items: Array<{ reference: { version: number } }> }>(prefix + deliverablesSuffix)).items.map(row => row.reference.version);
+  const pinnedIds = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(project.project_id, artifactId).map(row => row.version_uuid).sort();
+  const linked = async () => (await home.web.get<{ items: Array<{ reference: { version_uuid: string } }> }>(prefix + deliverablesSuffix)).items.map(row => row.reference.version_uuid);
 
   // 1. Open closure, pin deliverable, simulate lost receipt after commit.
   const first = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml: closureHtml(), fetchImpl: wrappedFetch });
@@ -642,7 +643,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   form.dispatchEvent({ type: "submit" });
   await first.wait(() => formStatus.textContent.includes("暂时不确定是否固定成功") && !submitBtn.disabled, "unknown pin status shown");
   assert.deepEqual(versions(), [1]);
-  assert.deepEqual(await linked(), [1]);
+  assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1);
 
   // 2. Submitting again before reconciliation is blocked without posting a second pin.
@@ -665,7 +666,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   form.dispatchEvent({ type: "submit" });
   await first.wait(() => !submitBtn.disabled && (formStatus.textContent.includes("收尾未生效") || first.statuses.some(s => s.includes("收尾未生效"))), "closure refusal received");
   assert.deepEqual(versions(), [1]);
-  assert.deepEqual(await linked(), [1]);
+  assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1, "reconciled submit never pins v1 twice");
 
   // 5. A fresh reopen + explicit new pin intent creates v2 cleanly.
@@ -677,7 +678,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   form2.dispatchEvent({ type: "submit" });
   await second.wait(() => !form2.querySelector('[type="submit"]')!.disabled && (form2.querySelector("[data-form-status]")!.textContent.includes("收尾未生效") || second.statuses.some(s => s.includes("收尾未生效"))), "second closure refusal");
   assert.deepEqual(versions(), [1, 2]);
-  assert.deepEqual((await linked()).sort(), [1, 2]);
+  assert.deepEqual((await linked()).sort(), pinnedIds());
 });
 
 test("timeline pagination retries in place and preserves dates, type markers and readable historical results without writing facts", { timeout: 60_000 }, async t => {

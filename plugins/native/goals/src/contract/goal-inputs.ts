@@ -1,3 +1,5 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 /** Goal-owned confirmation receipt. A locator is not automatically an Artifact identity. */
 export interface GoalInputBindingRecord {
   binding_id: string;
@@ -31,19 +33,15 @@ export function goalPluginObjectRef(subject: { kind: string; id: string }): stri
 }
 /**
  * A version the platform's materials service fixed (a snapshot or a quote of a project-folder file, source_type `material_snapshot`),
- * kept by its opaque process-item id and version only: never a path. What file it stands for is read back from that version under the
+ * kept by its process-item version UUID only: never a path. What file it stands for is read back from that version under the
  * reader's own authority (`materials.pinned`).
  */
 export const GOAL_MATERIAL_SNAPSHOT_SOURCE = "material_snapshot";
-export function goalMaterialSnapshotRef(version: { artifact_id: string; version: number }): string {
-  return JSON.stringify([version.artifact_id, version.version]);
+export function goalMaterialSnapshotRef(version: ArtifactReference): string {
+  return version.version_uuid;
 }
-export function parseGoalMaterialSnapshotRef(ref: string): { artifact_id: string; version: number } | null {
-  try {
-    const value: unknown = JSON.parse(ref);
-    return Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && value[0] && Number.isSafeInteger(value[1]) && value[1] > 0
-      ? { artifact_id: value[0], version: value[1] } : null;
-  } catch { return null; }
+export function parseGoalMaterialSnapshotRef(ref: string): ArtifactReference | null {
+  return isUuid(ref) ? { version_uuid: ref } : null;
 }
 export function parseGoalPluginObjectRef(ref: string): { kind: string; id: string } | null {
   try {

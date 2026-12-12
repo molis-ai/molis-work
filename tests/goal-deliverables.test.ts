@@ -32,33 +32,33 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
     producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
-  register("pages-plan", 1, "计划初稿");
-  register("pages-plan", 2, "计划终稿");
+  const firstId = register("pages-plan", 1, "计划初稿").artifact.version_uuid;
+  const secondId = register("pages-plan", 2, "计划终稿").artifact.version_uuid;
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken };
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`, { method: "POST", headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
 
   // The picker lists the latest available version of each 成果, named as its owner declares the type.
-  const versions = await (await fetchProject(`${origin}/api/artifacts/versions`)).json() as { versions: Array<{ reference: { artifact_id: string; version: number }; title: string; type_title: string }> };
-  const plan = versions.versions.find(item => item.reference.artifact_id === "pages-plan");
-  assert.deepEqual(plan, { reference: { artifact_id: "pages-plan", version: 2 }, title: "计划终稿", type_title: "文档", created_at: (plan as unknown as { created_at: string }).created_at });
+  const versions = await (await fetchProject(`${origin}/api/artifacts/versions`)).json() as { versions: Array<{ reference: { version_uuid: string }; title: string; type_title: string }> };
+  const plan = versions.versions.find(item => item.reference.version_uuid === secondId);
+  assert.deepEqual(plan, { reference: { version_uuid: secondId }, version: 2, title: "计划终稿", type_title: "文档", created_at: (plan as unknown as { created_at: string }).created_at });
 
-  const added = await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: true });
+  const added = await post({ reference: { version_uuid: secondId }, delivered: true });
   assert.equal(added.status, 200, await added.clone().text());
   assert.equal((await added.json() as { replayed: boolean }).replayed, false);
-  assert.equal((await (await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: true })).json() as { replayed: boolean }).replayed, true, "recording it again returns the same deliverable");
-  const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: Array<{ reference: { version: number }; title: string }> };
-  assert.deepEqual(listed.items.map(item => [item.reference.version, item.title]), [[2, "计划终稿"]]);
+  assert.equal((await (await post({ reference: { version_uuid: secondId }, delivered: true })).json() as { replayed: boolean }).replayed, true, "recording it again returns the same deliverable");
+  const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: Array<{ reference: { version_uuid: string }; title: string }> };
+  assert.deepEqual(listed.items.map(item => [item.reference.version_uuid, item.title]), [[secondId, "计划终稿"]]);
   const page = await (await fetchProject(`${origin}/api/goals/${encodeURIComponent(goalId)}/document`)).text();
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /v2 · 交付物/);
 
   // An archived version cannot be handed in; removing keeps the 成果 and leaves no active deliverable.
-  library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-plan", version: 1 });
-  assert.equal((await post({ reference: { artifact_id: "pages-plan", version: 1 }, delivered: true })).status, 400);
-  assert.equal((await post({ reference: { artifact_id: "missing", version: 1 }, delivered: true })).status, 400);
-  assert.equal((await (await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: false })).json() as { removed: boolean }).removed, true);
+  library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: firstId });
+  assert.equal((await post({ reference: { version_uuid: firstId }, delivered: true })).status, 400);
+  assert.equal((await post({ reference: { version_uuid: randomUUID() }, delivered: true })).status, 400);
+  assert.equal((await (await post({ reference: { version_uuid: secondId }, delivered: false })).json() as { removed: boolean }).removed, true);
   assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: unknown[] }).items, []);
-  assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "pages-plan", version: 2 }), "the 成果 itself is untouched");
+  assert.ok(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: secondId }), "the 成果 itself is untouched");
 });
 
 // A5b: a Goal's own material is pinned on the spot by its owner, and the new version is handed in.
@@ -97,13 +97,13 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
 
   const pinned = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject, delivered: true }) });
   assert.equal(pinned.status, 200, await pinned.clone().text());
-  const deliverable = (await pinned.json() as { deliverable: { reference: { artifact_id: string; version: number }; title: string } }).deliverable;
-  assert.deepEqual(deliverable.reference, { artifact_id: `pages-${document.id}`, version: 1 });
+  const deliverable = (await pinned.json() as { deliverable: { reference: { version_uuid: string }; title: string } }).deliverable;
+  assert.deepEqual(deliverable.reference, { version_uuid: library.artifacts.query.getLineVersion(DEMO_PROJECT_ID, `pages-${document.id}`, 1)!.version_uuid });
   assert.equal(deliverable.title, "交付方案");
   const version = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, deliverable.reference)!;
   assert.deepEqual(version.origin, { kind: "pinned", subject, revision: String(document.version) }, "the version records the document and the revision it pins");
-  const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version: number } }> };
-  assert.deepEqual(after.items.map(item => item.reference.version), [1]);
+  const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version_uuid: string } }> };
+  assert.deepEqual(after.items.map(item => item.reference.version_uuid), [deliverable.reference.version_uuid]);
   const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
   assert.match(page, /v1 · 交付物</);
 

@@ -20,7 +20,7 @@ export interface GoalsStageArtifactContext {
   readonly subject_id: string;
   readonly html?: string;
   readonly outputs?: number;
-  readonly inputs?: Array<{ artifact_id: string; version: number; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
+  readonly inputs?: Array<{ version_uuid: string; version: number | null; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
 }
 export interface GoalsStageData {
   collection: GoalsDocumentCollectionView;

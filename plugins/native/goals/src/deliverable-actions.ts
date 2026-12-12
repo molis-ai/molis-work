@@ -1,7 +1,7 @@
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageByKey, pageFields, pageSchema } from "./pagination.js";
-import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_REFERENCE_SCHEMA as reference, artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, usingServices } from "./action-contract.js";
 import { nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,6 +15,7 @@ import { goalRef, isGoalRef } from "./ledger-refs.js";
 export interface GoalDeliverable {
   goal_id: string;
   reference: ArtifactReference;
+  version: number | null;
   title: string;
   artifact_type_id: string;
   recorded_at: string;
@@ -29,7 +30,6 @@ export interface GoalDeliverable {
 interface LinkRole { readonly type: string; readonly proposal: string; readonly code: string; readonly noun: string; readonly item: string }
 const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable", noun: "交付物", item: "deliverable" };
 const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input", noun: "输入", item: "input" };
-const reference = object({ artifact_id: identifier, version: { type: "integer", minimum: 1 } });
 const subject = object({ kind: identifier, id: identifier });
 /** A link is written to the ledger and the version is read from its owner as the caller: both are asked of the caller's grants (see `usingServices`). */
 const linking = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
@@ -39,7 +39,7 @@ const pinning = <Input, Output>(definition: ActionDefinition<Input, Output>): Ac
   linking({ ...definition, action: { ...definition.action, delegation: "confirmation-only" } });
 const reading = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   usingServices(definition, [ARTIFACTS_READ_PERMISSION]);
-const deliverable = object({ goal_id: text, reference, title: text, artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
+const deliverable = object({ goal_id: text, reference, version: nullable({ type: "integer", minimum: 1 }), title: text, artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
 type GoalPageRequest = PageRequest & { goal_id: string };
 type PinCandidate = { subject: { kind: string; id: string }; title: string };
 const goalPage = object({ goal_id: identifier, ...pageFields }, ["goal_id"]);
@@ -65,8 +65,8 @@ export const goalsDeliverableActions = {
 export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: string, goalId: string): ArtifactReference[] {
   const scope = { kind: "personal" as const, id: projectId };
   return ledger.query.list({ actor_id: "", scope }, { type: OUTPUT_ROLE.type, source: goalRef(goalId, scope) })
-    .filter(edge => edge.state === "active" && isGoalRef(edge.source, goalId) && edge.target.module === "artifacts" && edge.target.version != null)
-    .map(edge => ({ artifact_id: edge.target.id, version: edge.target.version! }));
+    .filter(edge => edge.state === "active" && isGoalRef(edge.source, goalId) && edge.target.module === "artifacts" && edge.target.version === null)
+    .map(edge => ({ version_uuid: edge.target.id }));
 }
 
 /** A version in the 成果库 a Goal takes as an input (A4b, 「作为 Goal 的输入」); same rules as deliverables. */
@@ -82,7 +82,7 @@ export const goalsArtifactInputActions = {
 } as const;
 
 /** What the 成果库 says of one version, as far as a deliverable shows it. */
-export interface GoalArtifactHeader { title: string; artifact_type_id: string; availability: string; lifecycle_state: string }
+export interface GoalArtifactHeader { version: number; title: string; artifact_type_id: string; availability: string; lifecycle_state: string }
 
 export interface GoalDeliverablePorts {
   invalidate(target: InvalidateTarget): void;
@@ -118,12 +118,12 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   };
   const links = (role: LinkRole) => {
     const keyOf = (goalId: string, ref: ArtifactReference, type = role.type) => `${type}:${goalId}:${artifactSubjectId(ref)}`;
-    const refOf = (edge: ContextEdge): ArtifactReference => ({ artifact_id: edge.target.id, version: edge.target.version! });
-    const shown = (edge: ContextEdge) => (edge.type === role.type || edge.type === role.proposal) && isGoalRef(edge.source) && edge.target.module === "artifacts" && edge.target.version != null;
+    const refOf = (edge: ContextEdge): ArtifactReference => ({ version_uuid: edge.target.id });
+    const shown = (edge: ContextEdge) => (edge.type === role.type || edge.type === role.proposal) && isGoalRef(edge.source) && edge.target.module === "artifacts" && edge.target.version === null;
     const view = (edge: ContextEdge, headers: Headers): GoalDeliverable | null => {
       if (!shown(edge)) return null;
       const ref = refOf(edge), artifact = headers.get(artifactSubjectId(ref)) ?? null, proposed = edge.type === role.proposal;
-      return { goal_id: edge.source.id, reference: ref, title: artifact?.title ?? edge.target.id, artifact_type_id: artifact?.artifact_type_id ?? "", recorded_at: edge.recorded_at,
+      return { goal_id: edge.source.id, reference: ref, version: artifact?.version ?? null, title: artifact?.title ?? edge.target.id, artifact_type_id: artifact?.artifact_type_id ?? "", recorded_at: edge.recorded_at,
         proposed, reason: proposed && edge.cause !== `${role.code}_proposed` ? edge.cause : null };
     };
     const record = (caller: ActionCallContext, goalId: string, ref: ArtifactReference, reason: string | undefined, headers: Headers) => {
@@ -137,7 +137,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       if (type === role.proposal && proposal) return { [role.item]: view(proposal, headers)!, replayed: true };
       const edge = ports.ledger.commands.put(at, { key: keyOf(goalId, ref, type), type, cause: type === role.type ? role.code : reason?.trim() || `${role.code}_proposed`,
         source: goalRef(goalId, at.scope),
-        target: { module: "artifacts", id: ref.artifact_id, version: ref.version, scope: at.scope } });
+        target: { module: "artifacts", id: ref.version_uuid, version: null, scope: at.scope } });
       if (type === role.type && proposal) ports.ledger.commands.remove(at, proposal.key, `${role.code}_confirmed`);
       return { [role.item]: view(edge, headers)!, replayed: false };
     };

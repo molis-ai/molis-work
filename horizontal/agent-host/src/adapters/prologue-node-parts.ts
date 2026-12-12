@@ -3,7 +3,7 @@ import type { Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, type PrologueCredentialBridge } from "./prologue-credentials.js";
-import { createPrologueInference } from "./prologue-inference.js";
+import { createPrologueInference, type TrackTextRun } from "./prologue-inference.js";
 import { withDispatchControl } from "./prologue-dispatch.js";
 import { createSessionMessages } from "./prologue-messages.js";
 import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts, shape, type PlanPlace, type StepFactLog } from "./prologue-confirmed-plan.js";
@@ -162,7 +162,7 @@ async function readPlanUnknownStepIds(
 }
 
 /** The inference client (closed with the runtime). */
-export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards) {
-  const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation));
+export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun) {
+  const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation), trackTextRun);
   return { inference, close: () => inference.close() };
 }

@@ -285,7 +285,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     }),
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
-  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards);
+  const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun);
   const closeInference = onFailureClose(stopInference);
   const roundResources = createRoundResourceExpiry(runtime);
   const closeRoundResources = onFailureClose(() => roundResources.close());
@@ -337,7 +338,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       for (const run of state.activeRuns.values()) if (run.live()) count += 1;
       return count;
     },
-    assertDirectoriesIdle: directoriesIdle(runtime, index), withEffect: effects.call });
+    assertDirectoriesIdle, withEffect: effects.call });
 }
 
 function rememberSurfaceFailures(error: unknown, failures: Set<unknown>): void {

@@ -14,7 +14,7 @@ import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import * as feedModule from "@molis-ai/molis-work-plugin-feed/store";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
-import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { completeDeclaredRuleTargetsIn, createFunctionsService, isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { HOME_DOCK } from "./fixtures/home-dock-scene.js";
 
@@ -77,6 +77,33 @@ test("RAC-172 neither the Functions Module nor its Host file names a plugin id",
 });
 
 const declaredRules = () => shippedScenes().map(scene => ({ declarer: DECLARING_PROVIDER.provider_id, scene_id: scene.scene_id, rule: scene.default_rule! }));
+
+test("the last join can leave and return without replacing the rule or its samples", async () => {
+  await withHome(home => withFunctionsService(home, service => {
+    const declaration = { declarer: DECLARING_PROVIDER.provider_id, scene_id: HOME_DOCK.scene_id, joined: true, rule: HOME_DOCK.default_rule! };
+    const key = declaration.rule.function_key;
+    service.seedDeclaredRules([declaration]);
+    const original = service.addSample(service.getByKey(key)!.id, { input: "My example" });
+    const empty = { ...declaration, rule: { ...declaration.rule, subject_kinds: [], options: [] } };
+    assert.deepEqual(completeDeclaredRuleTargetsIn(home, [empty], () => ({})), [key]);
+    const withdrawn = service.getByKey(key)!;
+    assert.deepEqual(withdrawn.criteria, []);
+    assert.deepEqual(withdrawn.subject_kinds, []);
+    assert.equal(isReadyToEvaluate(withdrawn), false);
+    assert.deepEqual(completeDeclaredRuleTargetsIn(home, [declaration], () => ({})), [key]);
+    const restored = service.getByKey(key)!;
+    assert.equal(restored.id, original.id);
+    assert.equal(restored.config_hash, original.config_hash);
+    assert.deepEqual(restored.samples, original.samples);
+    assert.equal(isReadyToEvaluate(restored), true);
+
+    const personal = service.create({ name: "My rule", function_key: "my_rule" });
+    const collision = { ...declaration, rule: { ...declaration.rule, function_key: personal.function_key } };
+    service.seedDeclaredRules([collision]);
+    assert.deepEqual(completeDeclaredRuleTargetsIn(home, [collision], () => ({})), []);
+    assert.deepEqual(service.getByKey(personal.function_key), personal);
+  }));
+});
 
 test("RAC-173 a rule that is already there keeps its stored targets, and the resolver is asked only for rules it writes", async () => {
   await withHome(home => {

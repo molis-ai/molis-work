@@ -5,6 +5,7 @@ import type { JudgmentRecord, JudgmentSubject } from "@molis-ai/molis-work-contr
 /** What a judgment record is written from; the id and time are the store's. */
 export interface RecordJudgmentInput {
   function_key: string;
+  function_config_hash?: string;
   subject: JudgmentSubject;
   scene_id: string | null;
   outcome: JudgmentRecord["outcome"];
@@ -46,7 +47,7 @@ export function recordJudgment(db: DatabaseSync, input: RecordJudgmentInput): Ju
     judgment_id: crypto.randomUUID(),
     function_key: input.function_key,
     // The rule's content as it stood when it judged; a judgment action that is not a rule here has none.
-    function_config_hash: (db.prepare("SELECT config_hash FROM functions WHERE function_key = ?").get(input.function_key) as { config_hash: string } | undefined)?.config_hash ?? null,
+    function_config_hash: input.function_config_hash ?? null,
     subject: input.subject,
     scene_id: input.scene_id,
     outcome: input.outcome,

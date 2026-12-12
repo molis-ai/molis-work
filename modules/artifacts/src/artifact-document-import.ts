@@ -4,6 +4,7 @@ import { IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type Artif
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema.js";
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
 
@@ -74,7 +75,7 @@ export interface ArtifactDocumentImportPorts {
   ownerActorId: string;
   routePrefix: string;
   artifacts: ArtifactsApplicationApi;
-  readExternal(input: { source: string; url: string; connection_id?: string }): Promise<ImportedArtifactDocument>;
+  readExternal(input: ArtifactExternalImport): Promise<ImportedArtifactDocument>;
   /** Allowed external document sources declared by the active integration registry. Without a catalog only local files are accepted. */
   externalSources?: readonly string[] | (() => readonly string[] | Promise<readonly string[]>);
   readHtml(html: string): { title: string; content: string } | Promise<{ title: string; content: string }>;
@@ -95,8 +96,11 @@ interface PendingOriginal {
   sourceFilename?: string;
 }
 
+type RawFields<T> = Partial<Record<keyof T, unknown>>;
+type RawOriginal = RawFields<NonNullable<ArtifactFileImport["original_file"]>>;
+
 /** An explicit import creates a personal snapshot of the person; no scheduler or source write-back. */
-export async function importArtifactDocument(input: Record<string, unknown>, ports: ArtifactDocumentImportPorts) {
+export async function importArtifactDocument(input: RawFields<ArtifactFileImport> & RawFields<ArtifactExternalImport>, ports: ArtifactDocumentImportPorts) {
   const source = input.source;
   let document: ImportedArtifactDocument;
   let pendingOriginal: PendingOriginal | undefined;
@@ -169,13 +173,14 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
 
 const mediaType = /^(?:audio|video)\//iu;
 
-async function readFileDocument(input: Record<string, unknown>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
+async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
   const filename = requiredString(input.filename, "请选择一个文档文件", 255);
   if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("文件名无效");
   // Words and web pages (the text and HTML readers) become the version's own text. Any other file is kept as it is: its original
   // bytes and media type, no text read out of it (A3).
   const format = materialFormatOf(filename), type = format?.extractor, html = type === "html";
-  const originalType = (input.original_file as { mime?: unknown } | null)?.mime;
+  const originalFields: RawOriginal | undefined = input.original_file && typeof input.original_file === "object" ? input.original_file : undefined;
+  const originalType = originalFields?.mime;
   const media = mediaType.test(format?.mime ?? "") || (typeof originalType === "string" && mediaType.test(originalType));
   if ((type !== "text" && !html) || media) {
     const resolved = await originalFileOf(input.original_file, ports.offered);
@@ -254,8 +259,8 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   | { original: ArtifactOriginalFile; bytes: () => Promise<Buffer> }
   | { pending: PendingOriginal; bytes: () => Promise<Buffer> }
 > {
-  const file = value as Record<string, unknown> | null | undefined;
-  if (!file || typeof file !== "object") throw documentErrors.original_invalid("原文件快照无效");
+  if (!value || typeof value !== "object") throw documentErrors.original_invalid("原文件快照无效");
+  const file: RawOriginal = value;
   const name = requiredString(file.filename, "原文件名无效", 255);
   if (/[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.original_invalid("原文件名无效");
   const mime = requiredString(file.mime, "原文件类型无效", 128).toLowerCase();

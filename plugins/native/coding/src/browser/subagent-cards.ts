@@ -1,5 +1,5 @@
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, errorMessage, part } from "./dom.js";
 import type { Child } from "./subagents.js";
@@ -110,7 +110,7 @@ function drawChanged(_L: Translate, node: HTMLElement, child: Child, edited: rea
     changed = el("p", "", "coding-child-changed");
     part(node, ".coding-child-result").before(changed);
   }
-  changed.textContent = uiText.text("coding.card.changed", { count: edited.length, files: edited.slice(0, 6).join(uiText.text("common.list.separator")) + (edited.length > 6 ? uiText.text("coding.card.and-more") : "") }) + (child.integration_available ? uiText.text("coding.card.own-directory") : "");
+  changed.textContent = uiText.text(edited.length > 6 ? "coding.card.changed-more" : "coding.card.changed", { count: edited.length, files: listArg(edited.slice(0, 6)) }) + (child.integration_available ? uiText.text("coding.card.own-directory") : "");
 }
 
 /** Folded by default with a one-line preview: the parent's summary is where the reading happens. */

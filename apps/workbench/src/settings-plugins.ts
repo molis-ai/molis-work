@@ -110,7 +110,7 @@ const words = permissionWords(PERMISSION_WORDS, item.permission), said = words.o
 return row(readText(words.name), said, words.meaning ? readText(words.meaning, { target: permissionTarget(item.permission), permission: item.permission }) : "");
 }));
 const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
-row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: [...new Set(item.permissions.map(permissionName))].join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
+row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: globalThis.listArg([...new Set(item.permissions.map(permissionName))]) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
 const connectorMark = ${connectorMarkFallback.toString()};
 const serviceOnly = (plugin) => plugin.manifest_available && plugin.has_views === false;
 const serviceStatus = (plugin) => plugin.recovery_error || plugin.state === "crashed" || plugin.state === "quarantined"
@@ -214,7 +214,7 @@ step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghos
 return box;
 };
 const artifactReads = (types) => types?.length ? el("p", "settings-muted", readText("workbench.package-install-card.artifact-reads", {
-  types: types.map(type => type.artifact_type_id + " @" + type.schema_version).join(", "),
+  types: globalThis.listArg(types.map(type => type.artifact_type_id + " @" + type.schema_version)),
 })) : document.createDocumentFragment();
 const installed = (plugin, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");

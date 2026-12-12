@@ -1,5 +1,5 @@
 import type { AcceptanceCheck, AcceptanceHistoryEntry, AcceptanceRequirementState, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { escapeHtml, icon, renderButton, renderStateRing, t as uiText, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml, icon, renderButton, renderStateRing, t as uiText, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The requirement column and its summary on an event card (specs/proactive-assistant §7.3.1, PWA-144～147; approved specimen
@@ -93,5 +93,5 @@ export function renderRequirementColumn(view: AcceptanceView, ui: RequirementCol
     + (ui.error ? `<p class="mw-alert mw-alert--danger" role="alert">${escapeHtml(ui.error)}</p>` : "")
     + `<div class="work-reqs-list"${ui.busy ? ' aria-busy="true"' : ""}>${view.requirements.map(item => card(item, item.id === lead, ui)).join("")}</div>`
     + adding(ui)
-    + (view.changes ? `<p class="work-reqs-round"><strong>${escapeHtml(say("round-changes"))}</strong>${escapeHtml(say("round-touched", { n: moved.length, items: moved.join(uiText.text("common.list.separator")) }))}${view.changes.summary ? ` ${escapeHtml(view.changes.summary)}` : ""}</p>` : "");
+    + (view.changes ? `<p class="work-reqs-round"><strong>${escapeHtml(say("round-changes"))}</strong>${uiText("workbench.acceptance.round-touched", { n: moved.length, items: listArg(moved) })}${view.changes.summary ? ` ${escapeHtml(view.changes.summary)}` : ""}</p>` : "");
 }

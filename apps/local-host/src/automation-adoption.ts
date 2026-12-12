@@ -1,6 +1,6 @@
 import { liveObservation } from "./observation-live.js";
 import { randomUUID } from "node:crypto";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions, type AutomationAdoptInput, type AutomationAdoptResult,
@@ -47,7 +47,6 @@ async function subjectOf(ports: AutomationAdoptionPorts, caller: ActionCallConte
 }
 
 const sameSkill = (row: SkillCatalogEntry, item: { install_id: string; skill_id: string }) => row.ref.install_id === item.install_id && row.ref.skill_id === item.skill_id;
-const listOf = (titles: readonly string[]) => titles.join(uiText.text("common.list.separator"));
 const assertCurrent = (caller: ActionExecutionContext) => {
   caller.signal?.throwIfAborted();
   requireSynchronous(caller.assert_authority_current?.());
@@ -156,10 +155,10 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
   const enabled = current.filter(({ row }) => row.state === "off").map(({ item }) => ({ id: item.id, title: item.title }));
   const alreadyOn = current.filter(({ row }) => row.state !== "off").map(({ item }) => item.title);
   const parts = [
-    ...(enabled.length ? [uiText.text(input.skill_state === "auto" ? "workbench.automation-adoption.skills-auto" : "workbench.automation-adoption.skills-manual", { names: listOf(enabled.map(item => item.title)) })] : []),
-    ...(alreadyOn.length ? [uiText.text("workbench.automation-adoption.already-on", { names: listOf(alreadyOn) })] : []),
+    ...(enabled.length ? [uiText.text(input.skill_state === "auto" ? "workbench.automation-adoption.skills-auto" : "workbench.automation-adoption.skills-manual", { names: listArg(enabled.map(item => item.title)) })] : []),
+    ...(alreadyOn.length ? [uiText.text("workbench.automation-adoption.already-on", { names: listArg(alreadyOn) })] : []),
     ...(service ? [uiText.text("workbench.automation-adoption.connect-next", { name: service.title })] : []),
-    ...(never.length ? [uiText.text("workbench.automation-adoption.never-again", { names: listOf(never.map(item => item.title)) })] : []),
+    ...(never.length ? [uiText.text("workbench.automation-adoption.never-again", { names: listArg(never.map(item => item.title)) })] : []),
   ];
   return { ...(adopted.length ? { adoption_id: adoptionId, kit_section: "kit" as const } : {}), summary: parts.join(" "), enabled, hidden: never.map(item => ({ id: item.id, title: item.title })),
     ...(prepared ? { authorization_id: prepared.authorization_id } : {}) };
@@ -195,7 +194,7 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
   changeOfferRecord(ports.home, subject, record => ({ result: undefined,
     next: { ...record, adoptions: record.adoptions.map(row => row.adoption_id === adoption.adoption_id ? { ...row, undone: true } : row) } }), () => assertCurrent(caller));
   const summary = [
-    restored.length ? uiText.text("workbench.automation-adoption.undone", { names: listOf(restored) }) : uiText.text("workbench.automation-adoption.nothing-undone"),
+    restored.length ? uiText.text("workbench.automation-adoption.undone", { names: listArg(restored) }) : uiText.text("workbench.automation-adoption.nothing-undone"),
     ...kept.map(row => uiText.text("workbench.automation-adoption.kept", { name: row.title, reason: row.reason })),
   ].join(" ");
   return { adoption_id: adoption.adoption_id, summary, restored, kept };

@@ -819,7 +819,7 @@ function announcerPage(options: { framed?: boolean } = {}) {
   const frames: (() => void)[] = [];
   const win: Record<string, unknown> = {
     document: dom.document,
-    t: { text: (k: string) => (k === "common.punctuation.semicolon" ? "；" : k) },
+    t: { text: (k: string) => k },
     requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
   };
   win.window = win;
@@ -842,7 +842,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   page.api.announce("已保存");
   assert.equal(page.pending(), 1, "lines said before the next frame wait for one frame");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已复制；已保存", "the later line does not cut off the one before it");
+  assert.equal(page.said("polite")?.textContent, "已复制\n已保存", "the later line does not cut off the one before it: one sentence per line");
 
   page.api.announce("已保存");
   assert.equal(page.said("polite")?.textContent, "", "the region is emptied first, so the same words said again are a change");
@@ -861,7 +861,7 @@ test("U-S the announcer reads lines said before one frame together, the same lin
   page.runFrame();
   const back = page.said("polite")?.textContent ?? "";
   assert.ok(back.endsWith(lines.at(-1)!), "the latest line is read");
-  assert.ok(!back.split("；").includes(lines[0]!), "the earliest lines are dropped");
+  assert.ok(!back.split("\n").includes(lines[0]!), "the earliest lines are dropped");
 });
 
 test("U-S a page that replaced its body gets both regions again, and words waiting for a frame reach the new one", () => {
@@ -874,7 +874,7 @@ test("U-S a page that replaced its body gets both regions again, and words waiti
   Object.assign(page.document, { body: fresh, querySelector: (s: string) => fresh.querySelector(s), querySelectorAll: (s: string) => fresh.querySelectorAll(s) });
   page.api.announce("已恢复");
   page.runFrame();
-  assert.equal(page.said("polite")?.textContent, "已删除；已恢复", "the waiting words join what the region the page has now says, and neither is lost");
+  assert.equal(page.said("polite")?.textContent, "已删除\n已恢复", "the waiting words join what the region the page has now says, and neither is lost");
   assert.notEqual(page.said("polite"), old);
   page.api.announce("出错了", { urgent: true });
   page.runFrame();

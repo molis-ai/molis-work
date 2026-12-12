@@ -27,8 +27,6 @@ const elementsOf = (bench: HTMLElement): Elements => {
     previewEl: required(bench, "[data-ppt-preview]"),
     note: optional("[data-ppt-note]"),
     confirmDialog: optional("[data-ppt-confirm]"),
-    pendingNote: required(bench, "[data-ppt-publication-note]"),
-    artifactBar: optional("[data-ppt-artifact-bar]"),
     outBox: optional("[data-ppt-outline-dialog]"),
     outlineForm: optional("[data-ppt-outline-form]"),
   };

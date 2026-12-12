@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
@@ -8,14 +9,14 @@ import test from "node:test";
 
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
-import { openLingguangStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -389,4 +390,25 @@ test("内容站选择完整列出当前项目的文稿，不截断前 60 条或�
     assert.ok(items.some(item => item.item_id === first));
     assert.ok(items.every(item => item.title !== "另一个项目的私有文稿"));
   });
+});
+
+test("publishing an editable workflow definition creates no run and never overwrites a project edit", async t => {
+  const { personal, project, publish, home } = await publishingProject(t, workflowsManifest);
+  // An existing workflow whose stations are no longer installed is still a definition the person can publish.
+  const store = openWorkflowsStore(home, PERSONAL_SPACE_PROJECT_ID);
+  t.after(() => store.close());
+  const workflow = store.create({ title: "Review a draft",
+    chain: { stations: [newStation("pages"), newStation("lingguang")], links: [manualLink()] } });
+  const { file, save } = await publish("workflow", workflow.workflow_id);
+  assert.equal(file.data, "Review a draft\npages\nlingguang");
+  const id = await save();
+  const { workflow: copy } = await project.invoke(workflowsActions.get, { id });
+  assert.equal(copy.title, workflow.title);
+  assert.deepEqual(plugins(copy), ["pages", "lingguang"]);
+  assert.deepEqual(copy.links, workflow.links);
+  assert.notEqual(copy.stations[0]!.station_id, workflow.stations[0]!.station_id);
+  assert.partialDeepStrictEqual(copy.stations[0], { availability: { available: false } });
+  assert.equal((await project.invoke(workflowsActions.instances, { id })).total, 0);
+  await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
+  assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);
 });

@@ -26,6 +26,8 @@ export interface PluginFixedVersion {
   readonly fixed_by: string;
   /** When the version was withdrawn (batch 111 PR 3); its bytes stay readable only where a grant is left. */
   readonly withdrawn_at: string | null;
+  /** Private correspondence for remapped subjects. Never put the original ids in an AssetRef. */
+  readonly local_refs_json: string | null;
 }
 
 /** What a plugin fixes: one of its objects as it reads it now. The type must be in the Manifest's `artifacts.produces`. */
@@ -61,6 +63,8 @@ export interface PluginFixedVersionsClient {
   /** The newest version of each listed object that has one: what a list page shows as "fixed as version N". */
   latest(objectKind: string, objectIds: readonly string[]): ReadonlyMap<string, PluginFixedVersion>;
   open(versionUuid: AssetUuid): BlobHandle;
-  /** `open` read whole and parsed, for a version fixed from `{ json }`. */
-  readJson(versionUuid: AssetUuid): Promise<unknown>;
+  /** Compare an owner's current snapshot with its local version using the same portable bytes as fix. */
+  matchesJson(versionUuid: AssetUuid, artifactTypeId: string, current: unknown): boolean;
+  /** Read a JSON version of the named type. A UUID for another type owned by this plugin is not interchangeable. */
+  readJson(versionUuid: AssetUuid, artifactTypeId: string): Promise<unknown>;
 }

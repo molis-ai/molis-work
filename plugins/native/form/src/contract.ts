@@ -33,16 +33,23 @@ export interface FormQuestion {
   readonly copy_of?: string;
 }
 
-/** A question without the store's stamps: what a pinned version, an answer and a fill page hold, and a comparison looks at. */
+/** An answer and a fill page keep question identities, without the store's merge stamps. */
 export function questionContent({ added_at_version: _added, changed_at_version: _changed, ...question }: FormQuestion): FormQuestion {
   return question;
 }
 
-/** The form with its questions' stamps left out, for a comparison. */
-export function formContent<T extends { readonly questions: readonly FormQuestion[] }>(form: T): T {
-  return { ...form, questions: form.questions.map(questionContent) };
+export interface FixedForm {
+  readonly title: string;
+  readonly description: string;
+  readonly questions: readonly (Pick<FormQuestion, "title" | "type" | "required"> & { readonly options?: readonly Pick<FormOption, "label">[] })[];
 }
 
+/** Publish the questionnaire alone, with question and option order carried by the arrays. */
+export function formContent({ title, description, questions }: FixedForm): FixedForm {
+  return { title, description, questions: questions.map(({ title, type, required, options }) => ({
+    title, type, required, ...(options ? { options: options.map(({ label }) => ({ label })) } : {}),
+  })) };
+}
 
 /** A question as a save sends it; one read back from storage or a carried form also has the store's stamps and copy marker. */
 export type FormQuestionInput = NonNullable<DeepReadonly<FormUpdate>["questions"]>[number] & Partial<Pick<FormQuestion, "added_at_version" | "changed_at_version" | "copy_of">>;
@@ -60,9 +67,6 @@ export interface FormRecord {
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;
-  readonly artifact_id: string;
-  readonly artifact_version: number;
-  readonly publication_pending?: { readonly version: number; readonly source_version: number };
 }
 
 export interface FormSubmissionRecord {

@@ -1,3 +1,4 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/services/materials";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -48,7 +49,7 @@ export function installMaterial(page: LingguangPage): void {
   /** A reading becomes one spark, its origin and anything it could not read said in it. */
   page.keepReading = async (reading, fallbackTitle, origin) => {
     const issues = reading.partial && reading.issues && reading.issues.length
-      ? uiText.text("lingguang.reading.issues", { issues: reading.issues.join(uiText.text("lingguang.reading.issue-separator")) }) : "";
+      ? uiText.text("lingguang.reading.issues", { issues: listArg(reading.issues) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
     const payload = await request<{ spark: Spark }>("POST", api, { title: reading.title || fallbackTitle, body });
     s.picks = new Set([payload.spark.id]);

@@ -1,3 +1,4 @@
+import { jellyPublications } from "./publication.js";
 import { jellySync } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { JELLY_PLUGIN_ID } from "./contract.js";
@@ -13,11 +14,13 @@ export const jellyManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
+    { permission: "artifact:write", reason: "将所选内容固定为可发布的版本" },
     { permission: "storage:private", reason: "本机日程、分类和随手记" },
     ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按每项能力的授权读写个人日程和随手记" })),
   ], PERMISSION_REASONS),
-  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
-  actions: localizeManifestActions(JELLY_ACTIONS, ACTION_TEXT),
+  capabilities: { provides: [] }, artifacts: { produces: jellyPublications.map(p => p.produces), consumes: [] },
+  push: { kinds: jellyPublications.map(p => p.push) },
+  actions: localizeManifestActions([...JELLY_ACTIONS, ...jellyPublications.flatMap(p => p.actions)], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   // 日历 is the person's 日程 without the notes; 随手记 (full text, search) is a switch of its own.
   read_groups: [

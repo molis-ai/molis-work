@@ -1,3 +1,4 @@
+import { sparkPublication } from "./publication.js";
 import { lingguangPrompts } from "./prompts.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
@@ -45,7 +46,8 @@ export const lingguangManifest: PluginManifest = {
     { route_id: "lingguang.update", method: "POST", path: "/sparks/:id", max_body_bytes: SPARK_BYTES },
     { route_id: "lingguang.discard", method: "POST", path: "/sparks/:id/discard", max_body_bytes: BODY_BYTES },
   ],
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: [sparkPublication.produces], consumes: [] },
+  push: { kinds: [sparkPublication.push] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "lingguang" },
     help: {
       default_topic: "page",

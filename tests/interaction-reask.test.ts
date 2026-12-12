@@ -81,7 +81,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
 
 /** After 「请 AI 重新问」: the new round carried the question and the draft, marked; the old card stays closed and takes no answer. */
 async function reasked(fixture: Awaited<ReturnType<typeof assistant>>, workId: string, runId: string, pendingId: string) {
-  fixture.store.update("web-user", workId, null, { question_drafts: { [pendingId]: { n0: "45" } } }, false);
+  fixture.store.update("web-user", workId, null, { draft: "普通输入框里尚未写完的内容", question_drafts: { [pendingId]: { n0: "45" } } }, false);
   const before = fixture.bodies.length;
   const sent = await fixture.service.send({ work_id: workId, request_id: `reask-${pendingId}`, written_by: "page", text: "", reask: { run_id: runId, pending_id: pendingId } }, { project_ref: project });
   await until(() => fixture.bodies.length > before, "the new round's model call");
@@ -101,6 +101,8 @@ async function reasked(fixture: Awaited<ReturnType<typeof assistant>>, workId: s
   assert.ok(draft.includes('"question":"时长"') && draft.includes('"value":"45"') && draft.includes('"unit":"分钟"'));
   assert.notEqual(sent.run_id, runId, "a new round, not the closed one");
   const view = await fixture.service.read(workId);
+  assert.equal(fixture.store.get("web-user", workId).draft, "普通输入框里尚未写完的内容");
+  assert.ok(!heard.includes("普通输入框里尚未写完的内容"));
   const old = view.rounds.find(round => round.run_id === runId)!.awaiting_input.find(item => item.pending_id === pendingId)!;
   assert.equal(old.answerable, false, "the closed card stays closed");
   await assert.rejects(fixture.service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, ...(old.pending_revision !== undefined ? { pending_revision: old.pending_revision } : {}), answers: [{ question: 0, value: 45 }] }),

@@ -304,7 +304,10 @@ export class AssistantService {
         linkWorkOrigin(this.store.relations, work, context, delegated);
       }
       if (input.subtask) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation);
-      const draftWorkId = work.work_id, ownsDraft = input.draft_revision === undefined ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision;
+      const draftWorkId = work.work_id;
+      // Re-asking uses the question's own draft. A Host notification has no editor draft.
+      const ownsDraft = input.reask === undefined && author !== "host" && (input.draft_revision === undefined
+        ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision);
       let savedDraft = work.draft_revision; draftCurrent = () => ownsDraft && this.store.get(this.actorId, draftWorkId).draft_revision === savedDraft;
       // Before the input hold and the material links: a work with no session yet has no round to interrupt or wait behind.
       if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
@@ -348,7 +351,7 @@ export class AssistantService {
         const canKeep = () => {
           try { assertInput?.(); return true; } catch { return false; }
         };
-        const kept = input.reask === undefined && draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
+        const kept = draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
         const cause = assistantFailure(error);
         const failure = uncertain ? assistantErrors.pending_request(`${cause.message}。原输入可能已受理，请先核对这次请求再发送`) : cause;
         throw new ActionError(failure.code, failure.message, { kind: failure.kind, cause: failure,

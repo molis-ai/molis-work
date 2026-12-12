@@ -115,7 +115,7 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 
 ### 按需提供导航
 
-如果人需要从别处直达「草稿」，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加目录表面。下面是一个文章插件的两个片段。换成插件自己的表面 ID 和稳定集合键。
+需要从别处直达「草稿」时，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加一个目录表面。保留主表面 `workbench`。目录的 `index` 和集合的 `drafts` 是示例名，换成插件自己的稳定标识。
 
 ```ts
 surfaces: [
@@ -124,7 +124,9 @@ surfaces: [
 ]
 ```
 
-渲染 `index` 时复用已有查询，只取导航行所需的数据。`navigator` 声明和静态 HTML 都不会自动绑定点击。下面两段分别放进[页面客户端](../../packages/contracts/src/platform/ui.ts)的对应点击处理函数。集合传本插件的主表面 ID，独立对象传所属插件 ID 和原件 ID。
+渲染 `index` 时复用已有查询，只取导航行所需的数据。如果声明了 [`stage_surfaces`](../../packages/contracts/src/platform/ui-views.ts)，只列主区表面，其中 `workbench` 恰好一次。宿主会从贡献中找到目录。
+
+内置插件用同一客户端处理多个表面时，按 [Feed 的注册方式](../../plugins/native/feed/src/registration.ts) 在 `clientFactory` 旁设置 `clientMounts: "surfaces"`。外装包沿用 `client.mjs`。在[页面客户端](../../packages/contracts/src/platform/ui.ts)用 `host.mount?.surface` 区分目录和正文，只在当前根节点内绑定点击。下面两行调用分别放在对应的点击处理函数里。
 
 ```ts
 // 点「草稿」。主页面需要能定位 drafts。

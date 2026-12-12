@@ -50,7 +50,7 @@
 
 ## 7. 平台与架构
 
-[BL-hardcoding-remediation](backlog/BL-hardcoding-remediation.md) 记写死与不灵活逻辑整改（插件一条路、截断与上限、结构化输出、时间与地区、一份事实一个主人等 8 组），方案见 [hardcoding-remediation](hardcoding-remediation/spec.md)。
+[BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记写死整改收尾时按附录 B 复查 main 查出的 40 处中、低影响项（高影响已在收尾 PR 修好），待排批次。
 
 [BL-docs-code-divergence-1211](backlog/BL-docs-code-divergence-1211.md) 记 12-11 文档与代码对账查出、尚未有人覆盖的 40 余处背离（插件一视同仁、写死上限、Context over Control、死代码），按负责会话分组；裁定见[决定 92](post-anticorruption-roadmap/reference/decisions.md#decision-92)。
 

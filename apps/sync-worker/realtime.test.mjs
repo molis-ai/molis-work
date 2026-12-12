@@ -64,7 +64,7 @@ test('a successful authorized team write wakes an online reader with a payload-f
   await reader.take('ready');
   assert.equal((await cloud.transport(origin + '/v1/policy',{method:'PUT',headers,body:JSON.stringify(policy)})).status, 200);
   await reader.take('change-hint');
-  const project = {id:'shared',title:'Private project title',created_at:'now',updated_at:'now'};
+  const project = {id:'shared',title:'Private project title',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'};
   const write = {namespace,policyRevision:1,attachments:[],mutation:{key:'shared',operationId:'once',base:0,value:{format:1,spaceId,project,plugins:[]}}};
   assert.equal((await cloud.transport(origin + '/v1/changes',{method:'POST',headers,body:JSON.stringify(write)})).status, 200);
   assert.deepEqual(await reader.take('change-hint'), {type:'change-hint'});

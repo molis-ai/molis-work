@@ -92,7 +92,7 @@ test('tenant catalog and guidance use the personal two-field transport with live
 
   const spaceId = teamSpace(teamId);
   const policy = {spaceId, revision: 0, selections: [catalog, guidance]};
-  const value = {format: 1, spaceId, project: {id: 'p', title: 'Project', created_at: '2026-12-10T12:00:00.000Z', updated_at: '2026-12-10T12:00:00.000Z'}};
+  const value = {format: 1, spaceId, plugins: [], project: {id: 'p', title: 'Project', created_at: '2026-12-10T12:00:00.000Z', updated_at: '2026-12-10T12:00:00.000Z'}};
   const legacy = {plugin_id: catalog.plugin_uuid, publisher_id: 'molis', publisher_signature: 'official-project-catalog-binding',
     collection_id: catalog.collection_id, schema_version: 1};
   const legacyNamespace = JSON.stringify(Object.values(legacy));
@@ -121,6 +121,14 @@ test('tenant catalog and guidance use the personal two-field transport with live
   assert.equal((await ok(call('/v1/quota'))).usedBytes, 0);
   await deny(call('/v1/changes', {...create, mutation: {...create.mutation, value: {...value, directory: '/private'}}}), 403, 'TEAM_PERSONAL_ASSET');
   await deny(call('/v1/blobs/reserve', {namespace: namespace(catalog)}), 403, 'TEAM_PERSONAL_ASSET');
+  const {plugins: _omitted, ...withoutPlugins} = value;
+  for (const invalid of [withoutPlugins,{...value,spaceId:teamSpace('team-b')},
+    ...[{id:'different'}, {title:' \t '}, {created_at:'now'}, {updated_at:'2026-02-30T00:00:00.000Z'},
+      {privateFields:'private'}].map(change => ({...value,project:{...value.project,...change}}))]) {
+    await deny(call('/v1/changes',{...create,mutation:{...create.mutation,value:invalid}}),403,'TEAM_PERSONAL_ASSET');
+  }
+  assert.equal(cloud.sql.prepare('SELECT count(*) AS n FROM sync_receipts').get().n,0);
+  assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
   const revision = batch.receipts[0].revision;
   assert.equal((await ok(call(read(namespace(catalog)), undefined, {user: 'member'}))).events[0].key, 'p');

@@ -61,25 +61,22 @@ fn exact_fields(value: &Value, keys: &[&str]) -> bool {
 
 fn catalog_value(space: &str, key: &str, value: &Value) -> bool {
     let metadata = &value["project"];
-    let shape = if let Some(plugins) = value.get("plugins") {
-        exact_fields(value, &["format", "spaceId", "project", "plugins"])
-            && plugins.as_array().is_some_and(|ids| {
-                ids.iter().all(|id| id.as_str().is_some_and(plugin_uuid))
-                    && ids
-                        .windows(2)
-                        .all(|pair| pair[0].as_str() < pair[1].as_str())
-            })
-    } else {
-        exact_fields(value, &["format", "spaceId", "project"])
-    };
-    shape
+    exact_fields(value, &["format", "spaceId", "project", "plugins"])
+        && value["plugins"].as_array().is_some_and(|ids| {
+            ids.iter().all(|id| id.as_str().is_some_and(plugin_uuid))
+                && ids
+                    .windows(2)
+                    .all(|pair| pair[0].as_str() < pair[1].as_str())
+        })
         && exact_fields(metadata, &["id", "title", "created_at", "updated_at"])
         && value["spaceId"] == space
         && value["format"] == 1
         && metadata["id"] == key
-        && ["title", "created_at", "updated_at"]
-            .iter()
-            .all(|k| metadata[k].is_string())
+        && metadata["title"]
+            .as_str()
+            .is_some_and(|s| s.chars().any(|c| !c.is_whitespace() && c != '\u{feff}'))
+        && metadata["created_at"].is_string()
+        && metadata["updated_at"].is_string()
 }
 
 fn plugins(value: &Value) -> &[Value] {
@@ -199,6 +196,16 @@ pub(super) async fn validate_write(
     let mutation = &input["mutation"];
     let value = &mutation["value"];
     if input["namespace"] == CATALOG && !value.is_null() {
+        // Use the same ECMAScript Date round trip as Projects' portable projection.
+        for field in ["created_at", "updated_at"] {
+            let raw = value["project"][field].as_str().ok_or(DENIED)?;
+            let date = worker::js_sys::Date::new(&JsValue::from_str(raw));
+            require(
+                date.get_time().is_finite() && date.to_iso_string() == raw,
+                DENIED.0,
+                DENIED.1,
+            )?;
+        }
         // Query the exact immutable base consumed by the CAS trigger. An unrelated write or
         // guessed base can never authorize a change to a different project's plugin set.
         let base = crate::validation::integer(mutation, "base")?;
@@ -245,7 +252,7 @@ mod tests {
     #[test]
     fn exact_tenant_owner_and_asset_shape_before_batch_commit() {
         let mut change = json!({"namespace":CATALOG,"attachments":[],"mutation":{"key":"p","base":0,"value":{
-            "format":1,"spaceId":"s","project":{"id":"p","title":"P","created_at":"now","updated_at":"now"},"plugins":[]}}});
+            "format":1,"spaceId":"s","project":{"id":"p","title":"P","created_at":"2026-12-10T12:00:00.000Z","updated_at":"2026-12-10T12:00:00.000Z"},"plugins":[]}}});
         assert_eq!(
             write_capability("s", &change),
             Ok(Some("work.project.create"))

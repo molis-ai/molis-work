@@ -57,7 +57,7 @@ export function inboxClient(host: InboxHost): void {
     for (const id of result.entry_keys) {
       const title = titles.get(id); if (title === undefined) continue;
       const back = document.createElement("button"); back.type = "button"; back.className = "mw-btn mw-btn--ghost";
-      back.textContent = uiText.text("inbox.client.return-material") + uiText.text("common.punctuation.label-separator") + title;
+      back.textContent = uiText.text("inbox.client.return-material", { title });
       back.onclick = () => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem("inbox", id); }; row.append(back);
     }
     return row;

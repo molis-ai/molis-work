@@ -21,7 +21,7 @@ export const datasetManifest: PluginManifest = {
   prompts: datasetPrompts,
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
-  name: "Dataset",
+  name: "Dataset", name_text: { key: "dataset.directory.name" },
   summary: "做表格，导入 CSV，可回到旧版。", summary_text: { key: "dataset.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

@@ -3,6 +3,7 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "zh",
   "messages": {
+    "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "只看需要你介入的事项。",
     "inbox.judgment.capability-bound": "已绑定判断能力",
     "inbox.judgment.rule-unbound": "还没绑定规则",
@@ -17,7 +18,7 @@
     "inbox.client.open-pages": "在 Pages 打开",
     "inbox.client.research-draft": "材料整理",
     "inbox.client.resume": "恢复处理",
-    "inbox.client.return-material": "返回材料",
+    "inbox.client.return-material": "返回材料：{title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "文稿已保存到 Pages；原事项仍待你确认处理结果。",
     "inbox.client.select-least-one-material": "请至少选择一条材料",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "建议已更新，看看每条事项并决定下一步吧。",

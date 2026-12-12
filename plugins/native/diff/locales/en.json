@@ -4,6 +4,7 @@
   "locale": "en",
   "messages": {
     "diff.board.files": "A turn’s file rows · lines added and removed, long paths",
+    "diff.directory.name": "Diff",
     "diff.directory.summary": "Compare fixed versions and read each change.",
     "diff.error.unreadable": "Couldn’t read the project folder",
     "diff.fold.reveal": "Show {count} unchanged lines",

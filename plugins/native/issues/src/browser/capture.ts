@@ -108,7 +108,7 @@ export function installCapture(page: IssuesPage): void {
       if (!live()) return;
       if (result.status === "saved") saved(item, result.issue);
       else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
-      else attention(item, issueNote("issues.capture.need-more", { question: result.question }), "question");
+      else attention(item, issueNote("issues.review.need-more", { question: result.question }), "question");
     } catch (error) {
       if (isAbort(error) || !live()) return;
       // The answer was lost on the way back: the record may be there already.

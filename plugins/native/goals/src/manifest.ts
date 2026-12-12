@@ -53,7 +53,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
 export const goalsManifest: PluginManifest = {
   prompts: goalsPrompts,
   plugin_uuid: GOALS_PLUGIN_ID,
-  name: "Goals",
+  name: "Goals", name_text: { key: "goals.directory.name" },
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

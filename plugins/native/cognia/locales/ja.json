@@ -38,6 +38,7 @@
     "cognia.dialog.close": "閉じる",
     "cognia.dialog.continue": "続行",
     "cognia.dialog.processing": "処理中…",
+    "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "ローカルの知識を取り込み、出典付きで検索・質問できます。",
     "cognia.domain.create": "分野を作成",
     "cognia.domain.name": "分野名",

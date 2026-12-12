@@ -4,6 +4,7 @@
   "locale": "ja",
   "messages": {
     "diff.board.files": "1 ターンのファイル行 · 増減行数と長いパス",
+    "diff.directory.name": "Diff",
     "diff.directory.summary": "固定版を比較して、変更点を 1 つずつ確認できます。",
     "diff.error.unreadable": "プロジェクトフォルダーを読み込めませんでした",
     "diff.fold.reveal": "変更のない {count} 行を表示",

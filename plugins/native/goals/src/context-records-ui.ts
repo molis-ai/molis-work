@@ -11,7 +11,7 @@ export function createGoalContextRecordsRenderer(primitives: GoalsContextUiPrimi
     const passedCriteria = new Set(displayedPassedCriterionIds(item));
     return `<ul class="check-list check-list--human">${item.goal.acceptance_criteria.map((criterion) => {
       const passed = passedCriteria.has(criterion.criterion_id);
-      return `<li><span>${renderStateRing({ state: passed ? "done" : "idle" })}</span><span><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.context-records-ui.passes-when")}${escapeHtml(criterion.pass_condition)}</small></span></li>`;
+      return `<li><span>${renderStateRing({ state: passed ? "done" : "idle" })}</span><span><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.context-records-ui.passes-when", { condition: criterion.pass_condition })}</small></span></li>`;
     }).join("")}</ul>`;
   }
   return { renderAcceptanceSummary };

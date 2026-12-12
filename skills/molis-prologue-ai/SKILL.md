@@ -41,4 +41,4 @@ When changing execution or feedback, [reuse platform work records](../../docs/ho
 
 ### Team inference tests
 
-Exercise BYOK through the initiating member’s personal model configuration and verify attribution to that member. Check managed inference separately. In environments without a managed inference binding, verify the unavailable response and the Billing hold count.
+Exercise BYOK through the initiating member’s personal model configuration and verify attribution to that member. Check managed inference separately. See [managed inference](../../server/README.md#managed-inference) for result storage, revocation and Billing recovery. In environments without a managed inference binding, verify the unavailable response and the Billing hold count.

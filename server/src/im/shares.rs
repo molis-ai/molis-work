@@ -16,8 +16,9 @@ pub(super) async fn handle(
             .find(|(k, _)| k == "tenantId")
             .map(|(_, v)| v.into_owned())
             .ok_or(Failure(400, "INVALID_TENANT"))?;
-        access::team(auth, db, user, &tenant, false).await?;
+        let member = access::team(auth, db, user, &tenant, false).await?;
         let result=db.prepare("SELECT project_id AS projectId,title,owner_id AS ownerId FROM im_project_shares WHERE tenant_id=? ORDER BY project_id").bind(&[tenant.into()])?.all().await?;
+        member.access.verify(db).await?;
         return Ok(Response::from_json(
             &json!({"projects":result.results::<Value>()?}),
         )?);

@@ -188,7 +188,7 @@ export type FrameUp =
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
-  | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
+  | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }
